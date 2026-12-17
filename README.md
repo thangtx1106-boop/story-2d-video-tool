@@ -38,6 +38,7 @@ Volume tên `story-2d-assets`, được gắn vào worker tại `/assets`. Nếu
     ├── angry.png
     ├── shock.png
     └── sad.png
+/assets/music/           # (tuỳ chọn) nhạc nền .mp3, tự trộn nhỏ dưới giọng đọc
 ```
 
 Tải ảnh lên:
@@ -49,6 +50,8 @@ modal volume ls story-2d-assets /
 ```
 
 ## Ghi chú
+
+- Video có camera zoom/lia, nhân vật thở, chớp mắt, nhép miệng theo lời; chữ nổi bật nảy lên; phụ đề sáng từng chữ theo giọng đọc; giọng edge-tts đổi tốc độ/cao độ theo cảm xúc.
 
 - Endpoint: `GET /` (giao diện), `POST /create` (gọi worker bằng `.spawn()`, trả về `job_id` ngay), `GET /health`.
 - Xem log job: `modal app logs story-2d-video-tool`.

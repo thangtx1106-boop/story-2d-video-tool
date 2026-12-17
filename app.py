@@ -12,7 +12,9 @@ Triển khai:  modal deploy app.py
 """
 
 import json
+import math
 import os
+import random
 import re
 import subprocess
 import tempfile
@@ -77,22 +79,26 @@ def load_font(size: int, bold: bool = True):
 # 1) Sinh kịch bản bằng LLM (chuẩn OpenAI SDK)
 # ---------------------------------------------------------------------------
 
-SYSTEM_PROMPT = """Bạn là biên kịch video ngắn TikTok/YouTube Shorts tiếng Việt, chuyên truyện đời thường kịch tính, có twist.
+SYSTEM_PROMPT = """Bạn là biên kịch video ngắn TikTok/YouTube Shorts tiếng Việt, chuyên kể chuyện đời thường kịch tính, giọng kể cuốn hút như người kể chuyện chuyên nghiệp.
 Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, theo đúng cấu trúc:
 {
   "title": "tiêu đề ngắn gọn, gây tò mò",
+  "character": {"name": "tên gọi nhân vật chính, ví dụ Bạn / Lan / Anh Tùng", "age": 26},
   "scenes": [
     {
-      "overlay_text": "câu phụ đề ngắn hiển thị trên màn hình (tối đa 12 từ)",
+      "overlay_text": "chữ nổi bật bật lên màn hình, 1-4 từ, viết HOA, ví dụ: LƯƠNG 40TR, BỊ ĐUỔI VIỆC, 3 THÁNG SAU",
+      "time_label": "nhãn thời gian/địa điểm ngắn nếu cần, ví dụ: HAI THÁNG TRƯỚC, 16:30 CHIỀU THỨ SÁU (để chuỗi rỗng nếu không cần)",
       "emotion": "normal | angry | shock | sad",
-      "voice_text": "lời kể/thoại đọc thành tiếng cho cảnh này (1-3 câu, tự nhiên, dễ nghe)"
+      "voice_text": "lời kể đọc thành tiếng cho cảnh này"
     }
   ]
 }
 Quy tắc:
-- Từ 5 đến 7 cảnh. Cảnh 1 phải là câu hook giật gân giữ chân người xem.
-- emotion chỉ được là một trong: normal, angry, shock, sad.
-- Cảnh cuối có kết thúc bất ngờ hoặc bài học, kèm lời kêu gọi theo dõi ngắn.
+- Từ 5 đến 7 cảnh, tổng thời lượng đọc khoảng 45-75 giây.
+- voice_text mỗi cảnh 2-4 câu ngắn, văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
+- Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
+- emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
+- Cảnh cuối có twist hoặc bài học, kết bằng lời kêu gọi theo dõi ngắn.
 - Không dùng emoji, không dùng ký tự đặc biệt lạ."""
 
 
@@ -139,32 +145,63 @@ def normalize_script(data) -> dict:
         if not isinstance(s, dict):
             continue
         voice = str(s.get("voice_text") or s.get("overlay_text") or "").strip()
-        overlay = str(s.get("overlay_text") or voice).strip()
+        overlay = str(s.get("overlay_text") or "").strip()
+        if len(overlay.split()) > 6:
+            overlay = ""
         emotion = str(s.get("emotion") or "normal").strip().lower()
         if emotion not in EMOTIONS:
             emotion = "normal"
         if voice:
-            scenes.append({"overlay_text": overlay, "emotion": emotion, "voice_text": voice})
+            scenes.append({"overlay_text": overlay, "time_label": str(s.get("time_label") or "").strip()[:40],
+                           "emotion": emotion, "voice_text": voice})
     if len(scenes) < 1:
         raise ValueError("Kịch bản rỗng: LLM không trả về cảnh nào.")
-    return {"title": str(data.get("title") or "").strip(), "scenes": scenes[:7]}
+    ch = data.get("character") if isinstance(data.get("character"), dict) else {}
+    name = str(ch.get("name") or "Bạn").strip()[:16]
+    age = str(ch.get("age") or "").strip()[:3]
+    tag = f"{name} ({age}t)" if age.isdigit() else name
+    return {"title": str(data.get("title") or "").strip(), "char_tag": tag, "scenes": scenes[:7]}
 
 
 # ---------------------------------------------------------------------------
 # 2) Giọng đọc edge-tts
 # ---------------------------------------------------------------------------
 
-def synth_voice(text: str, voice: str, out_path: str, retries: int = 3):
+# Nhấn nhá theo cảm xúc: tốc độ / cao độ / âm lượng
+EMO_PROSODY = {
+    "normal": ("+6%", "+0Hz", "+0%"),
+    "angry": ("+16%", "+3Hz", "+10%"),
+    "shock": ("+10%", "+14Hz", "+8%"),
+    "sad": ("-12%", "-8Hz", "-5%"),
+}
+
+
+def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", retries: int = 3):
+    """Tạo mp3 bằng edge-tts, trả về mốc thời gian từng từ [{text, start, end}] (giây)."""
     import asyncio
 
     import edge_tts
 
+    rate, pitch, volume = EMO_PROSODY.get(emotion, EMO_PROSODY["normal"])
+
+    async def run():
+        comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, volume=volume, boundary="WordBoundary")
+        words = []
+        with open(out_path, "wb") as f:
+            async for ch in comm.stream():
+                if ch["type"] == "audio":
+                    f.write(ch["data"])
+                elif ch["type"] == "WordBoundary":
+                    st = ch["offset"] / 1e7
+                    words.append({"text": ch["text"], "start": st, "end": st + ch["duration"] / 1e7})
+        return words
+
     last_err = None
     for attempt in range(retries):
         try:
-            asyncio.run(edge_tts.Communicate(text, voice, rate="+8%").save(out_path))
+            words = asyncio.run(run())
             if os.path.getsize(out_path) > 0:
-                return
+                return words
         except Exception as e:  # mạng chập chờn -> thử lại
             last_err = e
         time.sleep(1.5 * (attempt + 1))
@@ -331,7 +368,7 @@ def load_char_png(emotion: str):
     return None
 
 
-def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, setting: str):
+def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, setting: str, blink: bool = False):
     """Nhân vật 2D tối giản (chibi). base_y = vị trí bàn chân."""
     o = OUTFIT.get(setting, OUTFIT["van_phong"])
     ol = (30, 25, 25)
@@ -391,7 +428,10 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
         d.ellipse([cx - 32, hcy + 85, cx + 32, hcy + 85 + mh], fill=(120, 30, 40), outline=ol, width=6)
     elif emotion == "angry":
         for s in (-1, 1):
-            d.ellipse([cx + s * ex - 22, ey - 14, cx + s * ex + 22, ey + 22], fill=ol)
+            if blink:
+                d.line([cx + s * ex - 24, ey + 6, cx + s * ex + 24, ey + 6], fill=ol, width=9)
+            else:
+                d.ellipse([cx + s * ex - 22, ey - 14, cx + s * ex + 22, ey + 22], fill=ol)
             d.line([cx + s * (ex + 45), ey - 65, cx + s * (ex - 30), ey - 30], fill=ol, width=14)
         if mouth_open:
             d.rounded_rectangle([cx - 60, hcy + 90, cx + 60, hcy + 140], 14, fill=(120, 30, 40), outline=ol, width=6)
@@ -415,8 +455,11 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
         d.ellipse([cx - ex - 18, ey + 55, cx - ex + 10, ey + 105], fill=(110, 180, 245), outline=(60, 120, 200), width=3)
     else:
         for s in (-1, 1):
-            d.ellipse([cx + s * ex - 20, ey - 22, cx + s * ex + 20, ey + 22], fill=ol)
-            d.ellipse([cx + s * ex - 8, ey - 14, cx + s * ex + 4, ey - 2], fill=(255, 255, 255))
+            if blink:
+                d.arc([cx + s * ex - 24, ey - 14, cx + s * ex + 24, ey + 18], 20, 160, fill=ol, width=9)
+            else:
+                d.ellipse([cx + s * ex - 20, ey - 22, cx + s * ex + 20, ey + 22], fill=ol)
+                d.ellipse([cx + s * ex - 8, ey - 14, cx + s * ex + 4, ey - 2], fill=(255, 255, 255))
             d.arc([cx + s * ex - 35, ey - 75, cx + s * ex + 35, ey - 35], 200, 340, fill=ol, width=9)
         if mouth_open:
             d.chord([cx - 50, hcy + 70, cx + 50, hcy + 150], 0, 180, fill=(120, 30, 40), outline=ol, width=6)
@@ -425,24 +468,6 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
         d.ellipse([cx - 145, hcy + 40, cx - 95, hcy + 70], fill=(255, 170, 160))
         d.ellipse([cx + 95, hcy + 40, cx + 145, hcy + 70], fill=(255, 170, 160))
     return hcy - hr  # đỉnh đầu
-
-
-def draw_effects(d, cx, head_top, emotion):
-    if emotion == "shock":
-        for dx, dy, l in ((-260, 40, 90), (-300, 160, 100), (260, 40, 90), (300, 160, 100), (-180, -60, 80), (180, -60, 80)):
-            sx = 1 if dx > 0 else -1
-            d.line([cx + dx, head_top + dy, cx + dx + sx * l, head_top + dy - l // 2], fill=(255, 210, 0), width=14)
-        f = load_font(170)
-        stroke_text(d, (cx + 300, head_top - 40), "!", f, (255, 60, 60), 10, anchor="mm")
-    elif emotion == "angry":
-        f = load_font(90)
-        stroke_text(d, (cx - 290, head_top + 20), "#", f, (230, 40, 40), 8, anchor="mm")
-    elif emotion == "sad":
-        for x0 in range(cx - 330, cx + 340, 110):  # mưa buồn
-            if abs(x0 - cx) < 230:
-                continue
-            for y0 in (head_top - 60, head_top + 140, head_top + 340):
-                d.line([x0, y0, x0 - 18, y0 + 60], fill=(120, 150, 200), width=6)
 
 
 def stroke_text(d, xy, text, font, fill, stroke, anchor="la"):
@@ -463,87 +488,307 @@ def wrap_text(d, text: str, font, max_w: int):
     return lines
 
 
-def fit_subtitle(d, text: str, max_w: int, max_h: int):
-    for size in (92, 84, 76, 68, 60, 54, 48):
-        font = load_font(size)
-        lines = wrap_text(d, text, font, max_w)
-        line_h = int(size * 1.28)
-        if len(lines) * line_h <= max_h:
-            return font, lines, line_h
-    return font, lines[:5], line_h
+# ---------------------------------------------------------------------------
+# Phụ đề karaoke (từng chữ sáng lên theo giọng đọc)
+# ---------------------------------------------------------------------------
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^\w]", "", s.lower())
 
 
-def render_frame(bg, setting: str, scene: dict, idx: int, total: int, title: str,
-                 mouth_open: bool, bob: int, char_png=None):
-    img = bg.copy()
-    emotion = scene["emotion"]
-    # Tông màu theo cảm xúc
-    tint = {"angry": (255, 60, 40, 38), "sad": (40, 70, 140, 55), "shock": (255, 230, 120, 30)}.get(emotion)
-    if tint:
-        img = Image.alpha_composite(img.convert("RGBA"), Image.new("RGBA", img.size, tint)).convert("RGB")
-    d = ImageDraw.Draw(img)
+def align_words(voice_text: str, words: list, duration: float) -> list:
+    """Gắn mốc thời gian của edge-tts với chữ gốc (giữ dấu câu). Không có mốc thì chia đều."""
+    tokens = voice_text.split()
+    if not words:
+        step = duration / max(1, len(tokens))
+        return [{"text": t, "start": i * step, "end": (i + 1) * step} for i, t in enumerate(tokens)]
+    out, ti = [], 0
+    for w in words:
+        target, disp = _norm(w["text"]), None
+        for j in range(ti, min(ti + 4, len(tokens))):
+            for k in range(1, 4):  # một mốc có thể gồm nhiều âm tiết
+                if j + k <= len(tokens) and _norm("".join(tokens[j:j + k])) == target:
+                    disp, ti = " ".join(tokens[j:j + k]), j + k
+                    break
+            if disp:
+                break
+        out.append({"text": disp or w["text"], "start": w["start"], "end": w["end"]})
+    return out
 
-    # --- Nhân vật (khu vực giữa màn hình) ---
-    cx, base_y = W // 2, 1375 + bob
-    if char_png is not None:
-        ch = char_png.copy()
-        scale = min(820 / ch.height, 760 / ch.width)
-        ch = ch.resize((int(ch.width * scale), int(ch.height * scale)), Image.LANCZOS)
-        img.paste(ch, (cx - ch.width // 2, base_y - ch.height), ch)
-        d = ImageDraw.Draw(img)
-        head_top = base_y - ch.height
-    else:
-        head_top = draw_character(d, cx, base_y, emotion, mouth_open, setting)
-    draw_effects(d, cx, head_top, emotion)
 
-    # --- Nhãn thông tin phía trên ---
-    pad = 40
-    label_font = load_font(44)
-    label = f"{SETTINGS.get(setting, setting).upper()}  •  CẢNH {idx + 1}/{total}"
-    tw = d.textlength(label, font=label_font)
-    box = [pad, 70, pad + tw + 60, 160]
-    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
-    od.rounded_rectangle(box, 26, fill=(0, 0, 0, 170))
-    if EMOTION_LABEL[emotion]:
-        ef = load_font(40)
-        ew = d.textlength(EMOTION_LABEL[emotion], font=ef)
-        ec = {"angry": (220, 40, 40, 230), "shock": (240, 160, 0, 230), "sad": (50, 110, 210, 230)}[emotion]
-        od.rounded_rectangle([W - pad - ew - 50, 76, W - pad, 154], 26, fill=ec)
-    if title:
-        tf = load_font(42)
-        tlines = wrap_text(d, title.upper(), tf, W - 2 * pad - 40)[:2]
-        th = len(tlines) * 54 + 24
-        od.rounded_rectangle([pad, 185, W - pad, 185 + th], 24, fill=(255, 255, 255, 215))
-    # Nền mờ cho phụ đề ở nửa dưới
-    sub_top, sub_bot = 1440, 1820
-    od.rounded_rectangle([pad - 10, sub_top - 20, W - pad + 10, sub_bot + 20], 36, fill=(0, 0, 0, 120))
-    img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-    d = ImageDraw.Draw(img)
-    d.text((pad + 30, 115), label, font=label_font, fill=(255, 255, 255), anchor="lm")
-    if EMOTION_LABEL[emotion]:
-        d.text((W - pad - 25, 115), EMOTION_LABEL[emotion], font=ef, fill=(255, 255, 255), anchor="rm")
-    if title:
-        for i, line in enumerate(tlines):
-            d.text((W // 2, 185 + 12 + i * 54 + 27), line, font=tf, fill=(20, 20, 30), anchor="mm")
+def chunk_words(words: list, max_words: int = 7, max_chars: int = 30) -> list:
+    chunks, cur = [], []
+    for w in words:
+        cur.append(w)
+        txt = " ".join(x["text"] for x in cur)
+        if len(cur) >= max_words or len(txt) >= max_chars or (re.search(r"[.!?…,;:]$", w["text"]) and len(cur) >= 3):
+            chunks.append(cur)
+            cur = []
+    if cur:
+        chunks.append(cur)
+    return chunks
 
-    # --- Phụ đề chữ to viền đen ---
-    font, lines, line_h = fit_subtitle(d, scene["overlay_text"], W - 2 * pad - 40, sub_bot - sub_top)
-    block_h = len(lines) * line_h
-    y = sub_top + (sub_bot - sub_top - block_h) // 2 + line_h // 2
-    color = {"angry": (255, 90, 80), "shock": (255, 225, 0), "sad": (170, 210, 255)}.get(emotion, (255, 255, 255))
-    for line in lines:
-        stroke_text(d, (W // 2, y), line, font, color, 9, anchor="mm")
-        y += line_h
 
-    # Thanh tiến độ
-    d.rectangle([0, H - 14, W, H], fill=(0, 0, 0))
-    d.rectangle([0, H - 14, int(W * (idx + 1) / total), H], fill=(255, 60, 90))
-    return img
+def ease_out_back(k: float) -> float:
+    c1, c3 = 1.70158, 2.70158
+    return 1 + c3 * (k - 1) ** 3 + c1 * (k - 1) ** 2
+
+
+def ease_in_out(k: float) -> float:
+    return 0.5 - 0.5 * math.cos(math.pi * max(0.0, min(1.0, k)))
 
 
 # ---------------------------------------------------------------------------
-# 4) FFmpeg: dựng từng cảnh rồi nối
+# Dựng cảnh động: camera zoom/lia, nhân vật thở + chớp mắt + nhép miệng,
+# chữ nổi bật nảy lên, phụ đề karaoke, hiệu ứng cảm xúc
+# ---------------------------------------------------------------------------
+
+SUB_Y0, SUB_Y1 = 1470, 1790
+CHAR_SCALE = 0.8
+HILITE = (255, 214, 0)
+
+
+class SceneRenderer:
+    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None):
+        self.setting, self.scene, self.idx, self.total = setting, scene, idx, total
+        self.emotion = scene["emotion"]
+        self.duration = duration
+        self.words = words
+        self.chunks = chunk_words(words) or [[{"text": "", "start": 0, "end": duration}]]
+        self.cam = "in" if self.emotion in ("shock", "angry") else ("in", "left", "out", "right")[idx % 4]
+        self.rng = random.Random(idx * 97 + 13)
+        self.sub_cache = {}
+
+        base = bg.copy()
+        tint = {"angry": (255, 60, 40, 38), "sad": (40, 70, 140, 55), "shock": (255, 230, 120, 30)}.get(self.emotion)
+        if tint:
+            base = Image.alpha_composite(base.convert("RGBA"), Image.new("RGBA", base.size, tint)).convert("RGB")
+        self.base = base
+
+        # Sprite nhân vật: (miệng mở, nhắm mắt) -> (ảnh RGBA đã cắt, vị trí)
+        self.cx, self.base_y = W // 2, 1385
+        self.sprites = {}
+        for mouth in (False, True):
+            for blink in (False, True):
+                layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                d = ImageDraw.Draw(layer)
+                if char_png is not None:
+                    ch = char_png.copy()
+                    scale = min(820 / ch.height, 760 / ch.width)
+                    ch = ch.resize((int(ch.width * scale), int(ch.height * scale)), Image.LANCZOS)
+                    layer.paste(ch, (self.cx - ch.width // 2, self.base_y - ch.height), ch)
+                    head_top = self.base_y - ch.height
+                else:
+                    head_top = draw_character(d, self.cx, self.base_y, self.emotion, mouth, setting, blink)
+                # Thu nhỏ nhân vật để chừa chỗ cho chữ nổi bật phía trên
+                box = layer.getbbox()
+                part = layer.crop(box)
+                part = part.resize((int(part.width * CHAR_SCALE), int(part.height * CHAR_SCALE)), Image.LANCZOS)
+                px = int(self.cx - (self.cx - box[0]) * CHAR_SCALE)
+                py = int(self.base_y - (self.base_y - box[1]) * CHAR_SCALE)
+                self.head_top = int(self.base_y - (self.base_y - head_top) * CHAR_SCALE)
+                layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                layer.paste(part, (px, py), part)
+                draw_name_tag(ImageDraw.Draw(layer), self.cx, self.head_top - 30, char_tag)
+                box = layer.getbbox()
+                self.sprites[(mouth, blink)] = (layer.crop(box), (box[0], box[1]))
+
+        # UI tĩnh: nhãn bối cảnh + số cảnh, nhãn thời gian
+        self.ui_static = Image.new("RGBA", (W, 270), (0, 0, 0, 0))
+        d = ImageDraw.Draw(self.ui_static)
+        lf = load_font(40)
+        label = f"{SETTINGS.get(setting, setting).upper()}  •  {idx + 1}/{total}"
+        tw = d.textlength(label, font=lf)
+        d.rounded_rectangle([40, 60, 40 + tw + 56, 140], 24, fill=(0, 0, 0, 165))
+        d.text((68, 100), label, font=lf, fill=(255, 255, 255), anchor="lm")
+        if EMOTION_LABEL[self.emotion]:
+            ef = load_font(38)
+            ew = d.textlength(EMOTION_LABEL[self.emotion], font=ef)
+            ec = {"angry": (220, 40, 40, 230), "shock": (240, 160, 0, 230), "sad": (50, 110, 210, 230)}[self.emotion]
+            d.rounded_rectangle([W - 40 - ew - 50, 64, W - 40, 136], 24, fill=ec)
+            d.text((W - 65, 100), EMOTION_LABEL[self.emotion], font=ef, fill=(255, 255, 255), anchor="rm")
+        self.time_chip = None
+        if scene.get("time_label"):
+            tf = load_font(36)
+            txt = scene["time_label"].upper()
+            tw = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(txt, font=tf))
+            chip = Image.new("RGBA", (tw + 60, 66), (0, 0, 0, 0))
+            cd = ImageDraw.Draw(chip)
+            cd.rounded_rectangle([0, 0, tw + 59, 65], 18, fill=(255, 255, 255, 235))
+            cd.rectangle([0, 0, 10, 65], fill=(255, 60, 90, 255))
+            cd.text((35, 33), txt, font=tf, fill=(20, 20, 30), anchor="lm")
+            self.time_chip = chip
+
+        # Chữ nổi bật (sticker) nảy lên
+        self.sticker = None
+        if scene.get("overlay_text"):
+            txt = scene["overlay_text"].upper()
+            color = {"angry": (255, 80, 70), "shock": (255, 214, 0), "sad": (150, 200, 255)}.get(self.emotion, (255, 255, 255))
+            size = 96
+            while size > 50:
+                sf = load_font(size)
+                if ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(txt, font=sf) < W - 160:
+                    break
+                size -= 6
+            sw = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(txt, font=sf)) + 60
+            st = Image.new("RGBA", (sw, size + 50), (0, 0, 0, 0))
+            sd = ImageDraw.Draw(st)
+            sd.text((sw // 2 + 6, (size + 50) // 2 + 6), txt, font=sf, fill=(0, 0, 0, 140), anchor="mm")
+            sd.text((sw // 2, (size + 50) // 2), txt, font=sf, fill=color, stroke_width=10, stroke_fill=(0, 0, 0), anchor="mm")
+            self.sticker = st.rotate(-3 if idx % 2 else 3, resample=Image.BICUBIC, expand=True)
+
+    # -- trạng thái theo thời gian --
+    def speaking(self, t):
+        return any(w["start"] - 0.03 <= t <= w["end"] + 0.03 for w in self.words)
+
+    def subtitle_state(self, t):
+        ci = 0
+        for i, ch in enumerate(self.chunks):
+            if t >= ch[0]["start"] - 0.05:
+                ci = i
+        wi = -1
+        for j, w in enumerate(self.chunks[ci]):
+            if t >= w["start"] - 0.02:
+                wi = j
+        return ci, wi
+
+    def subtitle_img(self, ci, wi):
+        key = (ci, wi)
+        if key in self.sub_cache:
+            return self.sub_cache[key]
+        img = Image.new("RGBA", (W, SUB_Y1 - SUB_Y0), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        words = [w["text"] for w in self.chunks[ci]]
+        for size in (80, 72, 64, 58, 52):
+            font = load_font(size)
+            space = d.textlength(" ", font=font)
+            lines, cur, cur_w = [], [], 0
+            for j, w in enumerate(words):
+                ww = d.textlength(w, font=font)
+                if cur and cur_w + space + ww > W - 140:
+                    lines.append(cur)
+                    cur, cur_w = [], 0
+                cur.append((j, w, ww))
+                cur_w += (space if len(cur) > 1 else 0) + ww
+            if cur:
+                lines.append(cur)
+            line_h = int(size * 1.3)
+            if len(lines) * line_h <= SUB_Y1 - SUB_Y0 - 20:
+                break
+        y = (SUB_Y1 - SUB_Y0 - len(lines) * line_h) // 2 + line_h // 2
+        for line in lines:
+            total_w = sum(x[2] for x in line) + space * (len(line) - 1)
+            x = (W - total_w) / 2
+            for j, w, ww in line:
+                col = HILITE if j == wi else (255, 255, 255)
+                d.text((x + 4, y + 5), w, font=font, fill=(0, 0, 0, 150), anchor="lm")
+                d.text((x, y), w, font=font, fill=col, stroke_width=8, stroke_fill=(0, 0, 0), anchor="lm")
+                x += ww + space
+            y += line_h
+        self.sub_cache[key] = img
+        return img
+
+    def draw_fx(self, d, t, bob):
+        cx, ht = self.cx, self.head_top + bob
+        e = self.emotion
+        if e == "sad":  # mưa rơi
+            for i in range(34):
+                x = (i * 137 + 40) % W
+                y = int((i * 263 + t * 1100) % (H + 200)) - 100
+                d.line([x, y, x - 16, y + 70], fill=(120, 150, 210), width=6)
+        elif e == "shock":  # tia giật mình nhấp nháy
+            k = 0.75 + 0.25 * math.sin(t * 22)
+            for ang in range(-160, -10, 25):
+                a = math.radians(ang)
+                r0, r1 = 200, 200 + 90 * k
+                d.line([cx + r0 * math.cos(a), ht + 150 + r0 * math.sin(a),
+                        cx + r1 * math.cos(a), ht + 150 + r1 * math.sin(a)], fill=(255, 205, 0), width=14)
+            jump = int(18 * abs(math.sin(t * 7)))
+            f = load_font(170)
+            stroke_text(d, (cx + 250, ht + 20 - jump), "!", f, (255, 60, 60), 10, anchor="mm")
+        elif e == "angry":  # gân + hơi nóng bốc lên
+            s = 1 + 0.35 * abs(math.sin(t * 9))
+            vx, vy = cx + 90, ht + 60
+            for a, b in (((-20, -5), (-5, -20)), ((5, -20), (20, -5)), ((20, 5), (5, 20)), ((-5, 20), (-20, 5))):
+                d.line([vx + a[0] * s, vy + a[1] * s, vx + b[0] * s, vy + b[1] * s], fill=(220, 30, 40), width=10)
+            for i, ox in enumerate((-170, 170)):
+                p = (t * 0.9 + i * 0.5) % 1.0
+                r = 25 + 35 * p
+                y = ht + 40 - 160 * p
+                d.ellipse([cx + ox - r, y - r, cx + ox + r, y + r], outline=(255, 255, 255), width=6)
+        else:  # bụi lơ lửng nhẹ
+            for i in range(14):
+                x = (i * 211 + 30 + 20 * math.sin(t + i)) % W
+                y = H - ((i * 157 + t * 60) % H)
+                d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(255, 250, 230))
+
+    def frame(self, t):
+        dur = self.duration
+        p = ease_in_out(t / dur)
+        world = self.base.copy()
+        bob = int(round(7 * math.sin(2 * math.pi * t * 0.9)))
+        talking = self.speaking(t)
+        mouth = talking and int(t * 11) % 2 == 0
+        if talking:
+            bob += int(round(4 * math.sin(2 * math.pi * t * 3.5)))
+        blink = (t + self.idx * 0.7) % 3.3 < 0.13
+        spr, (x, y) = self.sprites[(mouth, blink)]
+        world.paste(spr, (x, y + bob), spr)
+        self.draw_fx(ImageDraw.Draw(world), t, bob)
+
+        # Camera
+        if self.cam == "in":
+            s, dx = 1.0 + 0.09 * p, 0
+        elif self.cam == "out":
+            s, dx = 1.09 - 0.09 * p, 0
+        else:
+            s, dx = 1.08, (p - 0.5) * 70 * (1 if self.cam == "right" else -1)
+        if t < 0.3:  # nhịp "punch-in" khi chuyển cảnh
+            s += 0.06 * (1 - t / 0.3) ** 2
+        sx = sy = 0
+        if self.emotion in ("shock", "angry") and t < 0.8:
+            amp = 14 * (1 - t / 0.8)
+            sx, sy = self.rng.uniform(-amp, amp), self.rng.uniform(-amp, amp)
+        cw, chh = W / s, H / s
+        x0 = min(max(0, (W - cw) / 2 + dx + sx), W - cw)
+        y0 = min(max(0, (H - chh) * 0.55 + sy), H - chh)
+        img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
+        if self.emotion == "shock" and t < 0.12:
+            img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
+
+        # UI
+        img.paste(self.ui_static, (0, 0), self.ui_static)
+        if self.time_chip is not None:
+            k = ease_out_back(min(1.0, t / 0.45))
+            img.paste(self.time_chip, (int(-self.time_chip.width + (40 + self.time_chip.width) * k), 165), self.time_chip)
+        if self.sticker is not None and t > 0.25:
+            k = min(1.0, (t - 0.25) / 0.4)
+            sc = max(0.05, ease_out_back(k))
+            st = self.sticker
+            if sc != 1.0:
+                st = st.resize((max(1, int(st.width * sc)), max(1, int(st.height * sc))), Image.BILINEAR)
+            wob = int(6 * math.sin(t * 3)) if k >= 1 else 0
+            img.paste(st, (W // 2 - st.width // 2, 330 - st.height // 2 + wob), st)
+        ci, wi = self.subtitle_state(t)
+        sub = self.subtitle_img(ci, wi)
+        img.paste(sub, (0, SUB_Y0), sub)
+        d = ImageDraw.Draw(img)
+        prog = (self.idx + min(1.0, t / dur)) / self.total
+        d.rectangle([0, H - 12, W, H], fill=(0, 0, 0))
+        d.rectangle([0, H - 12, int(W * prog), H], fill=(255, 60, 90))
+        return img
+
+
+def draw_name_tag(d, cx, y, text):
+    f = load_font(34)
+    tw = d.textlength(text, font=f)
+    d.rounded_rectangle([cx - tw / 2 - 22, y - 30, cx + tw / 2 + 22, y + 26], 16, fill=(25, 28, 40, 230))
+    d.polygon([(cx - 12, y + 26), (cx + 12, y + 26), (cx, y + 40)], fill=(25, 28, 40, 230))
+    d.text((cx, y - 2), text, font=f, fill=(255, 255, 255), anchor="mm")
+
+
+# ---------------------------------------------------------------------------
+# 4) FFmpeg: dựng từng cảnh (đẩy frame trực tiếp qua pipe) rồi nối
 # ---------------------------------------------------------------------------
 
 def run_ffmpeg(args):
@@ -552,18 +797,25 @@ def run_ffmpeg(args):
         raise RuntimeError(f"FFmpeg lỗi: {p.stderr[-1500:]}")
 
 
-def build_scene_video(frame_paths_pattern: str, audio_path: str, out_path: str):
-    dur = media_duration(audio_path) + TAIL_PAD
-    run_ffmpeg([
-        "-framerate", "5", "-loop", "1", "-i", frame_paths_pattern,  # 2 frame miệng đóng/mở lặp lại
-        "-i", audio_path,
-        "-filter_complex", f"[1:a]apad=pad_dur={TAIL_PAD}[a]",
-        "-map", "0:v", "-map", "[a]",
-        "-t", f"{dur:.3f}", "-r", str(FPS),
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-        out_path,
-    ])
+def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str, dur: float):
+    n = int(math.ceil(dur * FPS))
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+           "-i", audio_path,
+           "-filter_complex", f"[1:a]apad=pad_dur={TAIL_PAD + 0.5}[a]",
+           "-map", "0:v", "-map", "[a]", "-t", f"{n / FPS:.3f}",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", out_path]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for i in range(n):
+            proc.stdin.write(renderer.frame(i / FPS).tobytes())
+        proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    err = proc.stderr.read().decode(errors="ignore")
+    if proc.wait() != 0:
+        raise RuntimeError(f"FFmpeg lỗi: {err[-1500:]}")
 
 
 def concat_videos(paths, out_path: str, workdir: str):
@@ -571,26 +823,34 @@ def concat_videos(paths, out_path: str, workdir: str):
     with open(lst, "w") as f:
         for p in paths:
             f.write(f"file '{p}'\n")
-    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", out_path])
+    music = sorted(Path(ASSETS_DIR, "music").glob("*.mp3")) if Path(ASSETS_DIR, "music").is_dir() else []
+    if not music:
+        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", out_path])
+        return
+    track = str(random.choice(music))  # nhạc nền nhỏ nếu có /assets/music/*.mp3
+    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-stream_loop", "-1", "-i", track,
+                "-filter_complex", "[1:a]volume=0.12[m];[0:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]",
+                "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                "-movflags", "+faststart", out_path])
 
 
 def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print) -> str:
     bg = load_background(setting)
     scenes = script["scenes"]
-    title = script.get("title", "")
+    tag = script.get("char_tag") or "Bạn"
     clips = []
     for i, sc in enumerate(scenes):
         log(f"Cảnh {i + 1}/{len(scenes)}: {sc['emotion']} - {sc['overlay_text']}")
         sdir = os.path.join(workdir, f"scene_{i:02d}")
         os.makedirs(sdir, exist_ok=True)
         audio = os.path.join(sdir, "voice.mp3")
-        tts(sc["voice_text"], voice, audio)
-        char_png = load_char_png(sc["emotion"])
-        shake = 10 if sc["emotion"] in ("shock", "angry") else 6
-        render_frame(bg, setting, sc, i, len(scenes), title, False, 0, char_png).save(os.path.join(sdir, "f_00.png"))
-        render_frame(bg, setting, sc, i, len(scenes), title, True, -shake, char_png).save(os.path.join(sdir, "f_01.png"))
+        raw_words = tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
+        adur = media_duration(audio)
+        dur = adur + TAIL_PAD
+        words = align_words(sc["voice_text"], raw_words, adur)
+        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]))
         clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(os.path.join(sdir, "f_%02d.png"), audio, clip)
+        build_scene_video(r, audio, clip, dur)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
     concat_videos(clips, final, workdir)
@@ -628,7 +888,7 @@ def tg_send_video(token: str, chat_id: str, path: str, caption: str):
 # Modal: worker chạy ngầm
 # ---------------------------------------------------------------------------
 
-@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=1800, cpu=2.0, memory=2048)
+@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=1800, cpu=4.0, memory=4096)
 def make_video(job: dict):
     token = job.get("telegram_bot_token", "")
     chat_id = job.get("telegram_chat_id", "")
