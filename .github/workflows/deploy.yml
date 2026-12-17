@@ -1,0 +1,32 @@
+name: Deploy to Modal
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Chua co secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+      - run: pip install modal
+      - name: Deploy
+        run: modal deploy app.py 2>&1 | tee deploy.log
+      - name: Web URL
+        run: |
+          URL=$(grep -oE 'https://[^ ]+\.modal\.run' deploy.log | head -1)
+          echo "LINK WEB: $URL"
+          echo "## Link web: $URL" >> "$GITHUB_STEP_SUMMARY"

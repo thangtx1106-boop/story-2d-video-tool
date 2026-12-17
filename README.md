@@ -16,6 +16,13 @@ Modal in ra URL dạng `https://<workspace>--story-2d-video-tool-web.modal.run`.
 
 Các key cần nhập trên giao diện: `DEEPSEEK_API_KEY`, `Base URL` (mặc định `https://api.deepseek.com`), `Model name` (mặc định `deepseek-flash`), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
 
+## Triển khai chỉ bằng điện thoại (GitHub Actions)
+
+1. Vào modal.com → đăng nhập → Settings → API Tokens → New Token, chép `Token ID` và `Token Secret`.
+2. Trên GitHub repo: Settings → Secrets and variables → Actions → New repository secret, tạo `MODAL_TOKEN_ID` và `MODAL_TOKEN_SECRET`.
+3. Tab Actions → **Deploy to Modal** → Run workflow. Mỗi lần push code cũng tự deploy lại.
+4. Mở lần chạy vừa xong, link web hiện ở phần Summary (dòng `Link web: ...`).
+
 ## Ảnh PNG tùy chỉnh (Modal Volume)
 
 Volume tên `story-2d-assets`, được gắn vào worker tại `/assets`. Nếu chưa có ảnh, tool tự vẽ nhân vật 2D tối giản và bối cảnh mặc định.
