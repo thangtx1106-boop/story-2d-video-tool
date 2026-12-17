@@ -681,7 +681,7 @@ textarea{min-height:130px;resize:vertical}
 details summary{cursor:pointer;font-weight:600;list-style:none}details summary::after{content:" ▾";color:var(--mut)}
 .hint{font-size:12px;color:var(--mut);margin-top:8px}
 button{width:100%;padding:16px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:17px;font-weight:700}
-button:disabled{opacity:.55}#msg{margin-top:12px;font-size:14px;white-space:pre-wrap}.ok{color:#5be39a}.err{color:#ff7b7b}
+button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#2b303b;font-size:15px}#tmsg{margin-top:8px;font-size:13px;white-space:pre-wrap;word-break:break-word}#msg{margin-top:12px;font-size:14px;white-space:pre-wrap}.ok{color:#5be39a}.err{color:#ff7b7b}
 </style></head><body><main>
 <h1>Video kể chuyện 2D</h1><p class="sub">Dọc 1080×1920 cho TikTok / Shorts. Gửi xong có thể đóng trang, video sẽ về Telegram.</p>
 <div class="card">
@@ -705,6 +705,7 @@ button:disabled{opacity:.55}#msg{margin-top:12px;font-size:14px;white-space:pre-
   <label for="model">Model name</label><input id="model" placeholder="deepseek-flash">
   <label for="tg_token">TELEGRAM_BOT_TOKEN</label><input id="tg_token" type="password" autocomplete="off" placeholder="123456:ABC...">
   <label for="tg_chat">TELEGRAM_CHAT_ID</label><input id="tg_chat" inputmode="numeric" placeholder="123456789">
+  <button id="test" type="button" class="sec">Kiểm tra key</button><div id="tmsg"></div>
   <div class="hint">Các key chỉ được lưu trong localStorage của trình duyệt này và gửi kèm mỗi lần tạo video.</div>
 </details></div>
 <button id="go">Tạo video</button><div id="msg"></div>
@@ -717,6 +718,16 @@ for(const n of ["setting","voice"]){ const v=localStorage.getItem("UI_"+n); if(v
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
 if(!$("api_key").value||!$("tg_token").value||!$("tg_chat").value) $("cfg").open=true;
 const show=(t,c)=>{$("msg").className=c;$("msg").textContent=t};
+$("test").onclick=async()=>{
+  const body={api_key:$("api_key").value.trim(),base_url:$("base_url").value.trim()||DEF.base_url,model:$("model").value.trim()||DEF.model};
+  if(!body.api_key) return ($("tmsg").className="err",$("tmsg").textContent="Chưa nhập API key.");
+  $("test").disabled=true; $("tmsg").className=""; $("tmsg").textContent="Đang thử gọi API...";
+  try{ const r=await fetch("test-key",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); const j=await r.json();
+    let t=(j.ok?"OK: key dùng được với model "+body.model+".\nTrả lời thử: "+j.reply:"LỖI: "+j.error);
+    if(j.models&&j.models.length) t+="\n\nCác model nhà cung cấp này có ("+j.models.length+"): "+j.models.slice(0,40).join(", ");
+    $("tmsg").className=j.ok?"ok":"err"; $("tmsg").textContent=t;
+  }catch(e){ $("tmsg").className="err"; $("tmsg").textContent="Lỗi: "+e.message; } finally{ $("test").disabled=false; }
+};
 $("go").onclick=async()=>{
   const body={topic:$("topic").value.trim(),setting:document.querySelector("input[name=setting]:checked").value,
     voice:document.querySelector("input[name=voice]:checked").value,api_key:$("api_key").value.trim(),
@@ -765,6 +776,38 @@ def web():
             raise HTTPException(400, f"Giọng đọc không hợp lệ: {req.voice}")
         call = make_video.spawn(req.model_dump())  # chạy ngầm, trả về ngay
         return {"ok": True, "job_id": call.object_id}
+
+    class TestKeyReq(BaseModel):
+        api_key: str = Field(min_length=1)
+        base_url: str = "https://api.deepseek.com"
+        model: str = "deepseek-flash"
+
+    @api.post("/test-key")
+    def test_key(req: TestKeyReq):
+        from openai import OpenAI
+
+        client = OpenAI(api_key=req.api_key, base_url=req.base_url or None, timeout=40, max_retries=0)
+        models = []
+        try:
+            models = sorted(m.id for m in client.models.list())
+        except Exception:
+            pass
+        try:
+            r = client.chat.completions.create(
+                model=req.model, max_tokens=20,
+                messages=[{"role": "user", "content": "Trả lời đúng một từ: OK"}],
+            )
+            return {"ok": True, "reply": (r.choices[0].message.content or "").strip()[:200], "models": models}
+        except Exception as e:
+            msg = f"{type(e).__name__}: {e}"
+            code = getattr(e, "status_code", None)
+            if code == 401:
+                msg += "\n=> Key sai hoặc key không thuộc Base URL này. Key mua bên thứ 3 phải dùng Base URL của bên đó."
+            elif code == 404 or "model" in str(e).lower():
+                msg += "\n=> Có thể sai Model name. Xem danh sách model bên dưới (nếu có)."
+            elif "Connection" in type(e).__name__:
+                msg += "\n=> Không kết nối được Base URL. Kiểm tra lại địa chỉ (thường kết thúc bằng /v1)."
+            return {"ok": False, "error": msg[:1500], "models": models}
 
     @api.get("/health")
     def health():
