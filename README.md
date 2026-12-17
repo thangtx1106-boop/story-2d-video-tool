@@ -1,0 +1,49 @@
+# Story 2D Video Tool (Modal)
+
+Tool tự động tạo video hoạt hình kể chuyện 2D dạng dọc **1080x1920** (TikTok / YouTube Shorts), chạy serverless trên [Modal](https://modal.com), không cần VPS.
+
+Quy trình: LLM (chuẩn OpenAI SDK, mặc định DeepSeek) sinh 5–7 cảnh JSON → `edge-tts` đọc thoại → `Pillow` dựng frame → `FFmpeg` ghép video 30fps → gửi `.mp4` về Telegram.
+
+## Triển khai
+
+```bash
+pip install modal
+modal setup          # đăng nhập Modal (chỉ lần đầu)
+modal deploy app.py
+```
+
+Modal in ra URL dạng `https://<workspace>--story-2d-video-tool-web.modal.run`. Mở trên điện thoại, nhập chủ đề, chọn bối cảnh + giọng đọc, điền key (lưu trong `localStorage` của trình duyệt) rồi bấm **Tạo video**. Có thể đóng trang ngay, video sẽ được gửi về Telegram khi xong (khoảng 1–3 phút); nếu lỗi, bot cũng gửi thông báo lỗi.
+
+Các key cần nhập trên giao diện: `DEEPSEEK_API_KEY`, `Base URL` (mặc định `https://api.deepseek.com`), `Model name` (mặc định `deepseek-flash`), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+
+## Ảnh PNG tùy chỉnh (Modal Volume)
+
+Volume tên `story-2d-assets`, được gắn vào worker tại `/assets`. Nếu chưa có ảnh, tool tự vẽ nhân vật 2D tối giản và bối cảnh mặc định.
+
+```
+/assets/
+├── bg/                  # ảnh nền, tự cắt vừa 1080x1920
+│   ├── xuong_may.png    # Xưởng may
+│   ├── mam_com.png      # Mâm cơm gia đình
+│   └── van_phong.png    # Văn phòng
+└── chars/               # nhân vật PNG nền trong suốt, theo cảm xúc
+    ├── normal.png       # bắt buộc nếu muốn dùng ảnh riêng (dùng làm dự phòng)
+    ├── angry.png
+    ├── shock.png
+    └── sad.png
+```
+
+Tải ảnh lên:
+
+```bash
+modal volume put story-2d-assets ./xuong_may.png /bg/xuong_may.png
+modal volume put story-2d-assets ./normal.png /chars/normal.png
+modal volume ls story-2d-assets /
+```
+
+## Ghi chú
+
+- Endpoint: `GET /` (giao diện), `POST /create` (gọi worker bằng `.spawn()`, trả về `job_id` ngay), `GET /health`.
+- Xem log job: `modal app logs story-2d-video-tool`.
+- Telegram Bot API giới hạn file gửi 50MB; video 60–90 giây thường chỉ vài MB.
+- URL web là công khai: ai có link đều gửi được yêu cầu (dùng key của chính họ).
