@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       token_id:
-        description: "MODAL_TOKEN_ID (để trống nếu đã đặt repository secret)"
+        description: "Token ID ak-... (hoặc dán nguyên lệnh modal token set vào đây)"
         required: false
       token_secret:
-        description: "MODAL_TOKEN_SECRET (để trống nếu đã đặt repository secret)"
+        description: "Token Secret as-... (để trống nếu đã dán nguyên lệnh ở ô trên)"
         required: false
 
 jobs:
@@ -29,13 +29,15 @@ jobs:
           # Token lấy từ secret; nếu không có thì đọc từ ô nhập khi Run workflow (không in ra log)
           ID="$SECRET_ID"; KEY="$SECRET_KEY"
           if [ -z "$ID" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
-            ID=$(jq -r '.inputs.token_id // empty' "$GITHUB_EVENT_PATH")
-            KEY=$(jq -r '.inputs.token_secret // empty' "$GITHUB_EVENT_PATH")
+            # Chấp nhận dán cả lệnh "modal token set --token-id ak-... --token-secret as-..." vào bất kỳ ô nào
+            RAW=$(jq -r '[.inputs.token_id, .inputs.token_secret] | map(. // "") | join(" ")' "$GITHUB_EVENT_PATH")
+            ID=$(printf '%s' "$RAW" | grep -oE 'ak-[A-Za-z0-9]+' | head -1 || true)
+            KEY=$(printf '%s' "$RAW" | grep -oE 'as-[A-Za-z0-9]+' | head -1 || true)
             [ -n "$ID" ] && echo "::add-mask::$ID"
             [ -n "$KEY" ] && echo "::add-mask::$KEY"
           fi
           if [ -z "$ID" ] || [ -z "$KEY" ]; then
-            echo "::error::Chua co token Modal: dat secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET hoac nhap vao o khi Run workflow"
+            echo "::error::Khong tim thay token dang ak-... va as-...: dat secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET hoac nhap vao o khi Run workflow"
             exit 1
           fi
           set -o pipefail
