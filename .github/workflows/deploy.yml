@@ -4,27 +4,42 @@ on:
   push:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      token_id:
+        description: "MODAL_TOKEN_ID (để trống nếu đã đặt repository secret)"
+        required: false
+      token_secret:
+        description: "MODAL_TOKEN_SECRET (để trống nếu đã đặt repository secret)"
+        required: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Check secrets
-        run: |
-          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
-            echo "::error::Chua co secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET (Settings > Secrets and variables > Actions)"
-            exit 1
-          fi
       - run: pip install modal
       - name: Deploy
-        run: modal deploy app.py 2>&1 | tee deploy.log
+        env:
+          SECRET_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          SECRET_KEY: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          # Token lấy từ secret; nếu không có thì đọc từ ô nhập khi Run workflow (không in ra log)
+          ID="$SECRET_ID"; KEY="$SECRET_KEY"
+          if [ -z "$ID" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+            ID=$(jq -r '.inputs.token_id // empty' "$GITHUB_EVENT_PATH")
+            KEY=$(jq -r '.inputs.token_secret // empty' "$GITHUB_EVENT_PATH")
+            [ -n "$ID" ] && echo "::add-mask::$ID"
+            [ -n "$KEY" ] && echo "::add-mask::$KEY"
+          fi
+          if [ -z "$ID" ] || [ -z "$KEY" ]; then
+            echo "::error::Chua co token Modal: dat secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET hoac nhap vao o khi Run workflow"
+            exit 1
+          fi
+          set -o pipefail
+          MODAL_TOKEN_ID="$ID" MODAL_TOKEN_SECRET="$KEY" modal deploy app.py 2>&1 | tee deploy.log
       - name: Web URL
         run: |
           URL=$(grep -oE 'https://[^ ]+\.modal\.run' deploy.log | head -1)
