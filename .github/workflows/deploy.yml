@@ -2,7 +2,7 @@ name: Deploy to Modal
 
 on:
   push:
-    branches: ["**"]
+    branches: ["claude/project-thread-xqaawd", "main"]
   workflow_dispatch:
     inputs:
       token_id:
@@ -36,6 +36,11 @@ jobs:
             [ -n "$ID" ] && echo "::add-mask::$ID"
             [ -n "$KEY" ] && echo "::add-mask::$KEY"
           fi
+          if { [ -z "$ID" ] || [ -z "$KEY" ]; } && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::warning::Chua co secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET nen bo qua tu dong deploy"
+            echo "skip=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
           if [ -z "$ID" ] || [ -z "$KEY" ]; then
             echo "::error::Khong tim thay token dang ak-... va as-...: dat secret MODAL_TOKEN_ID / MODAL_TOKEN_SECRET hoac nhap vao o khi Run workflow"
             exit 1
@@ -43,6 +48,7 @@ jobs:
           set -o pipefail
           MODAL_TOKEN_ID="$ID" MODAL_TOKEN_SECRET="$KEY" modal deploy app.py 2>&1 | tee deploy.log
       - name: Web URL
+        if: env.skip != '1'
         run: |
           URL=$(grep -oE 'https://[^ ]+\.modal\.run' deploy.log | head -1)
           echo "LINK WEB: $URL"
