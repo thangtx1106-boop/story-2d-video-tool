@@ -183,16 +183,32 @@ EMO_PROSODY = {
 }
 
 
-def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", retries: int = 3):
-    """Tạo mp3 bằng edge-tts, trả về mốc thời gian từng từ [{text, start, end}] (giây)."""
+class EdgeTTSError(RuntimeError):
+    pass
+
+
+def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", retries: int = 2):
+    """Tạo mp3 bằng edge-tts, trả về mốc thời gian từng chữ [{text, start, end}] (giây) nếu có.
+
+    Dịch vụ Edge hay ngắt kết nối với một số tuỳ chọn hoặc giọng, nên thử lần lượt:
+    có nhấn nhá + mốc chữ -> chỉ nhấn nhá -> giọng thường -> giọng tiếng Việt còn lại.
+    """
     import asyncio
 
     import edge_tts
 
     rate, pitch, volume = EMO_PROSODY.get(emotion, EMO_PROSODY["normal"])
+    other = "vi-VN-HoaiMyNeural" if voice == "vi-VN-NamMinhNeural" else "vi-VN-NamMinhNeural"
+    variants = [
+        (voice, dict(rate=rate, pitch=pitch, volume=volume, boundary="WordBoundary")),
+        (voice, dict(rate=rate, pitch=pitch, volume=volume)),
+        (voice, {}),
+        (other, dict(rate=rate, pitch=pitch)),
+        (other, {}),
+    ]
 
-    async def run():
-        comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, volume=volume, boundary="WordBoundary")
+    async def run(v, kw):
+        comm = edge_tts.Communicate(text, v, **kw)
         words = []
         with open(out_path, "wb") as f:
             async for ch in comm.stream():
@@ -204,15 +220,16 @@ def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", r
         return words
 
     last_err = None
-    for attempt in range(retries):
-        try:
-            words = asyncio.run(run())
-            if os.path.getsize(out_path) > 0:
-                return words
-        except Exception as e:  # mạng chập chờn -> thử lại
-            last_err = e
-        time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"edge-tts lỗi sau {retries} lần thử: {last_err}")
+    for v, kw in variants:
+        for attempt in range(retries):
+            try:
+                words = asyncio.run(run(v, kw))
+                if os.path.getsize(out_path) > 0:
+                    return words
+            except Exception as e:  # mạng chập chờn / bị từ chối -> thử lại, rồi đổi cách
+                last_err = e
+            time.sleep(2 * (attempt + 1))
+    raise EdgeTTSError(f"edge-tts lỗi sau khi thử nhiều cách: {last_err}")
 
 
 def media_duration(path: str) -> float:
@@ -1327,7 +1344,18 @@ def make_video(job: dict):
                 tts = make_omnivoice_tts(script, job.get("voice", "vi-VN-HoaiMyNeural"), log=tts_log.append)
             else:
                 tts = make_tts(job, log=tts_log.append)
-            final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
+            try:
+                final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
+            except EdgeTTSError as e:
+                if job.get("tts_provider") == "omnivoice":
+                    raise RuntimeError(f"Cả OmniVoice và Edge đều lỗi. {' | '.join(tts_log)} | {e}")
+                # Edge bị chặn -> đọc lại toàn bộ bằng OmniVoice (miễn phí, chạy CPU)
+                tg_send_message(token, chat_id, "Giọng Edge đang bị lỗi, chuyển sang OmniVoice (chậm hơn, vài phút)...")
+                notes.append(f"Giọng Edge lỗi nên dùng OmniVoice: {str(e)[:200]}")
+                tts = make_omnivoice_tts(script, job.get("voice", "vi-VN-HoaiMyNeural"), log=tts_log.append)
+                if tts is synth_voice:
+                    raise RuntimeError(f"Edge lỗi và OmniVoice cũng lỗi. {' | '.join(tts_log)} | {e}")
+                final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
             notes += tts_log
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
