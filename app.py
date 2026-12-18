@@ -99,6 +99,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "cast": ["tên các nhân vật xuất hiện trong cảnh, tối đa 3"],
       "location": "xuong_may | mam_com | van_phong | phong_tro | ngoai_duong (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
+      "background": "IN ENGLISH: the place behind the characters in this scene, specific and vivid, NO people (e.g. 'night market street with lanterns and food stalls', 'hospital corridor'). Change it often so the video feels rich",
       "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
     }
   ]
@@ -263,6 +264,7 @@ def normalize_script(data) -> dict:
             scenes.append({"overlay_text": overlay, "time_label": str(s.get("time_label") or "").strip()[:40],
                            "emotion": emotion, "voice_text": voice,
                            "location": str(s.get("location") or "").strip().lower(),
+                           "background": str(s.get("background") or "").strip()[:300],
                            "image_prompt": str(s.get("image_prompt") or "").strip()[:600]})
     if len(scenes) < 1:
         raise ValueError("Kịch bản rỗng: LLM không trả về cảnh nào.")
@@ -578,6 +580,85 @@ def fit_cover(im, w, h):
     im = im.resize((int(im.width * scale + 0.5), int(im.height * scale + 0.5)), Image.LANCZOS)
     left, top = (im.width - w) // 2, (im.height - h) // 2
     return im.crop((left, top, left + w, top + h))
+
+
+# ---------------------------------------------------------------------------
+# Nền vẽ bằng AI miễn phí (Pollinations, không cần key), lưu lại trong Volume để dùng lại
+# ---------------------------------------------------------------------------
+
+AI_BG_PLACES = {
+    "xuong_may": "Vietnamese garment factory interior, rows of sewing machines on tables, colorful fabric rolls on shelves, "
+                 "fluorescent ceiling lights, concrete floor",
+    "mam_com": "Vietnamese family home interior, low wooden table with a family meal tray of rice and dishes, wall clock, "
+               "wooden cabinet, tiled floor, warm evening light",
+    "van_phong": "modern office interior, desks with computer monitors, large glass windows with city skyline, potted plants, "
+                 "grey carpet floor",
+    "phong_tro": "small cozy rented room at night, single bed, wooden desk with glowing desk lamp, window with moon and "
+                 "city lights, calendar on wall, wooden floor",
+    "ngoai_duong": "Vietnamese street with small shop houses, shop signs, parked motorbikes, sidewalk, power lines, "
+                   "sunny afternoon",
+}
+AI_BG_STYLE = ("flat 2D cartoon illustration background for a storytelling animation, clean bold outlines, soft warm colors, "
+               "detailed but simple, eye-level view, the floor fills the bottom third of the image, empty scene, "
+               "no people, no characters, no text, no letters")
+AI_BG_VARIANTS = 3
+_last_pollinations = [0.0]
+
+
+def ai_free_background(loc: str, log=print, place: str = ""):
+    """Lấy nền AI: dùng lại ảnh đã lưu trong /assets/bg_ai, thiếu thì tạo mới qua Pollinations.
+
+    place: mô tả riêng của cảnh (tiếng Anh) -> mỗi cảnh một nền khác nhau; trống thì theo bối cảnh chung.
+    """
+    import hashlib
+    import urllib.parse
+
+    folder = Path(ASSETS_DIR, "bg_ai")
+    if place:
+        key = "p" + hashlib.md5(place.lower().encode()).hexdigest()[:10]
+        have = sorted(folder.glob(f"{key}_*.png")) if folder.is_dir() else []
+        if have:
+            return fit_cover(Image.open(have[0]).convert("RGB"), W, H)
+        loc_file = key
+    else:
+        have = sorted(folder.glob(f"{loc}_*.png")) if folder.is_dir() else []
+        if len(have) >= AI_BG_VARIANTS or (have and random.random() < 0.6):
+            return fit_cover(Image.open(random.choice(have)).convert("RGB"), W, H)
+        loc_file = loc
+    seed = random.randint(1, 10 ** 6)
+    prompt = f"{place or AI_BG_PLACES.get(loc, loc)}, {AI_BG_STYLE}"
+    url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt)
+           + f"?width=1080&height=2016&seed={seed}&nologo=true&model=flux")
+    wait = 16 - (time.time() - _last_pollinations[0])  # giới hạn miễn phí: 1 ảnh / 15 giây
+    if wait > 0:
+        time.sleep(wait)
+    _last_pollinations[0] = time.time()
+    r = requests.get(url, timeout=120)
+    if not r.ok or not r.headers.get("content-type", "").startswith("image"):
+        raise RuntimeError(f"Pollinations lỗi {r.status_code}: {r.text[:200]}")
+    import io
+
+    im = Image.open(io.BytesIO(r.content)).convert("RGB")
+    im = im.resize((W, int(im.height * W / im.width)), Image.LANCZOS)
+    im = im.crop((0, 0, W, min(H, im.height)))  # bỏ phần đáy (có thể có logo)
+    im = fit_cover(im, W, H)
+    folder.mkdir(parents=True, exist_ok=True)
+    im.save(folder / f"{loc_file}_{seed}.png")
+    try:
+        assets_volume.commit()
+    except Exception:
+        pass
+    log(f"Đã tạo nền AI mới cho {loc}")
+    return im
+
+
+def soften_background(im):
+    """Làm nền hơi mờ và dịu màu để nhân vật nổi lên (giống chiều sâu máy quay)."""
+    from PIL import ImageEnhance
+
+    im = im.filter(ImageFilter.GaussianBlur(2.2))
+    im = ImageEnhance.Color(im).enhance(0.9)
+    return ImageEnhance.Brightness(im).enhance(0.95)
 
 
 def load_char_png(emotion: str):
@@ -1279,7 +1360,7 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None):
 
 
 def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print,
-                 images: dict = None) -> str:
+                 images: dict = None, bg_mode: str = "drawn") -> str:
     images = images or {}
     bg_cache = {}
     scenes = script["scenes"]
@@ -1302,9 +1383,20 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         log(f"  {len(raw_words)} mốc edge-tts / {len(sc['voice_text'].split())} chữ")
         photo = Image.open(images[i]) if i in images else None
         loc = sc["location"] = detect_location(sc, setting)
-        if loc not in bg_cache:
-            bg_cache[loc] = load_background(loc)
-        bg = bg_cache[loc]
+        place = (sc.get("background") or "").strip()
+        key = place or loc
+        if key not in bg_cache:
+            custom = any(Path(ASSETS_DIR, "bg", f"{loc}.{e}").exists() for e in ("png", "jpg", "jpeg"))
+            bg_cache[key] = None
+            if bg_mode == "ai_free" and not custom:
+                try:
+                    bg_cache[key] = soften_background(ai_free_background(loc, log, place))
+                except Exception as e:
+                    log(f"Nền AI miễn phí lỗi ({loc}), dùng nền tự vẽ: {type(e).__name__}: {str(e)[:150]}")
+            if bg_cache[key] is None:
+                bg_cache[key] = bg_cache.get(loc) or load_background(loc)
+                bg_cache.setdefault(loc, bg_cache[key])
+        bg = bg_cache[key]
         chars = {c["name"]: c for c in script.get("characters", [])}
         main = script.get("characters", [{}])[0].get("name")
         cast = []
@@ -1662,13 +1754,19 @@ def make_video(job: dict):
                     notes.append(f"Ảnh AI lỗi {len(res['errors'])}/{len(script['scenes'])} cảnh (dùng nền tự vẽ): "
                                  + res["errors"][0])
             tts_log = []
+            render_notes = []
+
+            def render_log(m):
+                print(m)
+                render_notes.append(m)
             if job.get("tts_provider") == "omnivoice":
                 tg_send_message(token, chat_id, "Đang đọc giọng bằng OmniVoice (chạy CPU nên hơi lâu, vài phút)...")
                 tts = make_omnivoice_tts(script, job.get("voice", "vi-VN-HoaiMyNeural"), log=tts_log.append)
             else:
                 tts = make_tts(job, log=tts_log.append)
             try:
-                final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
+                final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
+                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
             except EdgeTTSError as e:
                 if job.get("tts_provider") == "omnivoice":
                     raise RuntimeError(f"Cả OmniVoice và Edge đều lỗi. {' | '.join(tts_log)} | {e}")
@@ -1678,8 +1776,9 @@ def make_video(job: dict):
                 tts = make_omnivoice_tts(script, job.get("voice", "vi-VN-HoaiMyNeural"), log=tts_log.append)
                 if tts is synth_voice:
                     raise RuntimeError(f"Edge lỗi và OmniVoice cũng lỗi. {' | '.join(tts_log)} | {e}")
-                final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
-            notes += tts_log
+                final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
+                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
+            notes += tts_log + [m for m in render_notes if "lỗi" in m]
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
             caption = f"{script.get('title') or 'Video kể chuyện'}\n{len(script['scenes'])} cảnh • {dur:.0f}s • {size_mb:.1f}MB • " \
@@ -1758,6 +1857,12 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="img_style" value="anime"><span>Anime</span></label>
     <label><input type="radio" name="img_style" value="real"><span>Ảnh thật</span></label>
   </div>
+  <label>Ảnh nền (khi không dùng ảnh AI trả phí)</label>
+  <div class="seg two">
+    <label><input type="radio" name="bg_mode" value="ai_free" checked><span>Nền AI miễn phí</span></label>
+    <label><input type="radio" name="bg_mode" value="drawn"><span>Nền tự vẽ (nhanh)</span></label>
+  </div>
+  <div class="hint">Nền AI miễn phí: mỗi cảnh một ảnh nền vẽ bằng AI (Pollinations, không cần key). Lần đầu chậm hơn khoảng 15 giây mỗi nền, các lần sau dùng lại nền đã lưu.</div>
   <label>Giọng AI</label>
   <div class="seg">
     <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
@@ -1780,7 +1885,7 @@ const KEYS={api_key:"DEEPSEEK_API_KEY",base_url:"BASE_URL",model:"MODEL_NAME",tg
 const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash",img_base:"https://api.openai.com/v1",img_model:"gpt-image-1"};
 const $=id=>document.getElementById(id);
 for(const [id,k] of Object.entries(KEYS)){ $(id).value=localStorage.getItem(k)??DEF[id]??""; $(id).addEventListener("input",()=>localStorage.setItem(k,$(id).value.trim())); }
-for(const n of ["setting","voice","img_style","tts_provider"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
+for(const n of ["setting","voice","img_style","tts_provider","bg_mode"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
 if(!$("api_key").value||!$("tg_token").value||!$("tg_chat").value) $("cfg").open=true;
 const show=(t,c)=>{$("msg").className=c;$("msg").textContent=t};
@@ -1802,7 +1907,8 @@ $("go").onclick=async()=>{
     img_api_key:$("img_key").value.trim(),img_base_url:$("img_base").value.trim(),img_model:$("img_model").value.trim(),
     img_style:document.querySelector("input[name=img_style]:checked").value,
     tts_provider:document.querySelector("input[name=tts_provider]:checked").value,tts_api_key:$("tts_key").value.trim(),
-    tts_base_url:$("tts_base").value.trim(),tts_model:$("tts_model").value.trim(),tts_voice:$("tts_voice").value.trim()};
+    tts_base_url:$("tts_base").value.trim(),tts_model:$("tts_model").value.trim(),tts_voice:$("tts_voice").value.trim(),
+    bg_mode:document.querySelector("input[name=bg_mode]:checked").value};
   if(!body.topic) return show("Hãy nhập chủ đề câu chuyện.","err");
   const isJson=/^[\[{]/.test(body.topic);
   if((!isJson&&!body.api_key)||!body.telegram_bot_token||!body.telegram_chat_id){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
@@ -1843,6 +1949,7 @@ def web():
         tts_base_url: str = ""
         tts_model: str = ""
         tts_voice: str = ""
+        bg_mode: str = "ai_free"
 
     @api.get("/", response_class=HTMLResponse)
     def index():
