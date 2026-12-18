@@ -1395,21 +1395,8 @@ class SceneRenderer:
             cd.text((28, 32), txt, font=sf, fill=(255, 255, 255), anchor="lm")
             self.speaker_chip = chip
 
-        # UI tĩnh: nhãn bối cảnh + số cảnh, nhãn thời gian
-        self.ui_static = Image.new("RGBA", (W, 270), (0, 0, 0, 0))
-        d = ImageDraw.Draw(self.ui_static)
-        lf = load_font(40)
-        loc = scene.get("location") or setting
-        label = f"{LOCATION_NAMES.get(loc, loc).upper()}  •  {idx + 1}/{total}"
-        tw = d.textlength(label, font=lf)
-        d.rounded_rectangle([40, 60, 40 + tw + 56, 140], 24, fill=(0, 0, 0, 165))
-        d.text((68, 100), label, font=lf, fill=(255, 255, 255), anchor="lm")
-        if EMOTION_LABEL[self.emotion]:
-            ef = load_font(38)
-            ew = d.textlength(EMOTION_LABEL[self.emotion], font=ef)
-            ec = {"angry": (220, 40, 40, 230), "shock": (240, 160, 0, 230), "sad": (50, 110, 210, 230)}[self.emotion]
-            d.rounded_rectangle([W - 40 - ew - 50, 64, W - 40, 136], 24, fill=ec)
-            d.text((W - 65, 100), EMOTION_LABEL[self.emotion], font=ef, fill=(255, 255, 255), anchor="rm")
+        # Không có nhãn địa điểm / số cảnh / cảm xúc: người xem tự cảm nhận qua hình và giọng
+        self.ui_static = None
         self.time_chip = None
         if scene.get("time_label"):
             tf = load_font(36)
@@ -1639,10 +1626,9 @@ class SceneRenderer:
             img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
 
         # UI
-        img.paste(self.ui_static, (0, 0), self.ui_static)
         if self.time_chip is not None:
             k = ease_out_back(min(1.0, t / 0.45))
-            img.paste(self.time_chip, (int(-self.time_chip.width + (40 + self.time_chip.width) * k), 165), self.time_chip)
+            img.paste(self.time_chip, (int(-self.time_chip.width + (40 + self.time_chip.width) * k), 90), self.time_chip)
         if self.sticker is not None and t > self.sticker_t:
             k = min(1.0, (t - self.sticker_t) / 0.4)
             sc = max(0.05, ease_out_back(k))
