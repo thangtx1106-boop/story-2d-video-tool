@@ -55,3 +55,20 @@ jobs:
           URL=$(grep -oE 'https://[^ ]+\.modal\.run' deploy.log | head -1)
           echo "LINK WEB: $URL"
           echo "## Link web: $URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tao san nen 2D
+        if: env.skip != '1'
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          [ -n "$MODAL_TOKEN_ID" ] || { echo "khong co secret, bo qua"; exit 0; }
+          modal run app.py::prewarm
+      - uses: actions/upload-artifact@v4
+        if: env.skip != '1'
+        continue-on-error: true
+        with:
+          name: bg-preview
+          path: bg-preview.jpg
+          if-no-files-found: ignore

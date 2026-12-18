@@ -598,9 +598,10 @@ AI_BG_PLACES = {
     "ngoai_duong": "Vietnamese street with small shop houses, shop signs, parked motorbikes, sidewalk, power lines, "
                    "sunny afternoon",
 }
-AI_BG_STYLE = ("flat 2D cartoon illustration background for a storytelling animation, clean bold outlines, soft warm colors, "
-               "detailed but simple, eye-level view, the floor fills the bottom third of the image, empty scene, "
-               "no people, no characters, no text, no letters")
+AI_BG_STYLE = ("high quality 2D cartoon animation background art, flat vector style with soft cel shading, clean bold "
+               "outlines, vibrant warm colors, rich lived-in details and props, depth with foreground and background, "
+               "cinematic lighting, eye-level view, the floor fills the bottom third of the image, empty scene, "
+               "no people, no characters, no text, no letters, no watermark")
 AI_BG_PHOTO_STYLE = ("realistic photo, shot on a smartphone, natural lighting, real Vietnamese location, everyday lived-in "
                      "details, slightly messy, eye-level view, the floor fills the bottom third of the image, empty scene, "
                      "no people, no text, no letters, no watermark")
@@ -608,7 +609,7 @@ AI_BG_VARIANTS = 3
 _last_pollinations = [0.0]
 
 
-def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False):
+def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False, force_new: bool = False):
     """Lấy nền AI: dùng lại ảnh đã lưu trong /assets/bg_ai, thiếu thì tạo mới qua Pollinations.
 
     place: mô tả riêng của cảnh (tiếng Anh) -> mỗi cảnh một nền khác nhau; trống thì theo bối cảnh chung.
@@ -616,7 +617,7 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
     import hashlib
     import urllib.parse
 
-    folder = Path(ASSETS_DIR, "bg_ai_photo" if photo else "bg_ai")
+    folder = Path(ASSETS_DIR, "bg_ai_photo" if photo else "bg_ai2")
     if place:
         key = "p" + hashlib.md5(place.lower().encode()).hexdigest()[:10]
         have = sorted(folder.glob(f"{key}_*.png")) if folder.is_dir() else []
@@ -625,7 +626,7 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
         loc_file = key
     else:
         have = sorted(folder.glob(f"{loc}_*.png")) if folder.is_dir() else []
-        if len(have) >= AI_BG_VARIANTS or (have and random.random() < 0.6):
+        if not force_new and (len(have) >= AI_BG_VARIANTS or (have and random.random() < 0.6)):
             return fit_cover(Image.open(random.choice(have)).convert("RGB"), W, H)
         loc_file = loc
     seed = random.randint(1, 10 ** 6)
@@ -1769,7 +1770,7 @@ def make_video(job: dict):
                 tts = make_tts(job, log=tts_log.append)
             try:
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_photo"), log=render_log)
+                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
             except EdgeTTSError as e:
                 if job.get("tts_provider") == "omnivoice":
                     raise RuntimeError(f"Cả OmniVoice và Edge đều lỗi. {' | '.join(tts_log)} | {e}")
@@ -1780,7 +1781,7 @@ def make_video(job: dict):
                 if tts is synth_voice:
                     raise RuntimeError(f"Edge lỗi và OmniVoice cũng lỗi. {' | '.join(tts_log)} | {e}")
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_photo"), log=render_log)
+                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
             notes += tts_log + [m for m in render_notes if "lỗi" in m]
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
@@ -1862,11 +1863,11 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   </div>
   <label>Ảnh nền (khi không dùng ảnh AI trả phí)</label>
   <div class="seg">
-    <label><input type="radio" name="bg_mode" value="ai_photo" checked><span>AI ảnh thật</span></label>
-    <label><input type="radio" name="bg_mode" value="ai_free"><span>AI hoạt hình</span></label>
+    <label><input type="radio" name="bg_mode" value="ai_free" checked><span>AI hoạt hình 2D</span></label>
+    <label><input type="radio" name="bg_mode" value="ai_photo"><span>AI ảnh thật</span></label>
     <label><input type="radio" name="bg_mode" value="drawn"><span>Tự vẽ (nhanh)</span></label>
   </div>
-  <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI ảnh thật" giống ảnh chụp thật, "AI hoạt hình" hợp với nhân vật vẽ. Lần đầu chậm hơn khoảng 15 giây mỗi nền, các lần sau dùng lại nền đã lưu.</div>
+  <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI hoạt hình 2D" (mặc định) cùng phong cách với nhân vật, tool đã tạo sẵn nhiều nền cho mỗi địa điểm. Lần đầu chậm hơn khoảng 15 giây mỗi nền, các lần sau dùng lại nền đã lưu.</div>
   <label>Giọng AI</label>
   <div class="seg">
     <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
@@ -1882,7 +1883,7 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   <label for="tts_model">Model giọng (để trống = mặc định)</label><input id="tts_model" placeholder="eleven_multilingual_v2 / gpt-4o-mini-tts">
   <label for="tts_voice">Voice (ElevenLabs: voice ID · OpenAI: coral, nova...)</label><input id="tts_voice" placeholder="để trống = mặc định">
 </details></div>
-<div class="card"><details><summary>Ảnh nền của bạn (giống thật 100%)</summary>
+<div class="card"><details><summary>Ảnh nền của bạn (không bắt buộc)</summary>
   <div class="hint">Chụp ảnh dọc nơi thật (xưởng, nhà, văn phòng...) rồi tải lên. Cảnh ở địa điểm đó sẽ luôn dùng ảnh của bạn thay cho nền AI.</div>
   <label for="up_loc">Địa điểm</label>
   <select id="up_loc"><option value="xuong_may">Xưởng may</option><option value="mam_com">Mâm cơm gia đình (nhà)</option><option value="van_phong">Văn phòng</option><option value="phong_tro">Phòng trọ</option><option value="ngoai_duong">Ngoài đường</option></select>
@@ -1910,6 +1911,7 @@ const KEYS={api_key:"DEEPSEEK_API_KEY",base_url:"BASE_URL",model:"MODEL_NAME",tg
 const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash",img_base:"https://api.openai.com/v1",img_model:"gpt-image-1"};
 const $=id=>document.getElementById(id);
 for(const [id,k] of Object.entries(KEYS)){ $(id).value=localStorage.getItem(k)??DEF[id]??""; $(id).addEventListener("input",()=>localStorage.setItem(k,$(id).value.trim())); }
+if(!localStorage.getItem("UI_bg_v2")){localStorage.removeItem("UI_bg_mode");localStorage.setItem("UI_bg_v2","1");}
 for(const n of ["setting","voice","img_style","tts_provider","bg_mode"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
 if(!$("api_key").value||!$("tg_token").value||!$("tg_chat").value) $("cfg").open=true;
@@ -1946,6 +1948,48 @@ $("go").onclick=async()=>{
 </script></body></html>"""
 
 
+@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=3000)
+def prewarm_backgrounds(per_place: int = AI_BG_VARIANTS):
+    """Tạo sẵn bộ nền 2D cho mọi địa điểm (chạy sau mỗi lần deploy, có rồi thì bỏ qua). Trả về ảnh xem trước."""
+    import io
+
+    assets_volume.reload()
+    folder = Path(ASSETS_DIR, "bg_ai2")
+    report = []
+    for loc in AI_BG_PLACES:
+        n = len(list(folder.glob(f"{loc}_*.png"))) if folder.is_dir() else 0
+        tries = 0
+        while n < per_place and tries < per_place + 2:
+            tries += 1
+            try:
+                ai_free_background(loc, force_new=True)
+                n += 1
+            except Exception as e:
+                report.append(f"{loc}: lỗi {type(e).__name__}: {str(e)[:120]}")
+        report.append(f"{loc}: {n} nền")
+    files = sorted(folder.glob("*.png")) if folder.is_dir() else []
+    sheet = None
+    if files:
+        tw, th = 216, 384
+        cols = min(6, len(files))
+        rows = (len(files) + cols - 1) // cols
+        im = Image.new("RGB", (cols * tw, rows * th), (0, 0, 0))
+        for i, f in enumerate(files):
+            im.paste(Image.open(f).convert("RGB").resize((tw, th)), ((i % cols) * tw, (i // cols) * th))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=85)
+        sheet = b.getvalue()
+    return {"report": report, "sheet": sheet}
+
+
+@app.local_entrypoint()
+def prewarm():
+    r = prewarm_backgrounds.remote()
+    print("\n".join(r["report"]))
+    if r["sheet"]:
+        Path("bg-preview.jpg").write_bytes(r["sheet"])
+
+
 @app.function(scaledown_window=300, volumes={ASSETS_DIR: assets_volume})
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app()
@@ -1974,7 +2018,7 @@ def web():
         tts_base_url: str = ""
         tts_model: str = ""
         tts_voice: str = ""
-        bg_mode: str = "ai_photo"
+        bg_mode: str = "ai_free"
 
     @api.get("/", response_class=HTMLResponse)
     def index():
