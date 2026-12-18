@@ -84,7 +84,10 @@ SYSTEM_PROMPT = """Bạn là biên kịch video ngắn TikTok/YouTube Shorts ti�
 Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, theo đúng cấu trúc:
 {
   "title": "tiêu đề ngắn gọn, gây tò mò",
-  "character": {"name": "tên gọi nhân vật chính, ví dụ Bạn / Lan / Anh Tùng", "age": 26},
+  "characters": [
+    {"name": "tên nhân vật chính, ví dụ Lan", "gender": "male | female", "age": 22},
+    {"name": "nhân vật phụ, ví dụ Tổ trưởng", "gender": "male | female", "age": 45}
+  ],
   "character_desc": "IN ENGLISH: fixed visual description of the main character for an image generator (gender, age, hair, glasses, clothes, colors), 1 sentence",
   "setting_desc": "IN ENGLISH: short visual description of the main location",
   "scenes": [
@@ -92,6 +95,8 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "overlay_text": "chữ nổi bật bật lên màn hình, 1-4 từ, viết HOA, ví dụ: LƯƠNG 40TR, BỊ ĐUỔI VIỆC, 3 THÁNG SAU",
       "time_label": "nhãn thời gian/địa điểm ngắn nếu cần, ví dụ: HAI THÁNG TRƯỚC, 16:30 CHIỀU THỨ SÁU (để chuỗi rỗng nếu không cần)",
       "emotion": "normal | angry | shock | sad",
+      "speaker": "narrator (người dẫn chuyện) hoặc đúng tên một nhân vật nếu đây là câu thoại của nhân vật đó",
+      "cast": ["tên các nhân vật xuất hiện trong cảnh, tối đa 3"],
       "location": "xuong_may | mam_com | van_phong | phong_tro | ngoai_duong (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
       "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
@@ -101,6 +106,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
 Quy tắc:
 - Từ 6 đến 10 cảnh, tổng thời lượng đọc khoảng 45-75 giây. Mỗi cảnh là MỘT nhịp cảm xúc duy nhất.
 - voice_text mỗi cảnh 1-2 câu ngắn, emotion phải đúng với giọng điệu của chính câu đó (câu bất ngờ -> shock, câu bực -> angry, câu buồn -> sad), văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
+- Có 2-3 nhân vật. Xen kẽ lời dẫn chuyện (speaker = narrator) với câu thoại trực tiếp của nhân vật (speaker = tên nhân vật, voice_text là đúng lời nhân vật nói, không có "anh ấy nói").
 - Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
 - emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
 - Cảnh cuối có twist hoặc bài học, kết bằng lời kêu gọi theo dõi ngắn.
@@ -141,6 +147,89 @@ def parse_json_loose(text: str) -> dict:
         return json.loads(m.group(0))
 
 
+SHIRTS = [(40, 110, 190), (220, 90, 80), (80, 160, 110), (150, 90, 170), (240, 170, 60), (70, 80, 100), (250, 250, 250)]
+PANTS = [(50, 55, 70), (70, 80, 120), (90, 70, 50), (40, 40, 45)]
+
+
+def _h(s: str) -> int:
+    return sum((i + 1) * ord(c) for i, c in enumerate(s))
+
+
+def make_look(name: str, gender: str, age, idx: int) -> dict:
+    h = _h(name) + idx * 7
+    try:
+        age = int(age)
+    except (TypeError, ValueError):
+        age = 30
+    return {
+        "shirt": SHIRTS[(idx * 3 + h) % len(SHIRTS)], "pants": PANTS[h % len(PANTS)],
+        "accent": (250, 250, 250) if idx % 2 == 0 else (255, 220, 150),
+        "hair": (160, 160, 165) if age >= 55 else ((90, 55, 35) if h % 3 == 0 else (35, 28, 25)),
+        "long_hair": gender == "female", "glasses": (h % 4 == 1) or age >= 55,
+    }
+
+
+def normalize_characters(data) -> list:
+    raw = data.get("characters") if isinstance(data.get("characters"), list) else []
+    if not raw and isinstance(data.get("character"), dict):
+        raw = [data["character"]]
+    chars = []
+    for i, c in enumerate(raw[:4]):
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()[:16] or ("Bạn" if i == 0 else f"Người {i + 1}")
+        gender = str(c.get("gender") or "").strip().lower()
+        gender = "female" if gender in ("female", "nữ", "nu", "f", "woman") else ("male" if gender else "")
+        age = str(c.get("age") or "").strip()[:3]
+        chars.append({"name": name, "gender": gender, "age": age,
+                      "tag": f"{name} ({age}t)" if age.isdigit() else name,
+                      "look": make_look(name, gender or "male", age, i)})
+    if not chars:
+        chars = [{"name": "Bạn", "gender": "", "age": "", "tag": "Bạn", "look": make_look("Bạn", "male", 30, 0)}]
+    return chars
+
+
+def _find_char(chars, name):
+    n = str(name or "").strip().lower()
+    for c in chars:
+        if c["name"].lower() == n:
+            return c["name"]
+    return None
+
+
+def normalize_cast(scene: dict, chars: list) -> None:
+    sp = _find_char(chars, scene.get("speaker"))
+    scene["speaker"] = sp or "narrator"
+    cast = []
+    for n in scene.get("cast") or scene.get("characters") or []:
+        m = _find_char(chars, n)
+        if m and m not in cast:
+            cast.append(m)
+    if not cast:
+        cast = [chars[0]["name"]]
+    if sp and sp not in cast:
+        cast.append(sp)
+    scene["cast"] = cast[:3]
+
+
+def speaker_voice(script: dict, scene: dict, narrator_voice: str):
+    """Giọng + độ cao cho người nói: người dẫn chuyện dùng giọng đã chọn, nhân vật theo giới tính/tuổi."""
+    if scene.get("speaker", "narrator") == "narrator":
+        return narrator_voice, 0
+    c = next((c for c in script.get("characters", []) if c["name"] == scene["speaker"]), None)
+    if not c:
+        return narrator_voice, 0
+    voice = "vi-VN-HoaiMyNeural" if c["gender"] == "female" else "vi-VN-NamMinhNeural"
+    try:
+        age = int(c["age"])
+    except (TypeError, ValueError):
+        age = 30
+    shift = 12 if age < 16 else (-9 if age >= 50 else (_h(c["name"]) % 9) - 3)
+    if voice == narrator_voice and abs(shift) < 5:
+        shift += 6  # khác người dẫn chuyện
+    return voice, shift
+
+
 def script_from_json(topic: str):
     """Nếu ô chủ đề là kịch bản JSON tự viết (có "scenes") thì dùng luôn, không gọi AI viết kịch bản."""
     t = topic.strip()
@@ -177,11 +266,11 @@ def normalize_script(data) -> dict:
                            "image_prompt": str(s.get("image_prompt") or "").strip()[:600]})
     if len(scenes) < 1:
         raise ValueError("Kịch bản rỗng: LLM không trả về cảnh nào.")
-    ch = data.get("character") if isinstance(data.get("character"), dict) else {}
-    name = str(ch.get("name") or "Bạn").strip()[:16]
-    age = str(ch.get("age") or "").strip()[:3]
-    tag = f"{name} ({age}t)" if age.isdigit() else name
-    return {"title": str(data.get("title") or "").strip(), "char_tag": tag,
+    chars = normalize_characters(data)
+    for sc, raw in zip(scenes, [s for s in scenes_raw if isinstance(s, dict) and str(s.get("voice_text") or s.get("overlay_text") or "").strip()]):
+        sc["speaker"], sc["cast"] = raw.get("speaker"), raw.get("cast") or raw.get("characters")
+        normalize_cast(sc, chars)
+    return {"title": str(data.get("title") or "").strip(), "char_tag": chars[0]["tag"], "characters": chars,
             "character_desc": str(data.get("character_desc") or "").strip()[:400],
             "setting_desc": str(data.get("setting_desc") or "").strip()[:300], "scenes": scenes[:10]}
 
@@ -203,7 +292,7 @@ class EdgeTTSError(RuntimeError):
     pass
 
 
-def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", retries: int = 2):
+def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", retries: int = 2, pitch_shift: int = 0):
     """Tạo mp3 bằng edge-tts, trả về mốc thời gian từng chữ [{text, start, end}] (giây) nếu có.
 
     Dịch vụ Edge hay ngắt kết nối với một số tuỳ chọn hoặc giọng, nên thử lần lượt:
@@ -214,6 +303,7 @@ def synth_voice(text: str, voice: str, out_path: str, emotion: str = "normal", r
     import edge_tts
 
     rate, pitch, volume = EMO_PROSODY.get(emotion, EMO_PROSODY["normal"])
+    pitch = f"{int(pitch.replace('Hz', '')) + int(pitch_shift):+d}Hz"
     other = "vi-VN-HoaiMyNeural" if voice == "vi-VN-NamMinhNeural" else "vi-VN-NamMinhNeural"
     variants = [
         (voice, dict(rate=rate, pitch=pitch, volume=volume, boundary="WordBoundary")),
@@ -499,9 +589,15 @@ def load_char_png(emotion: str):
     return None
 
 
-def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, setting: str, blink: bool = False):
-    """Nhân vật 2D tối giản (chibi). base_y = vị trí bàn chân."""
-    o = OUTFIT.get(setting, OUTFIT["van_phong"])
+def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, setting: str, blink: bool = False,
+                   look: dict = None):
+    """Nhân vật 2D tối giản (chibi). base_y = vị trí bàn chân. look: màu áo/tóc, tóc dài, kính."""
+    o = dict(OUTFIT.get(setting, OUTFIT["van_phong"]))
+    look = look or {}
+    for k in ("shirt", "pants", "accent"):
+        if k in look:
+            o[k] = look[k]
+    hair = look.get("hair", HAIR)
     ol = (30, 25, 25)
     # Chân
     d.rounded_rectangle([cx - 95, base_y - 260, cx - 20, base_y], 30, fill=o["pants"], outline=ol, width=6)
@@ -539,15 +635,17 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
     # Đầu
     hr = 190
     hcy = top - hr + 40
+    if look.get("long_hair"):  # tóc dài phía sau
+        d.rounded_rectangle([cx - hr - 18, hcy - 40, cx + hr + 18, hcy + hr + 40], 110, fill=hair)
     d.rectangle([cx - 40, top - 20, cx + 40, top + 30], fill=SKIN, outline=ol, width=5)
     d.ellipse([cx - hr - 22, hcy - 30, cx - hr + 40, hcy + 50], fill=SKIN, outline=ol, width=6)  # tai
     d.ellipse([cx + hr - 40, hcy - 30, cx + hr + 22, hcy + 50], fill=SKIN, outline=ol, width=6)
     face_fill = {"angry": (255, 190, 160), "sad": (235, 215, 200)}.get(emotion, SKIN)
     d.ellipse([cx - hr, hcy - hr, cx + hr, hcy + hr], fill=face_fill, outline=ol, width=7)
     # Tóc
-    d.chord([cx - hr - 6, hcy - hr - 14, cx + hr + 6, hcy + hr - 60], 180, 360, fill=HAIR)
+    d.chord([cx - hr - 6, hcy - hr - 14, cx + hr + 6, hcy + hr - 60], 180, 360, fill=hair)
     d.polygon([(cx - hr + 10, hcy - 70), (cx - 60, hcy - 150), (cx + 30, hcy - 80), (cx + 80, hcy - 150),
-               (cx + hr - 10, hcy - 70), (cx + hr, hcy - 100), (cx - hr, hcy - 100)], fill=HAIR)
+               (cx + hr - 10, hcy - 70), (cx + hr, hcy - 100), (cx - hr, hcy - 100)], fill=hair)
     # Mắt + lông mày + miệng
     ex, ey = 72, hcy + 10
     if emotion == "shock":
@@ -598,6 +696,10 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
             d.arc([cx - 50, hcy + 60, cx + 50, hcy + 130], 20, 160, fill=ol, width=9)
         d.ellipse([cx - 145, hcy + 40, cx - 95, hcy + 70], fill=(255, 170, 160))
         d.ellipse([cx + 95, hcy + 40, cx + 145, hcy + 70], fill=(255, 170, 160))
+    if look.get("glasses"):
+        for sx_ in (-1, 1):
+            d.rounded_rectangle([cx + sx_ * 72 - 46, hcy - 30, cx + sx_ * 72 + 46, hcy + 46], 14, outline=ol, width=8)
+        d.line([cx - 26, hcy + 4, cx + 26, hcy + 4], fill=ol, width=8)
     return hcy - hr  # đỉnh đầu
 
 
@@ -767,7 +869,8 @@ HILITE = (255, 214, 0)
 
 
 class SceneRenderer:
-    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None, photo=None):
+    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None, photo=None,
+                 cast=None):
         self.env = env or []
         self.photo = photo is not None
         self.setting, self.scene, self.idx, self.total = setting, scene, idx, total
@@ -776,13 +879,26 @@ class SceneRenderer:
         self.words = words
         self.chunks = chunk_words(words) or [[{"text": "", "start": 0, "end": duration}]]
         self.cam = "in" if self.emotion in ("shock", "angry") else ("in", "left", "out", "right")[idx % 4]
-        # Đổi cỡ cảnh: cảm xúc mạnh -> cận mặt, còn lại xen kẽ toàn cảnh / trung cảnh
+        cast = cast or [{"name": "main", "tag": char_tag, "look": None, "speaking": False, "emotion": self.emotion}]
+        self.dialogue = any(a["speaking"] for a in cast)
+        # Cỡ cảnh: mở bằng toàn/trung cảnh, giữa cảnh máy quay đẩy mượt vào người đang nói (hoặc nhân vật chính)
+        strong = self.emotion in ("shock", "angry")
         if photo is not None:
-            self.shot = "wide"
-        elif self.emotion in ("shock", "angry"):
-            self.shot = "close"
+            self.shot_a = self.shot_b = "wide"
+        elif self.dialogue:
+            self.shot_a = "wide" if len(cast) > 1 else "medium"
+            self.shot_b = "close" if strong or len(cast) > 1 else "medium"
         else:
-            self.shot = ("wide", "medium")[idx % 2]
+            self.shot_a = ("wide", "medium")[idx % 2]
+            self.shot_b = "close" if strong else self.shot_a
+        self.t_sw = max(1.0, min(duration - 1.0, duration * 0.42))
+        for ch in self.chunks:  # đổi cỡ cảnh đúng lúc bắt đầu một cụm lời
+            if ch[0]["start"] >= duration * 0.35:
+                self.t_sw = max(0.8, min(duration - 0.8, ch[0]["start"] - 0.1))
+                break
+        if duration < 2.6:
+            self.shot_b = self.shot_a
+        self.shot = self.shot_a
         self.rng = random.Random(idx * 97 + 13)
         self.sub_cache = {}
 
@@ -804,34 +920,56 @@ class SceneRenderer:
             base = Image.alpha_composite(base.convert("RGBA"), Image.new("RGBA", base.size, tint)).convert("RGB")
         self.base = base
 
-        # Sprite nhân vật: (miệng mở, nhắm mắt) -> (ảnh RGBA đã cắt, vị trí)
-        self.cx, self.base_y = W // 2, 1385
-        self.sprites = {}
-        self.head_top = 500
-        for mouth in ((False, True) if photo is None else ()):
-            for blink in (False, True):
-                layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                d = ImageDraw.Draw(layer)
-                if char_png is not None:
-                    ch = char_png.copy()
-                    scale = min(820 / ch.height, 760 / ch.width)
-                    ch = ch.resize((int(ch.width * scale), int(ch.height * scale)), Image.LANCZOS)
-                    layer.paste(ch, (self.cx - ch.width // 2, self.base_y - ch.height), ch)
-                    head_top = self.base_y - ch.height
-                else:
-                    head_top = draw_character(d, self.cx, self.base_y, self.emotion, mouth, setting, blink)
-                # Thu nhỏ nhân vật để chừa chỗ cho chữ nổi bật phía trên
-                box = layer.getbbox()
-                part = layer.crop(box)
-                part = part.resize((int(part.width * CHAR_SCALE), int(part.height * CHAR_SCALE)), Image.LANCZOS)
-                px = int(self.cx - (self.cx - box[0]) * CHAR_SCALE)
-                py = int(self.base_y - (self.base_y - box[1]) * CHAR_SCALE)
-                self.head_top = int(self.base_y - (self.base_y - head_top) * CHAR_SCALE)
-                layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                layer.paste(part, (px, py), part)
-                draw_name_tag(ImageDraw.Draw(layer), self.cx, self.head_top - 30, char_tag)
-                box = layer.getbbox()
-                self.sprites[(mouth, blink)] = (layer.crop(box), (box[0], box[1]))
+        # Sprite từng nhân vật: (miệng mở, nhắm mắt) -> (ảnh RGBA đã cắt, vị trí)
+        self.base_y = 1385
+        n = min(3, len(cast))
+        self.char_scale = {1: CHAR_SCALE, 2: 0.62, 3: 0.52}[n]
+        xs = {1: [W // 2], 2: [int(W * 0.29), int(W * 0.71)], 3: [int(W * 0.19), W // 2, int(W * 0.81)]}[n]
+        self.actors = []
+        for ai, (actor, x) in enumerate(zip(cast[:3], xs)):
+            sprites, ht = {}, 500
+            mouths = (False, True) if actor["speaking"] else (False,)
+            for mouth in (mouths if photo is None else ()):
+                for blink in (False, True):
+                    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                    d = ImageDraw.Draw(layer)
+                    if char_png is not None and ai == 0:
+                        ch = char_png.copy()
+                        sc_ = min(820 / ch.height, 760 / ch.width)
+                        ch = ch.resize((int(ch.width * sc_), int(ch.height * sc_)), Image.LANCZOS)
+                        layer.paste(ch, (W // 2 - ch.width // 2, self.base_y - ch.height), ch)
+                        head_top = self.base_y - ch.height
+                    else:
+                        head_top = draw_character(d, W // 2, self.base_y, actor["emotion"], mouth, setting, blink,
+                                                  actor.get("look"))
+                    box = layer.getbbox()
+                    part = layer.crop(box)
+                    k = self.char_scale
+                    part = part.resize((int(part.width * k), int(part.height * k)), Image.LANCZOS)
+                    px = int(x - (W // 2 - box[0]) * k)
+                    py = int(self.base_y - (self.base_y - box[1]) * k)
+                    ht = int(self.base_y - (self.base_y - head_top) * k)
+                    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                    layer.paste(part, (px, py), part)
+                    draw_name_tag(ImageDraw.Draw(layer), x, ht - 30, actor["tag"])
+                    box = layer.getbbox()
+                    sprites[(mouth, blink)] = (layer.crop(box), (box[0], box[1]))
+            self.actors.append({**actor, "x": x, "head_top": ht, "sprites": sprites, "phase": ai * 1.3})
+        focus = next((a for a in self.actors if a["speaking"]), self.actors[0])
+        self.cx, self.head_top = focus["x"], focus["head_top"]
+        self.focus_ht = focus["head_top"]
+
+        # Nhãn người đang nói (thoại trực tiếp)
+        self.speaker_chip = None
+        if self.dialogue:
+            sf = load_font(40)
+            txt = focus["name"]
+            tw = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(txt, font=sf))
+            chip = Image.new("RGBA", (tw + 56, 64), (0, 0, 0, 0))
+            cd = ImageDraw.Draw(chip)
+            cd.rounded_rectangle([0, 0, tw + 55, 63], 20, fill=(255, 60, 90, 235))
+            cd.text((28, 32), txt, font=sf, fill=(255, 255, 255), anchor="lm")
+            self.speaker_chip = chip
 
         # UI tĩnh: nhãn bối cảnh + số cảnh, nhãn thời gian
         self.ui_static = Image.new("RGBA", (W, 270), (0, 0, 0, 0))
@@ -885,6 +1023,15 @@ class SceneRenderer:
                     self.sticker_t = max(0.0, words[j]["start"] - 0.1)
                     break
             self.sticker = st.rotate(-3 if idx % 2 else 3, resample=Image.BICUBIC, expand=True)
+
+    def framing(self, shot):
+        """(độ phóng, tâm x, tâm y) cho từng cỡ cảnh."""
+        if shot == "wide":
+            return 1.0, W / 2, None
+        rel = CHAR_SCALE / self.char_scale
+        if shot == "close":
+            return min(2.4, 1.75 * rel), self.cx, self.focus_ht + 190 * self.char_scale / CHAR_SCALE
+        return min(1.7, 1.2 * rel), self.cx, self.focus_ht + 430 * self.char_scale / CHAR_SCALE
 
     # -- trạng thái theo thời gian --
     def speaking(self, t):
@@ -988,15 +1135,27 @@ class SceneRenderer:
             bob += int(round(4 * math.sin(2 * math.pi * t * 3.5)))
         blink = (t + self.idx * 0.7) % 3.3 < 0.13
         if not self.photo:
-            spr, (x, y) = self.sprites[(mouth, blink)]
-            world.paste(spr, (x, y + bob), spr)
+            for a in self.actors:
+                ab = int(round(7 * math.sin(2 * math.pi * t * 0.9 + a["phase"])))
+                m = mouth if a["speaking"] else False
+                if a["speaking"]:
+                    ab = bob
+                bl = (t + self.idx * 0.7 + a["phase"]) % 3.3 < 0.13
+                spr, (x, y) = a["sprites"][(m, bl)]
+                world.paste(spr, (x, y + ab), spr)
             self.draw_fx(ImageDraw.Draw(world), t, bob)
         elif self.emotion == "sad":
             self.draw_fx(ImageDraw.Draw(world), t, 0)
 
         # Camera
         z = 0.15 if self.photo else 0.09  # ảnh AI: Ken Burns rõ hơn
-        bs = SHOT_SCALE[self.shot]
+        k_sw = ease_in_out((t - self.t_sw) / 0.7) if self.shot_b != self.shot_a else 0.0
+        fa, fb = self.framing(self.shot_a), self.framing(self.shot_b)
+        bs = fa[0] + (fb[0] - fa[0]) * k_sw
+        fcx = fa[1] + (fb[1] - fa[1]) * k_sw
+        fcy = None if fa[2] is None and fb[2] is None else (
+            (fa[2] if fa[2] is not None else H * 0.55) + ((fb[2] if fb[2] is not None else H * 0.55)
+                                                          - (fa[2] if fa[2] is not None else H * 0.55)) * k_sw)
         if self.cam == "in":
             s, dx = bs * (1.0 + z * p), 0
         elif self.cam == "out":
@@ -1010,11 +1169,11 @@ class SceneRenderer:
             amp = 14 * (1 - t / 0.8)
             sx, sy = self.rng.uniform(-amp, amp), self.rng.uniform(-amp, amp)
         cw, chh = W / s, H / s
-        x0 = min(max(0, (W - cw) / 2 + dx + sx), W - cw)
-        if self.shot == "wide":
+        x0 = min(max(0, fcx - cw / 2 + dx + sx), W - cw)
+        if fcy is None:
             y0 = (H - chh) * 0.55 + sy
         else:  # cận cảnh: lấy mặt/thân trên nhân vật làm tâm
-            y0 = self.head_top + (190 if self.shot == "close" else 430) - chh / 2 + sy
+            y0 = fcy - chh / 2 + sy
         y0 = min(max(0, y0), H - chh)
         img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
         if self.emotion == "shock" and t < 0.12:
@@ -1033,6 +1192,8 @@ class SceneRenderer:
                 st = st.resize((max(1, int(st.width * sc)), max(1, int(st.height * sc))), Image.BILINEAR)
             wob = int(6 * math.sin(t * 3)) if k >= 1 else 0
             img.paste(st, (W // 2 - st.width // 2, 330 - st.height // 2 + wob), st)
+        if self.speaker_chip is not None:
+            img.paste(self.speaker_chip, (W // 2 - self.speaker_chip.width // 2, SUB_Y0 - 56), self.speaker_chip)
         ci, wi = self.subtitle_state(t)
         sub = self.subtitle_img(ci, wi)
         img.paste(sub, (0, SUB_Y0), sub)
@@ -1082,9 +1243,9 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
         raise RuntimeError(f"FFmpeg lỗi: {err[-1500:]}")
 
 
-XFADE_T = 0.4
-XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fadeblack", "dissolve"], "angry": ["slideleft", "hblur"],
-                "normal": ["smoothleft", "circleopen", "slideup", "wiperight", "radial"]}
+XFADE_T = 0.35
+XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fadeblack", "fade"], "angry": ["smoothleft", "fade"],
+                "normal": ["fade", "smoothleft", "dissolve", "smoothright"]}
 
 
 def concat_videos(paths, out_path: str, workdir: str, emotions=None):
@@ -1129,7 +1290,11 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         sdir = os.path.join(workdir, f"scene_{i:02d}")
         os.makedirs(sdir, exist_ok=True)
         audio = os.path.join(sdir, "voice.mp3")
-        raw_words = tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
+        sp_voice, sp_shift = speaker_voice(script, sc, voice)
+        if tts is synth_voice:  # Edge: mỗi nhân vật một giọng
+            raw_words = synth_voice(sc["voice_text"], sp_voice, audio, sc["emotion"], pitch_shift=sp_shift) or []
+        else:
+            raw_words = tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
         adur = media_duration(audio)
         dur = adur + TAIL_PAD
         env = audio_envelope(audio)
@@ -1140,7 +1305,19 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         if loc not in bg_cache:
             bg_cache[loc] = load_background(loc)
         bg = bg_cache[loc]
-        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo)
+        chars = {c["name"]: c for c in script.get("characters", [])}
+        main = script.get("characters", [{}])[0].get("name")
+        cast = []
+        for nm in sc.get("cast") or ([main] if main else []):
+            c = chars.get(nm)
+            if not c:
+                continue
+            speaking = sc.get("speaker") == nm
+            lead = sc.get("speaker") == "narrator" and nm == (sc.get("cast") or [main])[0]
+            emo = sc["emotion"] if (speaking or lead) else "normal"
+            cast.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo})
+        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo,
+                          cast or None)
         clip = os.path.join(sdir, "clip.mp4")
         build_scene_video(r, audio, clip, dur)
         clips.append(clip)

@@ -29,6 +29,10 @@ Mở mục "Ảnh AI & Giọng AI" trên giao diện:
 - **Ảnh AI**: key API chuẩn OpenAI (`/v1/images/generations`), model mặc định `gpt-image-1` (rẻ hơn: `gpt-image-1-mini`). Mỗi cảnh 1 ảnh dọc, nhân vật giữ ngoại hình nhờ mô tả cố định; chọn Hoạt hình 2D / Anime / Ảnh thật. Thiếu key hoặc lỗi thì dùng hình tự vẽ.
 - **Giọng AI**: ElevenLabs (voice ID, model `eleven_multilingual_v2`, có mốc thời gian từng chữ) hoặc API giọng chuẩn OpenAI (`gpt-4o-mini-tts`, giọng đổi theo cảm xúc). Hoặc **OmniVoice** (mã nguồn mở, engine mặc định của VoiceStudio) chạy trên GPU T4 của Modal, không cần key; giọng mẫu riêng đặt ở `/assets/voices/female.wav` + `female.txt` (hoặc `male.*`). Trọng số OmniVoice chỉ cho phép dùng phi thương mại. Lỗi thì tự quay về edge-tts. Lỗi sẽ được báo qua Telegram.
 
+## Kịch bản JSON tự viết
+
+Dán JSON vào ô Chủ đề thì tool dùng luôn, không gọi AI viết kịch bản. Mỗi cảnh: `voice_text`, `emotion` (normal/angry/shock/sad), `speaker` (`narrator` hoặc tên nhân vật), `cast` (tối đa 3 nhân vật), `location` (xuong_may / mam_com / van_phong / phong_tro / ngoai_duong), `overlay_text`, `time_label`. Danh sách `characters`: `name`, `gender` (male/female), `age`. Mỗi nhân vật có giọng riêng (giọng Edge), người nói được nhép miệng và máy quay đẩy vào.
+
 ## Ảnh PNG tùy chỉnh (Modal Volume)
 
 Volume tên `story-2d-assets`, được gắn vào worker tại `/assets`. Nếu chưa có ảnh, tool tự vẽ nhân vật 2D tối giản và bối cảnh mặc định.
