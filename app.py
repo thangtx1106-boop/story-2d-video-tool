@@ -31,7 +31,7 @@ ASSETS_DIR = "/assets"
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "fonts-dejavu-core", "fonts-liberation")
-    .pip_install("fastapi[standard]", "openai", "edge-tts", "pillow", "requests")
+    .pip_install("fastapi[standard]", "openai", "edge-tts", "pillow", "requests", "numpy")
 )
 
 assets_volume = modal.Volume.from_name("story-2d-assets", create_if_missing=True)
@@ -1768,22 +1768,238 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
         raise RuntimeError(f"FFmpeg lỗi: {err[-1500:]}")
 
 
+# ---------------------------------------------------------------------------
+# Nhạc nền tự sáng tác (tổng hợp bằng code -> không dính bản quyền), theo cảm xúc từng cảnh
+# ---------------------------------------------------------------------------
+
+MUSIC_SR = 44100
+
+
+def _midi(n):
+    return 440.0 * 2 ** ((n - 69) / 12)
+
+
+def _env(n, sr, attack=0.005, decay=3.0):
+    import numpy as np
+
+    t = np.arange(n) / sr
+    a = np.minimum(1.0, t / max(attack, 1e-4))
+    return a * np.exp(-t * decay)
+
+
+def _tone(freq, dur, sr, harm=(1.0, 0.35, 0.15, 0.06), decay=3.0, attack=0.005):
+    import numpy as np
+
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    y = sum(a * np.sin(2 * np.pi * freq * (k + 1) * t) for k, a in enumerate(harm))
+    return y * _env(n, sr, attack, decay)
+
+
+def _pad(notes, dur, sr, vol=0.12):
+    import numpy as np
+
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    y = np.zeros(n)
+    for m in notes:
+        f = _midi(m)
+        for det in (-0.12, 0.0, 0.12):  # hơi lệch tông cho dày tiếng
+            y += np.sin(2 * np.pi * f * 2 ** (det / 12) * t) + 0.25 * np.sin(4 * np.pi * f * t)
+    fade = np.minimum(1.0, np.minimum(t / 0.6, (dur - t) / 0.6).clip(0))
+    return vol * y / (3 * len(notes)) * fade * (0.85 + 0.15 * np.sin(2 * np.pi * 0.3 * t))
+
+
+def _kick(sr, vol=0.5):
+    import numpy as np
+
+    n = int(0.35 * sr)
+    t = np.arange(n) / sr
+    f = 50 + 90 * np.exp(-t * 25)
+    return vol * np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-t * 9)
+
+
+def _noise(n, smooth=8, seed=0):
+    import numpy as np
+
+    x = np.random.default_rng(seed).standard_normal(n)
+    if smooth > 1:
+        x = np.convolve(x, np.ones(smooth) / smooth, mode="same")
+    return x
+
+
+def sfx_whoosh(sr=MUSIC_SR, dur=0.6, vol=0.22, seed=1):
+    import numpy as np
+
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    x = _noise(n, 1, seed)
+    out = np.zeros(n)
+    for k, w in enumerate((60, 30, 15)):  # lọc thấp mạnh dần lên rồi xuống -> tiếng "vút" êm, không rè
+        out += np.convolve(x, np.ones(w) / w, mode="same") * np.sin(np.pi * np.clip(t / dur * 1.0 + (k - 1) * 0.08, 0, 1)) ** 2
+    out = np.convolve(out, np.ones(12) / 12, mode="same") * np.sin(np.pi * t / dur) ** 2
+    return vol * out / (np.abs(out).max() + 1e-9)
+
+
+def sfx_boom(sr=MUSIC_SR, vol=0.7):
+    import numpy as np
+
+    n = int(1.6 * sr)
+    t = np.arange(n) / sr
+    f = 30 + 60 * np.exp(-t * 4)
+    y = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-t * 2.2)
+    y += 0.35 * _noise(n, 30, 7) * np.exp(-t * 6)
+    hit = _tone(_midi(84), 1.2, sr, (1.0, 0.5, 0.3), decay=3.5) + _tone(_midi(85), 1.2, sr, (1.0, 0.4), decay=3.5)
+    y[: len(hit)] += 0.18 * hit
+    return vol * y / (np.abs(y).max() + 1e-9)
+
+
+# Mỗi cảm xúc: nhịp (BPM), vòng hợp âm (MIDI), nhạc cụ
+MOODS = {
+    "normal": {"bpm": 96, "chords": [[60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]], "style": "pluck"},
+    "sad": {"bpm": 68, "chords": [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], "style": "piano"},
+    "angry": {"bpm": 112, "chords": [[50, 53, 57], [46, 50, 53], [48, 52, 55], [45, 49, 52]], "style": "pulse"},
+    "shock": {"bpm": 84, "chords": [[50, 53, 56], [49, 52, 56]], "style": "tense"},
+    "horror": {"bpm": 60, "chords": [[45, 46, 52], [44, 45, 51]], "style": "horror"},
+    "ancient": {"bpm": 80, "chords": [[57, 62, 64], [55, 60, 62], [52, 57, 59], [55, 60, 64]], "style": "zither"},
+}
+PENTA = [0, 2, 4, 7, 9]
+
+
+def music_segment(mood: str, dur: float, sr=MUSIC_SR, seed=0):
+    """Một đoạn nhạc dài dur giây theo mood."""
+    import numpy as np
+
+    m = MOODS.get(mood, MOODS["normal"])
+    rng = np.random.default_rng(seed)
+    n = int(dur * sr)
+    y = np.zeros(n + sr * 2)
+    beat = 60.0 / m["bpm"]
+    bar = 4 * beat
+    nb = int(dur / bar) + 1
+    for b in range(nb):
+        ch = m["chords"][b % len(m["chords"])]
+        t0 = int(b * bar * sr)
+
+        def put(sig, at):
+            i = int(at * sr)
+            if i < len(y):
+                seg = sig[: len(y) - i]
+                y[i:i + len(seg)] += seg
+
+        put(_pad(ch, bar + 0.6, sr, 0.10 if m["style"] != "horror" else 0.16), b * bar)
+        put(_tone(_midi(ch[0] - 12), beat * 2, sr, (1.0, 0.5), decay=1.5) * 0.30, b * bar)  # bass
+        st = m["style"]
+        if st == "pluck":
+            seq = [ch[0], ch[1], ch[2], ch[1] + 12, ch[2], ch[1], ch[0] + 12, ch[2]]
+            for k, note in enumerate(seq):
+                put(_tone(_midi(note + 12), beat, sr, decay=6.0) * 0.16, b * bar + k * beat / 2)
+            put(_tone(_midi(ch[0] - 12), beat, sr, (1.0, 0.5), decay=2.0) * 0.22, b * bar + 2 * beat)
+        elif st == "piano":
+            for k, note in enumerate([ch[0], ch[2], ch[1] + 12, ch[2]]):
+                put(_tone(_midi(note + 12), beat * 2.5, sr, (1.0, 0.4, 0.2, 0.1), decay=1.2) * 0.17, b * bar + k * beat)
+        elif st == "pulse":
+            for k in range(8):
+                put(_tone(_midi(ch[0] - 12), beat / 2, sr, (1.0, 0.6, 0.3), decay=7.0) * 0.26, b * bar + k * beat / 2)
+            for k in range(4):
+                put(_kick(sr, 0.35), b * bar + k * beat)
+        elif st == "tense":
+            for k in range(4):
+                put(_tone(_midi(ch[2] + 24), beat * 0.9, sr, (1.0, 0.2), decay=4.0) * 0.07, b * bar + k * beat)
+            put(_kick(sr, 0.3), b * bar)
+        elif st == "horror":  # nhịp tim thình thịch + tiếng cao rợn người + nốt chói lệch tông
+            put(_tone(_midi(ch[1] + 36), bar, sr, (1.0,), decay=0.6, attack=0.9) * 0.10, b * bar + beat)
+            put(_tone(_midi(ch[1] + 37), bar, sr, (1.0,), decay=0.6, attack=0.9) * 0.07, b * bar + beat)
+            put(_kick(sr, 0.45), b * bar)
+            put(_kick(sr, 0.3), b * bar + 0.28)
+            put(_kick(sr, 0.45), b * bar + 2 * beat)
+            put(_kick(sr, 0.3), b * bar + 2 * beat + 0.28)
+            if b % 2 == 1:
+                put(_tone(_midi(ch[0] - 12), 2.5, sr, (1.0, 0.7, 0.4), decay=1.2) * 0.3, b * bar)
+                put(_tone(_midi(ch[2] + 24), 0.8, sr, (1.0, 0.5, 0.3), decay=3.0) * 0.12, b * bar + 3 * beat)
+        elif st == "zither":  # đàn tranh: ngũ cung, láy nhanh
+            root = ch[0] + 12
+            for k in range(6):
+                note = root + PENTA[int(rng.integers(0, 5))] + (12 if rng.random() < 0.3 else 0)
+                put(_tone(_midi(note), beat * 1.5, sr, (1.0, 0.5, 0.25, 0.12), decay=4.0) * 0.15,
+                    b * bar + k * (bar / 6) + float(rng.uniform(0, 0.04)))
+    return y[:n]
+
+
+def make_music(segments, out_path: str, sr=MUSIC_SR):
+    """segments: [(giây bắt đầu, độ dài, mood)]. Ghép thành 1 file wav nhạc nền + hiệu ứng (vút, bùm)."""
+    import wave
+
+    import numpy as np
+
+    total = max(st + du for st, du, _ in segments) + 0.5
+    y = np.zeros(int(total * sr) + sr)
+    for i, (st, du, mood) in enumerate(segments):
+        seg = music_segment(mood, du + 0.6, sr, seed=i)
+        n = len(seg)
+        t = np.arange(n) / sr
+        fade = np.minimum(1.0, np.minimum(t / 0.35, (n / sr - t) / 0.6)).clip(0)
+        i0 = int(st * sr)
+        y[i0:i0 + n] += (seg * fade)[: len(y) - i0]
+        if i > 0:  # tiếng vút lúc chuyển cảnh
+            w = sfx_whoosh(sr, seed=i)
+            j = max(0, i0 - len(w) // 2)
+            y[j:j + len(w)] += w[: len(y) - j]
+        if mood == "shock":
+            bm = sfx_boom(sr)
+            y[i0:i0 + len(bm)] += bm[: len(y) - i0] * 0.8
+    y = y[: int(total * sr)]
+    y = 0.6 * y / (np.abs(y).max() + 1e-9)
+    pcm = (y * 32767).astype(np.int16)
+    with wave.open(out_path, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(sr)
+        f.writeframes(pcm.tobytes())
+    return out_path
+
+
+def music_mood(emotion: str, genre: str) -> str:
+    if genre == "kinh_di":
+        return "horror" if emotion in ("normal", "sad") else emotion
+    if genre == "co_trang" and emotion == "normal":
+        return "ancient"
+    return emotion
+
+
 XFADE_T = 0.35
 XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fadeblack", "fade"], "angry": ["smoothleft", "fade"],
                 "normal": ["fade", "smoothleft", "dissolve", "smoothright"]}
 
 
-def concat_videos(paths, out_path: str, workdir: str, emotions=None):
-    """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền nếu có /assets/music/*.mp3."""
+def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
+                  log=print):
+    """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền.
+
+    Nhạc: file của bạn trong /assets/music/*.mp3 nếu có, không thì tool tự sáng tác theo cảm xúc từng cảnh.
+    Nhạc tự nhỏ lại khi có giọng nói (sidechain).
+    """
     emotions = emotions or ["normal"] * len(paths)
-    music = sorted(Path(ASSETS_DIR, "music").glob("*.mp3")) if Path(ASSETS_DIR, "music").is_dir() else []
+    user_music = sorted(Path(ASSETS_DIR, "music").glob("*.mp3")) if Path(ASSETS_DIR, "music").is_dir() else []
+    durs = [media_duration(p) for p in paths]
+    music = None
+    if music_on and user_music:
+        music = str(random.choice(user_music))
+    elif music_on:
+        try:
+            segs, st = [], 0.0
+            for d_, e_ in zip(durs, emotions):
+                segs.append((st, d_, music_mood(e_, genre)))
+                st += d_ - XFADE_T
+            music = make_music(segs, os.path.join(workdir, "music.wav"))
+        except Exception as e:
+            log(f"Không tạo được nhạc nền: {type(e).__name__}: {str(e)[:150]}")
     args, fc = [], []
     for p in paths:
         args += ["-i", p]
     if len(paths) == 1:
         fc.append("[0:v]null[v];[0:a]anull[a]")
     else:
-        durs = [media_duration(p) for p in paths]
         vprev, aprev, offset = "[0:v]", "[0:a]", 0.0
         for k in range(1, len(paths)):
             offset += durs[k - 1] - XFADE_T
@@ -1795,16 +2011,23 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None):
             vprev, aprev = vout, aout
     amap = "[a]"
     if music:
-        args += ["-stream_loop", "-1", "-i", str(random.choice(music))]
-        fc.append(f"[{len(paths)}:a]volume=0.12[m];[a][m]amix=inputs=2:duration=first:dropout_transition=0[am]")
+        if music.endswith(".mp3"):
+            args += ["-stream_loop", "-1"]
+        args += ["-i", music]
+        vol = 0.12 if music.endswith(".mp3") else 0.55
+        fc.append(f"[a]aresample=44100,asplit=2[av][asc];[{len(paths)}:a]aresample=44100,volume={vol}[m0];"
+                  f"[m0][asc]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=600[m];"
+                  f"[av][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am]")
         amap = "[am]"
+    fc.append(f"{amap}loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100[aout]")  # âm lượng chuẩn TikTok/Shorts
+    amap = "[aout]"
     run_ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", amap,
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path])
 
 
 def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print,
-                 images: dict = None, bg_mode: str = "drawn") -> str:
+                 images: dict = None, bg_mode: str = "drawn", music_on: bool = True) -> str:
     images = images or {}
     bg_cache = {}
     _ai_bg_budget[0] = 2
@@ -1869,7 +2092,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         build_scene_video(r, audio, clip, dur)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
-    concat_videos(clips, final, workdir, [s["emotion"] for s in scenes])
+    concat_videos(clips, final, workdir, [s["emotion"] for s in scenes], music_on=music_on, genre=genre, log=log)
     return final
 
 
@@ -2221,7 +2444,8 @@ def make_video(job: dict):
                 tts = make_tts(job, log=tts_log.append)
             try:
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
+                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log,
+                                     music_on=job.get("music", "on") != "off")
             except EdgeTTSError as e:
                 if job.get("tts_provider") == "omnivoice":
                     raise RuntimeError(f"Cả OmniVoice và Edge đều lỗi. {' | '.join(tts_log)} | {e}")
@@ -2232,7 +2456,8 @@ def make_video(job: dict):
                 if tts is synth_voice:
                     raise RuntimeError(f"Edge lỗi và OmniVoice cũng lỗi. {' | '.join(tts_log)} | {e}")
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
+                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log,
+                                     music_on=job.get("music", "on") != "off")
             notes += tts_log + [m for m in render_notes if "lỗi" in m]
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
@@ -2327,6 +2552,12 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="bg_mode" value="drawn"><span>Tự vẽ (nhanh)</span></label>
   </div>
   <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI hoạt hình 2D" (mặc định) cùng phong cách với nhân vật, tool đã tạo sẵn nhiều nền cho mỗi địa điểm. Mỗi video tự tạo thêm tối đa 2 nền mới (khoảng 45 giây mỗi nền), còn lại dùng bộ nền 2D đã tạo sẵn.</div>
+  <label>Nhạc nền</label>
+  <div class="seg two">
+    <label><input type="radio" name="music" value="on" checked><span>Tự thêm nhạc</span></label>
+    <label><input type="radio" name="music" value="off"><span>Không nhạc</span></label>
+  </div>
+  <div class="hint">Tool tự sáng tác nhạc theo cảm xúc từng cảnh (vui, buồn, căng thẳng, kinh dị, cổ trang) nên không lo bản quyền. Nhạc tự nhỏ lại khi nhân vật nói, có tiếng vút khi chuyển cảnh và tiếng bùm khi bất ngờ.</div>
   <label>Giọng AI</label>
   <div class="seg">
     <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
@@ -2371,7 +2602,7 @@ const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash",img_base:"
 const $=id=>document.getElementById(id);
 for(const [id,k] of Object.entries(KEYS)){ $(id).value=localStorage.getItem(k)??DEF[id]??""; $(id).addEventListener("input",()=>localStorage.setItem(k,$(id).value.trim())); }
 if(!localStorage.getItem("UI_bg_v2")){localStorage.removeItem("UI_bg_mode");localStorage.setItem("UI_bg_v2","1");}
-for(const n of ["setting","voice","img_style","tts_provider","bg_mode"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
+for(const n of ["setting","voice","img_style","tts_provider","bg_mode","music"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
 const SRV={}; const FMAP={api_key:"api_key",base_url:"base_url",model:"model",tg_token:"telegram_bot_token",tg_chat:"telegram_chat_id"};
 const needCfg=()=>["api_key","tg_token","tg_chat"].some(id=>!$(id).value&&!SRV[id]);
@@ -2406,7 +2637,8 @@ $("go").onclick=async()=>{
     img_style:document.querySelector("input[name=img_style]:checked").value,
     tts_provider:document.querySelector("input[name=tts_provider]:checked").value,tts_api_key:$("tts_key").value.trim(),
     tts_base_url:$("tts_base").value.trim(),tts_model:$("tts_model").value.trim(),tts_voice:$("tts_voice").value.trim(),
-    bg_mode:document.querySelector("input[name=bg_mode]:checked").value};
+    bg_mode:document.querySelector("input[name=bg_mode]:checked").value,
+    music:document.querySelector("input[name=music]:checked").value};
   if(!body.topic) return show("Hãy nhập chủ đề câu chuyện.","err");
   const isJson=/^[\[{]/.test(body.topic);
   if((!isJson&&!body.api_key&&!SRV.api_key)||(!body.telegram_bot_token&&!SRV.tg_token)||(!body.telegram_chat_id&&!SRV.tg_chat)){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
@@ -2491,6 +2723,7 @@ def web():
         tts_model: str = ""
         tts_voice: str = ""
         bg_mode: str = "ai_free"
+        music: str = "on"
 
     @api.get("/", response_class=HTMLResponse)
     def index():
