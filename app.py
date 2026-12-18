@@ -136,6 +136,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "location": "một trong: xuong_may | mam_com (trong nhà, bữa cơm) | van_phong | phong_tro | ngoai_duong | truong_hoc | benh_vien | que (nhà ở quê) | nha_hang | quan_cafe | biet_thu | cho | cung_dien | lang_co | rung | nha_hoang (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
       "poses": {"tên nhân vật trong cast": "stand | sit | lie | walk | write | eat | phone (đứng / ngồi / nằm / đi bộ / ngồi bàn ghi chép / ngồi ăn cơm / nghe điện thoại)"},
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
+      "events": [{"at": "cụm từ trong voice_text", "type": "knock | ring | message | doorbell | slap | bang | slam | shatter | thunder | rain | money | steps | scream | laugh"}],
       "actions": [{"who": "tên nhân vật", "at": "cụm từ nằm đúng trong voice_text, lúc đọc tới đó nhân vật bắt đầu làm", "pose": "một trong các tư thế của poses"}],
       "background": "IN ENGLISH: the place behind the characters in this scene, specific and vivid, NO people (e.g. 'night market street with lanterns and food stalls', 'hospital corridor'). Change it often so the video feels rich",
       "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
@@ -147,7 +148,8 @@ Quy tắc:
 - voice_text mỗi cảnh 1-2 câu ngắn, emotion phải đúng với giọng điệu của chính câu đó (câu bất ngờ -> shock, câu bực -> angry, câu buồn -> sad), văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
 - Có 2-3 nhân vật. Xen kẽ lời dẫn chuyện (speaker = narrator) với câu thoại trực tiếp của nhân vật (speaker = tên nhân vật, voice_text là đúng lời nhân vật nói, không có "anh ấy nói").
 - poses: tư thế từng nhân vật trong cảnh, phải đúng với hành động đang kể trong voice_text: ghi chép, viết sổ -> write; ăn cơm -> eat; gọi điện -> phone; làm việc ở bàn, ngồi máy may, họp -> sit; nằm trên giường, ốm, mất ngủ -> lie; bước vào, bỏ đi, đi về, đi trên đường -> walk; cãi nhau, nói chuyện đứng -> stand. Không chọn tư thế trái với hành động (ví dụ đang ghi sổ thì không được nằm).
-- actions: khi trong một câu nhân vật làm nhiều việc nối tiếp (bước vào, ngồi xuống, mở sổ ra ghi), ghi từng hành động với "at" là cụm từ trong voice_text để nhân vật làm đúng lúc đọc tới chữ đó. Không cần thì để mảng rỗng. Đổi tư thế qua các cảnh cho sinh động, không để ai đứng yên cả video.
+- actions: khi trong một câu nhân vật làm nhiều việc nối tiếp (bước vào, ngồi xuống, mở sổ ra ghi), ghi từng hành động với "at" là cụm từ trong voice_text để nhân vật làm đúng lúc đọc tới chữ đó. Không cần thì để mảng rỗng.
+- events: khi lời kể nhắc tới tiếng động/sự việc (gõ cửa, điện thoại reo, tin nhắn, cái tát, đập bàn, đóng sầm cửa, vỡ kính, sấm, mưa, tiền, bước chân, tiếng hét, tiếng cười) thì ghi vào để video hiện hình và phát tiếng đúng lúc. Không có thì để mảng rỗng. Đổi tư thế qua các cảnh cho sinh động, không để ai đứng yên cả video.
 - Truyện cổ trang (genre co_trang) chỉ dùng địa điểm cung_dien, lang_co, rung; xưng hô cổ (ta, ngươi, lão gia, tiểu thư). Truyện kinh dị (genre kinh_di) hay dùng nha_hoang, rung, phong_tro, benh_vien vào ban đêm. Truyện hiện đại dùng các địa điểm còn lại.
 - Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
 - emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
@@ -394,6 +396,7 @@ def normalize_script(data) -> dict:
         poses = raw.get("poses") if isinstance(raw.get("poses"), dict) else {}
         sc["poses"] = {str(k).strip(): POSE_ALIASES[str(v).strip().lower()] for k, v in poses.items()
                        if str(v).strip().lower() in POSE_ALIASES}
+        sc["events"] = [e for e in (raw.get("events") or []) if isinstance(e, dict)]
         sc["actions"] = [{"who": str(a.get("who") or "").strip(), "at": str(a.get("at") or "").strip(),
                           "pose": POSE_ALIASES.get(str(a.get("pose") or "").strip().lower(), "")}
                          for a in (raw.get("actions") or []) if isinstance(a, dict)]
@@ -1320,6 +1323,190 @@ CHAR_SCALE = 0.8
 HILITE = (255, 214, 0)
 
 
+# Sự việc / âm thanh nhắc trong lời kể -> hiện đồ vật + chữ tượng thanh + tiếng hiệu ứng đúng lúc đọc tới
+EVENTS = {
+    "knock": {"words": ("gõ cửa", "tiếng gõ", "cốc cốc", "cộc cộc", "đập cửa"), "text": "CỘC CỘC!", "icon": "door",
+              "shake": 6},
+    "ring": {"words": ("chuông điện thoại", "điện thoại reo", "điện thoại đổ chuông", "có cuộc gọi", "gọi đến",
+                       "reng reng"), "text": "RENG RENG!", "icon": "phone", "shake": 0},
+    "message": {"words": ("tin nhắn", "nhắn tin", "nhận được tin", "thông báo"), "text": "TING!", "icon": "message",
+                "shake": 0},
+    "doorbell": {"words": ("bấm chuông", "chuông cửa", "kính coong"), "text": "KÍNH COONG!", "icon": "door", "shake": 0},
+    "slap": {"words": ("cái tát", "tát ", "tát vào", "bạt tai"), "text": "BỐP!", "icon": "hand", "shake": 16, "flash": True},
+    "bang": {"words": ("đập bàn", "đập mạnh", "đấm vào", "ném mạnh"), "text": "RẦM!", "icon": "bang", "shake": 18},
+    "slam": {"words": ("đóng sầm", "sập cửa", "đạp cửa", "cửa đóng sầm"), "text": "RẦM!", "icon": "door", "shake": 18},
+    "shatter": {"words": ("vỡ tan", "đập vỡ", "vỡ kính", "rơi vỡ", "choang", "xoảng"), "text": "XOẢNG!", "icon": "glass",
+                "shake": 10},
+    "thunder": {"words": ("sấm", "sét đánh", "tia chớp"), "text": "ẦM ẦM!", "icon": "bolt", "shake": 14, "flash": True},
+    "rain": {"words": ("trời mưa", "cơn mưa", "mưa to", "mưa tầm tã", "dưới mưa"), "text": "ÀO ÀO...", "icon": "rain",
+             "shake": 0},
+    "money": {"words": ("tiền lương", "phong bì", "cọc tiền", "xấp tiền", "chuyển khoản", "tiền thưởng", "trăm triệu",
+                        "tỷ đồng"), "text": "TING TING!", "icon": "money", "shake": 0},
+    "steps": {"words": ("tiếng bước chân", "bước chân"), "text": "CỘP... CỘP...", "icon": "steps", "shake": 0},
+    "scream": {"words": ("hét lên", "la lên", "thét lên", "gào lên", "tiếng hét"), "text": "Á Á Á!", "icon": "bang",
+               "shake": 14},
+    "laugh": {"words": ("cười phá lên", "cười lớn", "cười ha hả", "cười khẩy"), "text": "HA HA HA!", "icon": "", "shake": 0},
+}
+EVENT_SHOW = 1.7  # giây hiện đồ vật + chữ
+
+
+def detect_events(scene: dict) -> list:
+    """[(chỉ số chữ trong voice_text, loại sự việc)] theo thứ tự xuất hiện trong lời kể."""
+    text = scene.get("voice_text", "")
+    padded = f" {text.lower()} "
+    found = []
+    for ev in scene.get("events") or []:  # kịch bản ghi rõ: {"at": cụm từ, "type": ...}
+        if isinstance(ev, dict) and ev.get("type") in EVENTS:
+            pos = padded.find(str(ev.get("at") or "").lower()) if ev.get("at") else 1
+            if pos >= 0:
+                found.append((len(text[:max(0, pos - 1)].split()), ev["type"]))
+    for key, ev in EVENTS.items():
+        for w in ev["words"]:
+            start = 0
+            while (pos := padded.find(w, start)) >= 0:
+                before = padded[max(0, pos - 8):pos]
+                if not any(n in before for n in ("không ", "chưa ", "chẳng ")):
+                    found.append((len(text[:max(0, pos - 1)].split()), key))
+                start = pos + len(w)
+    found.sort()
+    out = []
+    for wi, key in found:  # mỗi loại chỉ 1 lần, các sự việc cách nhau ít nhất 2 chữ
+        if any(k == key for _, k in out) or (out and wi - out[-1][0] < 2):
+            continue
+        out.append((wi, key))
+    return out[:3]
+
+
+def draw_event_icon(kind: str, size: int = 300):
+    """Đồ vật minh hoạ sự việc (RGBA)."""
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    ol = (30, 25, 25)
+    c = size // 2
+    if kind == "door":
+        d.rounded_rectangle([c - 90, 20, c + 90, size - 15], 12, fill=(150, 95, 55), outline=ol, width=8)
+        d.rounded_rectangle([c - 65, 45, c + 65, 135], 8, outline=(110, 65, 35), width=7)
+        d.rounded_rectangle([c - 65, 155, c + 65, size - 40], 8, outline=(110, 65, 35), width=7)
+        d.ellipse([c + 45, 145, c + 75, 175], fill=(240, 200, 80), outline=ol, width=4)
+    elif kind in ("phone", "message"):
+        d.rounded_rectangle([c - 75, 20, c + 75, size - 20], 26, fill=(40, 40, 50), outline=ol, width=8)
+        d.rounded_rectangle([c - 58, 50, c + 58, size - 55], 10, fill=(120, 200, 255))
+        if kind == "message":
+            d.rounded_rectangle([c - 50, 80, c + 50, 150], 18, fill=(255, 255, 255))
+            for i in range(3):
+                d.ellipse([c - 32 + i * 25, 105, c - 16 + i * 25, 121], fill=(80, 90, 110))
+            d.ellipse([c + 40, 30, c + 90, 80], fill=(240, 50, 60), outline=ol, width=4)
+        else:
+            d.ellipse([c - 30, 110, c + 30, 170], fill=(60, 200, 110))
+            for k in (1, -1):  # vạch rung
+                for j in range(3):
+                    x = c + k * (95 + j * 14)
+                    d.line([x, 90 + j * 10, x, 200 - j * 10], fill=(255, 220, 60), width=8)
+    elif kind == "money":
+        for i in range(4):
+            y = size - 80 - i * 34
+            d.rounded_rectangle([c - 110 + i * 6, y, c + 110 + i * 6, y + 70], 10, fill=(90, 190, 110), outline=ol, width=6)
+            d.ellipse([c - 22 + i * 6, y + 12, c + 22 + i * 6, y + 56], outline=(40, 120, 60), width=6)
+    elif kind == "glass":
+        for (x0, y0, x1, y1, x2, y2) in ((c - 100, 60, c - 20, 40, c - 60, 150), (c + 10, 30, c + 110, 80, c + 30, 140),
+                                         (c - 80, 170, c + 10, 160, c - 30, 260), (c + 30, 170, c + 120, 200, c + 50, 250)):
+            d.polygon([(x0, y0), (x1, y1), (x2, y2)], fill=(190, 230, 255), outline=(60, 120, 180))
+    elif kind == "bolt":
+        d.polygon([(c + 30, 10), (c - 70, 160), (c - 5, 160), (c - 40, size - 10), (c + 80, 120), (c + 15, 120),
+                   (c + 60, 10)], fill=(255, 220, 40), outline=ol)
+    elif kind == "rain":
+        d.ellipse([c - 110, 40, c + 30, 140], fill=(160, 170, 190), outline=ol, width=6)
+        d.ellipse([c - 40, 20, c + 110, 140], fill=(170, 180, 200), outline=ol, width=6)
+        for i in range(6):
+            x = c - 90 + i * 36
+            d.line([x, 160, x - 18, 230], fill=(90, 160, 255), width=9)
+    elif kind == "steps":
+        for i, (x, y) in enumerate(((c - 70, 200), (c + 20, 130), (c - 60, 60))):
+            d.ellipse([x, y, x + 55, y + 85], fill=(60, 55, 60))
+            d.ellipse([x + 8, y + 90, x + 47, y + 120], fill=(60, 55, 60))
+    elif kind == "hand":
+        d.ellipse([c - 80, 60, c + 80, 240], fill=(255, 214, 176), outline=ol, width=7)
+        for i in range(4):
+            d.rounded_rectangle([c - 80 + i * 42, 10, c - 50 + i * 42, 120], 15, fill=(255, 214, 176), outline=ol, width=6)
+    elif kind == "bang":
+        pts = []
+        for i in range(16):
+            r = (c - 10) if i % 2 == 0 else c * 0.55
+            a = math.pi * 2 * i / 16
+            pts.append((c + r * math.cos(a), c + r * math.sin(a)))
+        d.polygon(pts, fill=(255, 210, 40), outline=ol)
+        d.polygon([(x * 0.6 + c * 0.4, y * 0.6 + c * 0.4) for x, y in pts], fill=(255, 120, 40))
+    return im
+
+
+def sfx_for(kind: str, sr=None):
+    """Tiếng hiệu ứng tổng hợp bằng code (không bản quyền)."""
+    import numpy as np
+
+    sr = sr or MUSIC_SR
+
+    def knock_hit(vol=1.0):
+        n = int(0.12 * sr)
+        t = np.arange(n) / sr
+        y = np.sin(2 * np.pi * 170 * t) * np.exp(-t * 45) + 0.6 * _noise(n, 12, 3) * np.exp(-t * 60)
+        return vol * y
+
+    def place(parts, total):
+        y = np.zeros(int(total * sr))
+        for at, sig in parts:
+            i = int(at * sr)
+            y[i:i + len(sig)] += sig[: len(y) - i]
+        return y
+
+    if kind == "knock":
+        y = place([(0, knock_hit()), (0.17, knock_hit(0.9)), (0.34, knock_hit()),
+                   (0.75, knock_hit()), (0.92, knock_hit(0.9))], 1.3)
+    elif kind == "doorbell":
+        y = place([(0, _tone(_midi(76), 0.9, sr, (1.0, 0.3), decay=2.5)),
+                   (0.45, _tone(_midi(72), 1.2, sr, (1.0, 0.3), decay=2.0))], 1.8)
+    elif kind == "ring":
+        t = np.arange(int(0.45 * sr)) / sr
+        burst = (np.sin(2 * np.pi * 1400 * t) + np.sin(2 * np.pi * 1750 * t)) * (np.sin(2 * np.pi * 20 * t) > 0) * 0.35
+        y = place([(0, burst), (0.7, burst)], 1.4)
+    elif kind in ("message", "money"):
+        ding = _tone(_midi(88), 0.7, sr, (1.0, 0.25), decay=5) + 0.5 * _tone(_midi(95), 0.7, sr, (1.0,), decay=6)
+        parts = [(0, ding)] + ([(0.18, ding * 0.8)] if kind == "money" else [])
+        y = place(parts, 1.0) * 0.5
+    elif kind in ("slap",):
+        n = int(0.25 * sr)
+        t = np.arange(n) / sr
+        y = _noise(n, 2, 5) * np.exp(-t * 35) * 1.2
+    elif kind in ("bang", "slam"):
+        n = int(0.9 * sr)
+        t = np.arange(n) / sr
+        y = np.sin(2 * np.pi * np.cumsum(45 + 80 * np.exp(-t * 30)) / sr) * np.exp(-t * 6)
+        y += 0.7 * _noise(n, 20, 9) * np.exp(-t * 20)
+    elif kind == "shatter":
+        n = int(1.0 * sr)
+        t = np.arange(n) / sr
+        y = _noise(n, 1, 11) * np.exp(-t * 7) * 0.6
+        for k in range(10):
+            y += place([(0.03 * k + 0.05, _tone(2500 + 300 * k, 0.3, sr, (1.0,), decay=18) * 0.25)], 1.0)
+    elif kind == "thunder":
+        n = int(2.5 * sr)
+        t = np.arange(n) / sr
+        y = _noise(n, 300, 13) * 18 * (np.exp(-t * 1.5)) + _noise(n, 3, 14) * np.exp(-t * 25) * 0.8
+    elif kind == "rain":
+        n = int(3.0 * sr)
+        t = np.arange(n) / sr
+        y = _noise(n, 3, 15) * 0.25 * np.minimum(1, t / 0.5) * np.minimum(1, (3.0 - t) / 0.8)
+    elif kind == "steps":
+        y = place([(i * 0.45, knock_hit(0.6) * 0.8) for i in range(4)], 2.0)
+    elif kind == "scream":
+        n = int(0.8 * sr)
+        t = np.arange(n) / sr
+        f = 900 + 200 * np.sin(2 * np.pi * 7 * t)
+        y = np.sin(2 * np.pi * np.cumsum(f) / sr) * np.exp(-t * 2.5) * 0.25
+    else:
+        return None
+    return 0.8 * y / (np.abs(y).max() + 1e-9)
+
+
 WALK_FRAMES = 8
 GESTURE_SEQ = (1, 0, 3, 2, 0, 1, 3)  # đổi cử chỉ tay mỗi ~0.85 giây khi đang nói
 WALK_STEPS_PER_SEC = 1.8
@@ -1363,6 +1550,19 @@ class SceneRenderer:
             self.shot_b = self.shot_a
         self.shot = self.shot_a
         self.rng = random.Random(idx * 97 + 13)
+        self.events = []  # (giây, loại, ảnh đồ vật, ảnh chữ)
+        for wi, kind in scene.get("event_marks") or []:
+            te = words[min(wi, len(words) - 1)]["start"] if words else duration * wi / max(
+                1, len(scene.get("voice_text", "").split()))
+            ev = EVENTS[kind]
+            icon = draw_event_icon(ev["icon"]) if ev["icon"] else None
+            f = load_font(92)
+            tw = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(ev["text"], font=f))
+            txt = Image.new("RGBA", (tw + 40, 130), (0, 0, 0, 0))
+            ImageDraw.Draw(txt).text((20, 10), ev["text"], font=f, fill=(255, 230, 60), stroke_width=9,
+                                     stroke_fill=(20, 15, 15))
+            txt = txt.rotate(6 if len(self.events) % 2 == 0 else -6, resample=Image.BICUBIC, expand=True)
+            self.events.append((max(0.0, te - 0.05), kind, icon, txt))
         self.sub_cache = {}
 
         base = fit_cover(photo.convert("RGB"), W, H) if photo is not None else bg.copy()
@@ -1694,6 +1894,11 @@ class SceneRenderer:
         if self.emotion in ("shock", "angry") and t < 0.8:
             amp = 14 * (1 - t / 0.8)
             sx, sy = self.rng.uniform(-amp, amp), self.rng.uniform(-amp, amp)
+        for te, kind, _, _ in self.events:  # rung máy quay lúc có tiếng động mạnh
+            if 0 <= t - te < 0.4 and EVENTS[kind]["shake"]:
+                amp = EVENTS[kind]["shake"] * (1 - (t - te) / 0.4)
+                sx += self.rng.uniform(-amp, amp)
+                sy += self.rng.uniform(-amp, amp)
         cw, chh = W / s, H / s
         x0 = min(max(0, fcx - cw / 2 + dx + sx), W - cw)
         if fcy is None:
@@ -1704,6 +1909,39 @@ class SceneRenderer:
         img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
         if self.emotion == "shock" and t < 0.12:
             img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
+        for te, kind, icon, txt in self.events:
+            dt = t - te
+            if dt < 0 or dt > EVENT_SHOW:
+                continue
+            if EVENTS[kind].get("flash") and dt < 0.12:
+                img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.55 * (1 - dt / 0.12))
+            k = ease_out_back(min(1.0, dt / 0.3))
+            fade = 1.0 if dt < EVENT_SHOW - 0.3 else max(0.0, (EVENT_SHOW - dt) / 0.3)
+            side = 1 if self.cx < W // 2 else -1  # đặt bên phía không có người đang nói
+            # Chỗ trống phía trên đầu nhân vật (tính theo khung máy quay hiện tại)
+            head_y = min((a["head_top"] - y0) * s for a in self.actors) if self.actors and not self.photo else H * 0.4
+            room = head_y - 70
+            if room >= 470:  # đủ chỗ: đặt đồ vật + chữ phía trên đầu
+                scale_e, cx_e = 1.0, W // 2 + side * 250
+                icon_y, text_y = room - 330, room - 60
+            else:  # cận cảnh: đặt sát mép màn hình, nhỏ hơn
+                scale_e, cx_e = 0.7, W // 2 + side * 375
+                icon_y, text_y = 470, 640
+            k *= scale_e
+            if icon is not None:
+                sz = max(10, int(icon.width * k))
+                ic = icon.resize((sz, sz), Image.BICUBIC)
+                if kind in ("knock", "ring", "slam") and dt < 1.1:  # cửa / điện thoại rung theo tiếng
+                    ic = ic.rotate(5 * math.sin(dt * 40), resample=Image.BICUBIC)
+                if fade < 1:
+                    ic.putalpha(ic.getchannel("A").point(lambda a: int(a * fade)))
+                img.paste(ic, (cx_e - ic.width // 2, int(icon_y) - ic.height // 2), ic)
+            ts = max(0.05, k)
+            tx = txt.resize((max(1, int(txt.width * ts)), max(1, int(txt.height * ts))), Image.BICUBIC)
+            if fade < 1:
+                tx.putalpha(tx.getchannel("A").point(lambda a: int(a * fade)))
+            tx_x = min(W - tx.width - 20, max(20, cx_e - tx.width // 2))
+            img.paste(tx, (tx_x, int(text_y) - tx.height // 2), tx)
 
         # UI
         if self.time_chip is not None:
@@ -1959,6 +2197,33 @@ def make_music(segments, out_path: str, sr=MUSIC_SR):
     return out_path
 
 
+def make_sfx_track(durs, scene_sfx, out_path: str, sr=MUSIC_SR):
+    """Đặt tiếng hiệu ứng đúng thời điểm (cảnh nối nhau chồng XFADE_T giây)."""
+    import wave
+
+    import numpy as np
+
+    total = sum(durs) - XFADE_T * (len(durs) - 1) + 0.5
+    y = np.zeros(int(total * sr) + sr * 3)
+    st = 0.0
+    for d_, evs in zip(durs, scene_sfx):
+        for te, kind in evs:
+            sig = sfx_for(kind, sr)
+            if sig is None:
+                continue
+            i = int((st + te) * sr)
+            y[i:i + len(sig)] += sig[: max(0, len(y) - i)]
+        st += d_ - XFADE_T
+    y = y[: int(total * sr)]
+    y = np.clip(y, -1, 1)
+    with wave.open(out_path, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(sr)
+        f.writeframes((y * 0.7 * 32767).astype(np.int16).tobytes())
+    return out_path
+
+
 def music_mood(emotion: str, genre: str) -> str:
     if genre == "kinh_di":
         return "horror" if emotion in ("normal", "sad") else emotion
@@ -1973,7 +2238,7 @@ XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fadeblack", "fade"], "angry": [
 
 
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
-                  log=print):
+                  log=print, scene_sfx=None):
     """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền.
 
     Nhạc: file của bạn trong /assets/music/*.mp3 nếu có, không thì tool tự sáng tác theo cảm xúc từng cảnh.
@@ -1994,6 +2259,12 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
             music = make_music(segs, os.path.join(workdir, "music.wav"))
         except Exception as e:
             log(f"Không tạo được nhạc nền: {type(e).__name__}: {str(e)[:150]}")
+    sfx_path = None
+    if scene_sfx and any(scene_sfx):
+        try:
+            sfx_path = make_sfx_track(durs, scene_sfx, os.path.join(workdir, "sfx.wav"))
+        except Exception as e:
+            log(f"Không tạo được tiếng hiệu ứng: {type(e).__name__}: {str(e)[:150]}")
     args, fc = [], []
     for p in paths:
         args += ["-i", p]
@@ -2014,11 +2285,17 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
         if music.endswith(".mp3"):
             args += ["-stream_loop", "-1"]
         args += ["-i", music]
-        vol = 0.12 if music.endswith(".mp3") else 0.55
+        vol = 0.18 if music.endswith(".mp3") else 0.85
         fc.append(f"[a]aresample=44100,asplit=2[av][asc];[{len(paths)}:a]aresample=44100,volume={vol}[m0];"
-                  f"[m0][asc]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=600[m];"
+                  f"[m0][asc]sidechaincompress=threshold=0.06:ratio=2.2:attack=30:release=600[m];"
                   f"[av][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am]")
         amap = "[am]"
+    if sfx_path:  # tiếng hiệu ứng không bị nhỏ lại theo giọng nói
+        idx_s = len(paths) + (1 if music else 0)
+        args += ["-i", sfx_path]
+        fc.append(f"[{idx_s}:a]aresample=44100,volume=0.9[sx];{amap}aresample=44100[pre];"
+                  f"[pre][sx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[asx]")
+        amap = "[asx]"
     fc.append(f"{amap}loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100[aout]")  # âm lượng chuẩn TikTok/Shorts
     amap = "[aout]"
     run_ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", amap,
@@ -2041,6 +2318,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
             c["look"] = {**c.get("look", {}), "robe": True, "glasses": False}
     tag = script.get("char_tag") or "Bạn"
     clips = []
+    scene_sfx = []
     for i, sc in enumerate(scenes):
         log(f"Cảnh {i + 1}/{len(scenes)}: {sc['emotion']} - {sc['overlay_text']}")
         sdir = os.path.join(workdir, f"scene_{i:02d}")
@@ -2059,6 +2337,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         photo = Image.open(images[i]) if i in images else None
         loc = sc["location"] = detect_location(sc, SETTING_DEFAULT_LOC.get(setting, setting))
         sc["dark"] = genre == "kinh_di" or loc in DARK_LOCS
+        sc["event_marks"] = detect_events(sc)
         place = (sc.get("background") or "").strip()
         key = place or loc
         if key not in bg_cache:
@@ -2088,11 +2367,13 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
                          "timeline": pose_timeline(sc, nm, speaking or lead)})
         r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo,
                           cast or None)
+        scene_sfx.append([(te, kind) for te, kind, _, _ in r.events])
         clip = os.path.join(sdir, "clip.mp4")
         build_scene_video(r, audio, clip, dur)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
-    concat_videos(clips, final, workdir, [s["emotion"] for s in scenes], music_on=music_on, genre=genre, log=log)
+    concat_videos(clips, final, workdir, [s["emotion"] for s in scenes], music_on=music_on, genre=genre, log=log,
+                  scene_sfx=scene_sfx)
     return final
 
 
