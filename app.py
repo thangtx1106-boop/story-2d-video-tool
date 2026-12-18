@@ -80,7 +80,16 @@ SETTINGS = {
     "xuong_may": "Xưởng may",
     "mam_com": "Mâm cơm gia đình",
     "van_phong": "Văn phòng",
+    "truong_hoc": "Trường học",
+    "benh_vien": "Bệnh viện",
+    "que": "Làng quê",
+    "biet_thu": "Nhà giàu, biệt thự",
+    "co_trang": "Cổ trang",
+    "kinh_di": "Kinh dị",
 }
+# Thể loại đặc biệt: địa điểm mặc định + thể loại (cổ trang mặc áo dài cổ, kinh dị cảnh tối)
+SETTING_DEFAULT_LOC = {"co_trang": "lang_co", "kinh_di": "nha_hoang"}
+GENRES = {"hien_dai", "co_trang", "kinh_di"}
 VOICES = {"vi-VN-NamMinhNeural", "vi-VN-HoaiMyNeural"}
 EMOTIONS = ("normal", "angry", "shock", "sad")
 EMOTION_LABEL = {"normal": "", "angry": "TỨC GIẬN", "shock": "SỐC", "sad": "BUỒN"}
@@ -110,6 +119,7 @@ SYSTEM_PROMPT = """Bạn là biên kịch video ngắn TikTok/YouTube Shorts ti�
 Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, theo đúng cấu trúc:
 {
   "title": "tiêu đề ngắn gọn, gây tò mò",
+  "genre": "hien_dai | co_trang | kinh_di (thể loại câu chuyện)",
   "characters": [
     {"name": "tên nhân vật chính, ví dụ Lan", "gender": "male | female", "age": 22},
     {"name": "nhân vật phụ, ví dụ Tổ trưởng", "gender": "male | female", "age": 45}
@@ -123,7 +133,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "emotion": "normal | angry | shock | sad",
       "speaker": "narrator (người dẫn chuyện) hoặc đúng tên một nhân vật nếu đây là câu thoại của nhân vật đó",
       "cast": ["tên các nhân vật xuất hiện trong cảnh, tối đa 3"],
-      "location": "xuong_may | mam_com | van_phong | phong_tro | ngoai_duong (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
+      "location": "một trong: xuong_may | mam_com (trong nhà, bữa cơm) | van_phong | phong_tro | ngoai_duong | truong_hoc | benh_vien | que (nhà ở quê) | nha_hang | quan_cafe | biet_thu | cho | cung_dien | lang_co | rung | nha_hoang (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
       "poses": {"tên nhân vật trong cast": "stand | sit | lie | walk | write | eat | phone (đứng / ngồi / nằm / đi bộ / ngồi bàn ghi chép / ngồi ăn cơm / nghe điện thoại)"},
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
       "actions": [{"who": "tên nhân vật", "at": "cụm từ nằm đúng trong voice_text, lúc đọc tới đó nhân vật bắt đầu làm", "pose": "một trong các tư thế của poses"}],
@@ -138,6 +148,7 @@ Quy tắc:
 - Có 2-3 nhân vật. Xen kẽ lời dẫn chuyện (speaker = narrator) với câu thoại trực tiếp của nhân vật (speaker = tên nhân vật, voice_text là đúng lời nhân vật nói, không có "anh ấy nói").
 - poses: tư thế từng nhân vật trong cảnh, phải đúng với hành động đang kể trong voice_text: ghi chép, viết sổ -> write; ăn cơm -> eat; gọi điện -> phone; làm việc ở bàn, ngồi máy may, họp -> sit; nằm trên giường, ốm, mất ngủ -> lie; bước vào, bỏ đi, đi về, đi trên đường -> walk; cãi nhau, nói chuyện đứng -> stand. Không chọn tư thế trái với hành động (ví dụ đang ghi sổ thì không được nằm).
 - actions: khi trong một câu nhân vật làm nhiều việc nối tiếp (bước vào, ngồi xuống, mở sổ ra ghi), ghi từng hành động với "at" là cụm từ trong voice_text để nhân vật làm đúng lúc đọc tới chữ đó. Không cần thì để mảng rỗng. Đổi tư thế qua các cảnh cho sinh động, không để ai đứng yên cả video.
+- Truyện cổ trang (genre co_trang) chỉ dùng địa điểm cung_dien, lang_co, rung; xưng hô cổ (ta, ngươi, lão gia, tiểu thư). Truyện kinh dị (genre kinh_di) hay dùng nha_hoang, rung, phong_tro, benh_vien vào ban đêm. Truyện hiện đại dùng các địa điểm còn lại.
 - Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
 - emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
 - Cảnh cuối có twist hoặc bài học, kết bằng lời kêu gọi theo dõi ngắn.
@@ -388,7 +399,9 @@ def normalize_script(data) -> dict:
                          for a in (raw.get("actions") or []) if isinstance(a, dict)]
         if str(raw.get("pose") or "").strip().lower() in POSE_ALIASES:  # một tư thế chung cho cả cảnh
             sc["pose"] = POSE_ALIASES[str(raw["pose"]).strip().lower()]
-    return {"title": str(data.get("title") or "").strip(), "char_tag": chars[0]["tag"], "characters": chars,
+    genre = str(data.get("genre") or "").strip().lower()
+    return {"title": str(data.get("title") or "").strip(), "genre": genre if genre in GENRES else "",
+            "char_tag": chars[0]["tag"], "characters": chars,
             "character_desc": str(data.get("character_desc") or "").strip()[:400],
             "setting_desc": str(data.get("setting_desc") or "").strip()[:300], "scenes": scenes[:10]}
 
@@ -646,13 +659,30 @@ def draw_bg_ngoai_duong():
     return img
 
 
-LOCATION_NAMES = {**SETTINGS, "phong_tro": "Phòng trọ", "ngoai_duong": "Ngoài đường"}
+LOCATION_NAMES = {
+    "xuong_may": "Xưởng may", "mam_com": "Nhà, mâm cơm", "van_phong": "Văn phòng", "phong_tro": "Phòng trọ",
+    "ngoai_duong": "Ngoài đường", "truong_hoc": "Lớp học", "benh_vien": "Bệnh viện", "que": "Nhà ở quê",
+    "nha_hang": "Nhà hàng, quán ăn", "quan_cafe": "Quán cà phê", "biet_thu": "Biệt thự", "cho": "Chợ",
+    "cung_dien": "Cung điện (cổ trang)", "lang_co": "Làng xưa (cổ trang)", "rung": "Rừng", "nha_hoang": "Nhà hoang (kinh dị)",
+}
+DARK_LOCS = {"nha_hoang", "rung"}
 LOCATION_KEYWORDS = {
     "phong_tro": ["phòng trọ", "về phòng", "phòng ngủ", "trên giường", "đêm khuya", "nằm khóc", "về nhà trọ"],
     "mam_com": ["mâm cơm", "bữa cơm", "ăn cơm", "bữa tối", "mẹ chồng", "bố chồng", "cả nhà", "ở nhà"],
     "van_phong": ["văn phòng", "phòng họp", "công ty", "sếp", "cuộc họp", "máy tính"],
     "xuong_may": ["xưởng", "máy may", "tổ trưởng", "công nhân", "chấm công", "ca làm", "tăng ca"],
-    "ngoai_duong": ["ngoài đường", "quán", "chợ", "cổng", "vỉa hè", "xe máy", "trên đường"],
+    "ngoai_duong": ["ngoài đường", "cổng", "vỉa hè", "xe máy", "trên đường"],
+    "truong_hoc": ["lớp học", "trường", "cô giáo", "thầy giáo", "học sinh", "giờ ra chơi", "bài kiểm tra"],
+    "benh_vien": ["bệnh viện", "bác sĩ", "y tá", "phòng bệnh", "cấp cứu", "nằm viện"],
+    "que": ["về quê", "ở quê", "làng", "sân nhà", "đồng ruộng", "cánh đồng", "ông bà nội", "ông bà ngoại"],
+    "nha_hang": ["nhà hàng", "quán ăn", "quán nhậu", "phục vụ bàn", "thực đơn"],
+    "quan_cafe": ["quán cà phê", "cà phê", "cafe", "trà sữa"],
+    "biet_thu": ["biệt thự", "nhà giàu", "đại gia", "tiểu thư", "thiếu gia", "phòng khách sang"],
+    "cho": ["chợ", "sạp hàng", "bán rau", "bán cá", "hàng xén"],
+    "cung_dien": ["hoàng cung", "cung điện", "hoàng thượng", "bệ hạ", "hoàng hậu", "thái tử", "công chúa", "phi tần"],
+    "lang_co": ["phủ đệ", "lão gia", "phu nhân", "tiểu thư nhà", "gia nhân", "nha hoàn"],
+    "rung": ["khu rừng", "trong rừng", "bìa rừng"],
+    "nha_hoang": ["nhà hoang", "ngôi nhà bỏ hoang", "con ma", "hồn ma", "bóng ma", "bóng trắng", "tiếng gõ cửa"],
 }
 
 
@@ -677,9 +707,18 @@ OUTFIT = {
     "xuong_may": {"shirt": (40, 110, 190), "pants": (50, 55, 70), "accent": (250, 250, 250)},
     "mam_com": {"shirt": (235, 120, 90), "pants": (70, 80, 120), "accent": (255, 220, 150)},
     "van_phong": {"shirt": (245, 245, 250), "pants": (40, 45, 60), "accent": (200, 40, 50)},
+    "truong_hoc": {"shirt": (250, 250, 252), "pants": (40, 60, 120), "accent": (220, 40, 50)},
+    "benh_vien": {"shirt": (240, 245, 250), "pants": (90, 140, 180), "accent": (250, 250, 250)},
+    "que": {"shirt": (120, 150, 90), "pants": (60, 50, 40), "accent": (240, 220, 160)},
+    "biet_thu": {"shirt": (30, 35, 50), "pants": (30, 30, 40), "accent": (210, 170, 60)},
 }
 SKIN = (255, 214, 176)
 HAIR = (35, 28, 25)
+
+
+BG_FALLBACK = {"truong_hoc": "van_phong", "benh_vien": "van_phong", "que": "mam_com", "nha_hang": "mam_com",
+               "quan_cafe": "ngoai_duong", "biet_thu": "mam_com", "cho": "ngoai_duong", "cung_dien": "mam_com",
+               "lang_co": "ngoai_duong", "rung": "ngoai_duong", "nha_hoang": "phong_tro"}
 
 
 def load_background(setting: str):
@@ -688,7 +727,7 @@ def load_background(setting: str):
         p = Path(ASSETS_DIR) / "bg" / f"{setting}.{ext}"
         if p.exists():
             return fit_cover(Image.open(p).convert("RGB"), W, H)
-    return BG_DRAWERS.get(setting, draw_bg_van_phong)()
+    return BG_DRAWERS.get(setting, BG_DRAWERS.get(BG_FALLBACK.get(setting, ""), draw_bg_van_phong))()
 
 
 def fit_cover(im, w, h):
@@ -715,6 +754,26 @@ AI_BG_PLACES = {
                  "city lights, calendar on wall, wooden floor",
     "ngoai_duong": "Vietnamese street with small shop houses, shop signs, parked motorbikes, sidewalk, power lines, "
                    "sunny afternoon",
+    "truong_hoc": "Vietnamese school classroom, rows of wooden desks and chairs, green chalkboard with chalk writing, "
+                  "windows with sunlight and trees outside, posters on the wall",
+    "benh_vien": "hospital ward room, white hospital bed with rails, IV drip stand, heart monitor, light blue walls, "
+                 "window with curtains, clean tiled floor",
+    "que": "Vietnamese countryside house front yard, old tiled-roof house, bamboo trees, haystack, chickens' coop, "
+           "brick yard, rice fields and mountains in the distance",
+    "nha_hang": "cozy Vietnamese restaurant interior, wooden tables with dishes and hot pot, red lanterns, menu board, "
+                "warm lights",
+    "quan_cafe": "trendy coffee shop interior, counter with espresso machine, wooden tables, hanging plants, "
+                 "warm string lights, big glass window",
+    "biet_thu": "luxurious villa living room, big crystal chandelier, white leather sofas, marble floor, grand staircase, "
+                "tall windows with garden view",
+    "cho": "busy Vietnamese wet market, stalls with vegetables, fruits and fish baskets, hanging lamps, tarp roofs",
+    "cung_dien": "ancient Vietnamese royal palace hall, red lacquered wooden pillars with golden dragons, golden throne, "
+                 "silk curtains, stone floor",
+    "lang_co": "ancient Vietnamese village in the old days, wooden houses with thatched and tiled roofs, banyan tree, "
+               "well, dirt road, lanterns",
+    "rung": "deep forest with tall trees, ferns, misty light rays, winding dirt path",
+    "nha_hoang": "abandoned haunted house interior at night, broken furniture covered with white cloth, cobwebs, "
+                 "cracked walls, moonlight through a broken window, dusty floor, eerie blue mood",
 }
 AI_BG_STYLE = ("high quality 2D cartoon animation background art, flat vector style with soft cel shading, clean bold "
                "outlines, vibrant warm colors, rich lived-in details and props, depth with foreground and background, "
@@ -910,15 +969,25 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
         top = base_y - 620
     # Thân
     body_bottom = top + 390
+    robe = look.get("robe")
+    if robe and pose != "sit":  # cổ trang: áo dài tới gần mắt cá
+        d.polygon([(cx - 160, body_bottom - 80), (cx + 160, body_bottom - 80), (cx + 195, base_y - 55),
+                   (cx - 195, base_y - 55)], fill=o["shirt"], outline=ol)
     d.rounded_rectangle([cx - 165, top, cx + 165, body_bottom], 70, fill=o["shirt"], outline=ol, width=7)
     if pose == "sit":  # đùi hướng ra trước (đè lên mép áo)
         seat = base_y - 250
         d.rounded_rectangle([cx - 115, seat - 45, cx - 15, seat + 60], 45, fill=o["pants"], outline=ol, width=6)
         d.rounded_rectangle([cx + 15, seat - 45, cx + 115, seat + 60], 45, fill=o["pants"], outline=ol, width=6)
-    if setting == "van_phong":  # cà vạt
+        if robe:
+            d.rounded_rectangle([cx - 135, seat - 55, cx + 135, seat + 150], 40, fill=o["shirt"], outline=ol, width=6)
+    if look.get("robe"):  # cổ trang: cổ áo giao lĩnh, thắt lưng
+        d.line([cx - 70, top + 10, cx + 40, top + 190], fill=o["accent"], width=16)
+        d.line([cx + 70, top + 10, cx - 10, top + 130], fill=o["accent"], width=16)
+        d.rectangle([cx - 160, top + 250, cx + 160, top + 290], fill=o["accent"], outline=ol, width=5)
+    elif setting in ("van_phong", "biet_thu"):  # cà vạt
         d.polygon([(cx - 22, top + 10), (cx + 22, top + 10), (cx + 30, top + 230), (cx, top + 270), (cx - 30, top + 230)],
                   fill=o["accent"], outline=ol)
-    elif setting == "xuong_may":  # thẻ tên công nhân
+    elif setting in ("xuong_may", "benh_vien"):  # thẻ tên
         d.rounded_rectangle([cx + 50, top + 80, cx + 130, top + 150], 10, fill=o["accent"], outline=ol, width=4)
     else:  # áo phông có họa tiết
         d.ellipse([cx - 50, top + 110, cx + 50, top + 210], fill=o["accent"], outline=ol, width=4)
@@ -1019,6 +1088,12 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
     d.chord([cx - hr - 6, hcy - hr - 14, cx + hr + 6, hcy + hr - 60], 180, 360, fill=hair)
     d.polygon([(cx - hr + 10, hcy - 70), (cx - 60, hcy - 150), (cx + 30, hcy - 80), (cx + 80, hcy - 150),
                (cx + hr - 10, hcy - 70), (cx + hr, hcy - 100), (cx - hr, hcy - 100)], fill=hair)
+    if look.get("robe"):  # búi tóc cổ trang
+        d.ellipse([cx - 60, hcy - hr - 75, cx + 60, hcy - hr + 25], fill=hair, outline=ol, width=5)
+        if look.get("long_hair"):
+            d.line([cx - 95, hcy - hr - 10, cx + 95, hcy - hr - 50], fill=(210, 170, 60), width=9)  # trâm
+        else:
+            d.rectangle([cx - 30, hcy - hr - 85, cx + 30, hcy - hr - 60], fill=(210, 170, 60), outline=ol, width=3)
     # Mắt + lông mày + miệng
     ex, ey = 72, hcy + 10
     if emotion == "shock":
@@ -1301,6 +1376,11 @@ class SceneRenderer:
                     a = int(110 * (1 - y / 280))
                 shade.putpixel((0, y), a)
             base = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), base, shade.resize((W, H)))
+        if scene.get("dark") and photo is None:  # kinh dị / rừng đêm: tối và lạnh màu
+            from PIL import ImageEnhance
+
+            base = ImageEnhance.Brightness(base).enhance(0.55)
+            base = Image.alpha_composite(base.convert("RGBA"), Image.new("RGBA", base.size, (20, 40, 90, 70))).convert("RGB")
         tint = {"angry": (255, 60, 40, 38), "sad": (40, 70, 140, 55), "shock": (255, 230, 120, 30)}.get(self.emotion)
         if tint and photo is not None:
             tint = tint[:3] + (tint[3] // 2,)
@@ -1729,6 +1809,13 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
     bg_cache = {}
     _ai_bg_budget[0] = 2
     scenes = script["scenes"]
+    genre = script.get("genre") or {"co_trang": "co_trang", "kinh_di": "kinh_di"}.get(setting, "hien_dai")
+    if setting in ("co_trang", "kinh_di"):
+        genre = setting
+    old_locs = {"cung_dien", "lang_co"}
+    if genre == "co_trang" or any(s_.get("location") in old_locs for s_ in scenes):
+        for c in script.get("characters", []):  # cổ trang: mặc áo dài cổ, búi tóc
+            c["look"] = {**c.get("look", {}), "robe": True, "glasses": False}
     tag = script.get("char_tag") or "Bạn"
     clips = []
     for i, sc in enumerate(scenes):
@@ -1747,7 +1834,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         words = pick_words(sc["voice_text"], raw_words, env, adur)
         log(f"  {len(raw_words)} mốc edge-tts / {len(sc['voice_text'].split())} chữ")
         photo = Image.open(images[i]) if i in images else None
-        loc = sc["location"] = detect_location(sc, setting)
+        loc = sc["location"] = detect_location(sc, SETTING_DEFAULT_LOC.get(setting, setting))
+        sc["dark"] = genre == "kinh_di" or loc in DARK_LOCS
         place = (sc.get("background") or "").strip()
         key = place or loc
         if key not in bg_cache:
@@ -2197,6 +2285,12 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="setting" value="xuong_may" checked><span>Xưởng may</span></label>
     <label><input type="radio" name="setting" value="mam_com"><span>Mâm cơm gia đình</span></label>
     <label><input type="radio" name="setting" value="van_phong"><span>Văn phòng</span></label>
+    <label><input type="radio" name="setting" value="truong_hoc"><span>Trường học</span></label>
+    <label><input type="radio" name="setting" value="benh_vien"><span>Bệnh viện</span></label>
+    <label><input type="radio" name="setting" value="que"><span>Làng quê</span></label>
+    <label><input type="radio" name="setting" value="biet_thu"><span>Nhà giàu</span></label>
+    <label><input type="radio" name="setting" value="co_trang"><span>Cổ trang</span></label>
+    <label><input type="radio" name="setting" value="kinh_di"><span>Kinh dị</span></label>
   </div>
   <label>Giọng đọc</label>
   <div class="seg two">
