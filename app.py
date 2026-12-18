@@ -587,10 +587,12 @@ def fit_cover(im, w, h):
 # ---------------------------------------------------------------------------
 
 AI_BG_PLACES = {
-    "xuong_may": "Vietnamese garment factory interior, rows of sewing machines on tables, colorful fabric rolls on shelves, "
-                 "fluorescent ceiling lights, concrete floor",
-    "mam_com": "Vietnamese family home interior, low wooden table with a family meal tray of rice and dishes, wall clock, "
-               "wooden cabinet, tiled floor, warm evening light",
+    "xuong_may": "inside a busy Vietnamese garment sewing factory workshop, long rows of industrial sewing machines with "
+                 "spools of thread, piles of colorful cloth and half-sewn shirts on the tables, clothing racks with hanging "
+                 "garments, stacks of fabric rolls, fluorescent tube lights, not a classroom, no school desks",
+    "mam_com": "Vietnamese family dining room in the evening, round tray on a low table full of food: bowls of rice, "
+               "fried fish, vegetable soup, chopsticks, small stools around it, family altar and wall clock behind, "
+               "warm yellow light",
     "van_phong": "modern office interior, desks with computer monitors, large glass windows with city skyline, potted plants, "
                  "grey carpet floor",
     "phong_tro": "small cozy rented room at night, single bed, wooden desk with glowing desk lamp, window with moon and "
@@ -606,6 +608,13 @@ AI_BG_PHOTO_STYLE = ("realistic photo, shot on a smartphone, natural lighting, r
                      "details, slightly messy, eye-level view, the floor fills the bottom third of the image, empty scene, "
                      "no people, no text, no letters, no watermark")
 AI_BG_VARIANTS = 3
+AI_BG_PLACE_VER = {"xuong_may": 2, "mam_com": 2}  # tăng số khi đổi mô tả địa điểm -> tạo lại bộ nền
+_ai_bg_budget = [2]  # số nền riêng theo từng cảnh được tạo mới trong một video (mỗi ảnh miễn phí mất ~45 giây)
+
+
+def ai_bg_prefix(loc: str) -> str:
+    v = AI_BG_PLACE_VER.get(loc, 1)
+    return loc if v == 1 else f"{loc}.v{v}"
 _last_pollinations = [0.0]
 
 
@@ -623,16 +632,20 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
         have = sorted(folder.glob(f"{key}_*.png")) if folder.is_dir() else []
         if have:
             return fit_cover(Image.open(have[0]).convert("RGB"), W, H)
+        loc_have = sorted(folder.glob(f"{ai_bg_prefix(loc)}_*.png")) if folder.is_dir() else []
+        if loc_have and _ai_bg_budget[0] <= 0:  # đã tạo đủ nền mới cho video này: dùng bộ nền có sẵn
+            return fit_cover(Image.open(random.choice(loc_have)).convert("RGB"), W, H)
+        _ai_bg_budget[0] -= 1
         loc_file = key
     else:
-        have = sorted(folder.glob(f"{loc}_*.png")) if folder.is_dir() else []
+        have = sorted(folder.glob(f"{ai_bg_prefix(loc)}_*.png")) if folder.is_dir() else []
         if not force_new and (len(have) >= AI_BG_VARIANTS or (have and random.random() < 0.6)):
             return fit_cover(Image.open(random.choice(have)).convert("RGB"), W, H)
-        loc_file = loc
+        loc_file = ai_bg_prefix(loc)
     try:
         return _ai_bg_generate(loc, log, place, photo, folder, loc_file)
     except Exception:
-        loc_have = sorted(folder.glob(f"{loc}_*.png")) if folder.is_dir() else []
+        loc_have = sorted(folder.glob(f"{ai_bg_prefix(loc)}_*.png")) if folder.is_dir() else []
         if loc_have and not force_new:  # hết lượt miễn phí: dùng nền đã có của địa điểm này
             log(f"Không tạo được nền mới cho {loc}, dùng nền 2D đã lưu")
             return fit_cover(Image.open(random.choice(loc_have)).convert("RGB"), W, H)
@@ -646,7 +659,7 @@ def _ai_bg_generate(loc, log, place, photo, folder, loc_file):
     prompt = f"{place or AI_BG_PLACES.get(loc, loc)}, {AI_BG_PHOTO_STYLE if photo else AI_BG_STYLE}"
     url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt)
            + f"?width=1080&height=2016&seed={seed}&nologo=true&model=flux")
-    wait = 16 - (time.time() - _last_pollinations[0])  # giới hạn miễn phí: 1 ảnh / 15 giây
+    wait = 47 - (time.time() - _last_pollinations[0])  # giới hạn miễn phí: 1 ảnh / 45 giây
     if wait > 0:
         time.sleep(wait)
     _last_pollinations[0] = time.time()
@@ -1380,6 +1393,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
                  images: dict = None, bg_mode: str = "drawn") -> str:
     images = images or {}
     bg_cache = {}
+    _ai_bg_budget[0] = 2
     scenes = script["scenes"]
     tag = script.get("char_tag") or "Bạn"
     clips = []
@@ -1880,7 +1894,7 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="bg_mode" value="ai_photo"><span>AI ảnh thật</span></label>
     <label><input type="radio" name="bg_mode" value="drawn"><span>Tự vẽ (nhanh)</span></label>
   </div>
-  <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI hoạt hình 2D" (mặc định) cùng phong cách với nhân vật, tool đã tạo sẵn nhiều nền cho mỗi địa điểm. Lần đầu chậm hơn khoảng 15 giây mỗi nền, các lần sau dùng lại nền đã lưu.</div>
+  <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI hoạt hình 2D" (mặc định) cùng phong cách với nhân vật, tool đã tạo sẵn nhiều nền cho mỗi địa điểm. Mỗi video tự tạo thêm tối đa 2 nền mới (khoảng 45 giây mỗi nền), còn lại dùng bộ nền 2D đã tạo sẵn.</div>
   <label>Giọng AI</label>
   <div class="seg">
     <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
@@ -1970,7 +1984,7 @@ def prewarm_backgrounds(per_place: int = AI_BG_VARIANTS):
     folder = Path(ASSETS_DIR, "bg_ai2")
     report = []
     for loc in AI_BG_PLACES:
-        n = len(list(folder.glob(f"{loc}_*.png"))) if folder.is_dir() else 0
+        n = len(list(folder.glob(f"{ai_bg_prefix(loc)}_*.png"))) if folder.is_dir() else 0
         tries = 0
         while n < per_place and tries < per_place + 2:
             tries += 1
@@ -1978,10 +1992,10 @@ def prewarm_backgrounds(per_place: int = AI_BG_VARIANTS):
                 ai_free_background(loc, force_new=True)
                 n += 1
             except Exception as e:
-                report.append(f"{loc}: lỗi {type(e).__name__}: {str(e)[:600]}")
-                time.sleep(45)
+                report.append(f"{loc}: lỗi {type(e).__name__}: {str(e)[:200]}")
+                time.sleep(20)
         report.append(f"{loc}: {n} nền")
-    files = sorted(folder.glob("*.png")) if folder.is_dir() else []
+    files = sorted(f for loc in AI_BG_PLACES for f in folder.glob(f"{ai_bg_prefix(loc)}_*.png")) if folder.is_dir() else []
     sheet = None
     if files:
         tw, th = 216, 384
