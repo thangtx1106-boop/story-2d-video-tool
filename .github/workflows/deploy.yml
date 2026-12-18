@@ -12,9 +12,6 @@ on:
         description: "Token Secret as-... (để trống nếu đã dán nguyên lệnh ở ô trên)"
         required: false
 
-permissions:
-  contents: write
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -68,14 +65,11 @@ jobs:
         run: |
           [ -n "$MODAL_TOKEN_ID" ] || { echo "khong co secret, bo qua"; exit 0; }
           modal run app.py::prewarm
-      - name: Luu anh xem truoc nen vao nhanh bg-preview
+      - name: In anh xem truoc nen (base64)
         if: env.skip != '1' && hashFiles('bg-preview.jpg') != ''
         continue-on-error: true
         run: |
-          mkdir /tmp/pv && cp bg-preview.jpg /tmp/pv/ && cd /tmp/pv
-          git init -q && git checkout -q -b bg-preview && git add bg-preview.jpg
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "bg preview"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" bg-preview
+          echo "BGPREVIEW_BEGIN"; base64 -w 0 bg-preview.jpg; echo; echo "BGPREVIEW_END"
       - uses: actions/upload-artifact@v4
         if: env.skip != '1'
         continue-on-error: true
