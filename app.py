@@ -98,6 +98,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "speaker": "narrator (người dẫn chuyện) hoặc đúng tên một nhân vật nếu đây là câu thoại của nhân vật đó",
       "cast": ["tên các nhân vật xuất hiện trong cảnh, tối đa 3"],
       "location": "xuong_may | mam_com | van_phong | phong_tro | ngoai_duong (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
+      "poses": {"tên nhân vật trong cast": "stand | sit | lie | walk (đứng / ngồi / nằm / đi bộ)"},
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
       "background": "IN ENGLISH: the place behind the characters in this scene, specific and vivid, NO people (e.g. 'night market street with lanterns and food stalls', 'hospital corridor'). Change it often so the video feels rich",
       "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
@@ -108,6 +109,7 @@ Quy tắc:
 - Từ 6 đến 10 cảnh, tổng thời lượng đọc khoảng 45-75 giây. Mỗi cảnh là MỘT nhịp cảm xúc duy nhất.
 - voice_text mỗi cảnh 1-2 câu ngắn, emotion phải đúng với giọng điệu của chính câu đó (câu bất ngờ -> shock, câu bực -> angry, câu buồn -> sad), văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
 - Có 2-3 nhân vật. Xen kẽ lời dẫn chuyện (speaker = narrator) với câu thoại trực tiếp của nhân vật (speaker = tên nhân vật, voice_text là đúng lời nhân vật nói, không có "anh ấy nói").
+- poses: tư thế từng nhân vật trong cảnh, phải hợp với hành động: ăn cơm, làm việc ở bàn, ngồi máy may, họp -> sit; nằm trên giường, ốm, mất ngủ -> lie; bước vào, bỏ đi, đi về, đi trên đường -> walk; cãi nhau, nói chuyện đứng -> stand. Đổi tư thế qua các cảnh cho sinh động, không để ai đứng yên cả video.
 - Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
 - emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
 - Cảnh cuối có twist hoặc bài học, kết bằng lời kêu gọi theo dõi ngắn.
@@ -245,6 +247,32 @@ def script_from_json(topic: str):
     return normalize_script(data)
 
 
+POSE_ALIASES = {"stand": "stand", "standing": "stand", "đứng": "stand", "sit": "sit", "sitting": "sit", "ngồi": "sit",
+                "lie": "lie", "lying": "lie", "nằm": "lie", "walk": "walk", "walking": "walk", "đi": "walk", "đi bộ": "walk"}
+POSE_WORDS = [("lie", ("nằm ", "nằm trên", "nằm vật", "trên giường", "ốm liệt", "trằn trọc")),
+              ("walk", ("bước vào", "bước ra", "bước đi", "đi bộ", "đi vào", "đi ra", "đi về", "bỏ đi", "rời đi",
+                        "chạy ", "rảo bước", "lững thững", "lê bước")),
+              ("sit", ("ngồi", "ăn cơm", "bữa cơm", "mâm cơm", "bàn làm việc", "máy may", "cuộc họp", "phòng họp"))]
+
+
+def pose_for(scene: dict, name: str, lead: bool) -> str:
+    """Tư thế nhân vật trong cảnh: theo kịch bản, không có thì đoán từ lời kể và địa điểm."""
+    poses = scene.get("poses") or {}
+    if name in poses:
+        return poses[name]
+    if scene.get("pose"):
+        return scene["pose"]
+    if lead:
+        text = f" {scene.get('voice_text', '')} {scene.get('image_prompt', '')} ".lower()
+        for pose, words in POSE_WORDS:
+            if any(w in text for w in words):
+                return pose
+    loc = scene.get("location")
+    if loc == "mam_com":
+        return "sit"
+    return "stand"
+
+
 def normalize_script(data) -> dict:
     if isinstance(data, list):
         data = {"scenes": data}
@@ -272,6 +300,11 @@ def normalize_script(data) -> dict:
     for sc, raw in zip(scenes, [s for s in scenes_raw if isinstance(s, dict) and str(s.get("voice_text") or s.get("overlay_text") or "").strip()]):
         sc["speaker"], sc["cast"] = raw.get("speaker"), raw.get("cast") or raw.get("characters")
         normalize_cast(sc, chars)
+        poses = raw.get("poses") if isinstance(raw.get("poses"), dict) else {}
+        sc["poses"] = {str(k).strip(): POSE_ALIASES[str(v).strip().lower()] for k, v in poses.items()
+                       if str(v).strip().lower() in POSE_ALIASES}
+        if str(raw.get("pose") or "").strip().lower() in POSE_ALIASES:  # một tư thế chung cho cả cảnh
+            sc["pose"] = POSE_ALIASES[str(raw["pose"]).strip().lower()]
     return {"title": str(data.get("title") or "").strip(), "char_tag": chars[0]["tag"], "characters": chars,
             "character_desc": str(data.get("character_desc") or "").strip()[:400],
             "setting_desc": str(data.get("setting_desc") or "").strip()[:300], "scenes": scenes[:10]}
@@ -700,9 +733,61 @@ def load_char_png(emotion: str):
     return None
 
 
+CHAIR = (150, 95, 55)
+
+
+def _limb(d, p0, p1, width, fill, ol):
+    """Tay/chân bo tròn hai đầu, có viền."""
+    r = width // 2
+    d.line([p0, p1], fill=ol, width=width + 12)
+    for p in (p0, p1):
+        d.ellipse([p[0] - r - 6, p[1] - r - 6, p[0] + r + 6, p[1] + r + 6], fill=ol)
+    d.line([p0, p1], fill=fill, width=width)
+    for p in (p0, p1):
+        d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=fill)
+
+
+def draw_lying(d, cx, base_y, emotion, mouth_open, setting, blink, look, info):
+    """Nằm trên giường: vẽ nhân vật đứng ra lớp riêng, xoay ngang, đặt lên giường, đắp chăn."""
+    ol = (30, 25, 25)
+    canvas = d._image
+    top_m = base_y - 230  # mặt đệm
+    # Giường
+    wood = (120, 75, 45)
+    d.rounded_rectangle([cx - 470, top_m - 300, cx - 420, base_y], 20, fill=wood, outline=ol, width=6)
+    d.rounded_rectangle([cx + 420, top_m - 120, cx + 470, base_y], 20, fill=wood, outline=ol, width=6)
+    d.rounded_rectangle([cx - 440, top_m + 40, cx + 440, base_y - 50], 18, fill=(140, 90, 55), outline=ol, width=6)
+    d.rounded_rectangle([cx - 440, top_m - 20, cx + 440, top_m + 70], 30, fill=(245, 245, 250), outline=ol, width=6)
+    d.rounded_rectangle([cx - 425, top_m - 100, cx - 205, top_m + 10], 50, fill=(255, 255, 255), outline=ol, width=6)
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw_character(ImageDraw.Draw(layer), W // 2, H - 100, emotion, mouth_open, setting, blink, look)
+    body = layer.crop(layer.getbbox()).rotate(90, expand=True, resample=Image.BICUBIC)
+    k = 0.74
+    body = body.resize((int(body.width * k), int(body.height * k)), Image.LANCZOS)
+    x0, y0 = cx - 415, top_m + 20 - body.height
+    canvas.paste(body, (x0, y0), body)
+    # Chăn đắp từ cổ xuống chân (che cả tay), có kẻ sọc
+    base_c = (look or {}).get("shirt", (90, 140, 210))
+    bl = tuple(min(255, int(c * 0.45 + 255 * 0.55)) for c in base_c)
+    dk = tuple(int(c * 0.82) for c in bl)
+    bx0, by0, bx1, by1 = x0 + int(body.width * 0.42), y0 - 25, cx + 450, top_m + 85
+    d.rounded_rectangle([bx0, by0, bx1, by1], 70, fill=bl, outline=ol, width=7)
+    for xx in range(bx0 + 70, bx1 - 40, 90):
+        d.line([xx, by0 + 12, xx, by1 - 12], fill=dk, width=14)
+    d.rounded_rectangle([bx0 - 8, by0, bx0 + 60, by1], 30, fill=(255, 255, 255), outline=ol, width=6)  # mép chăn
+    if info is not None:
+        info["head_x"] = x0 + int(body.width * 0.2)
+    return y0 - 40
+
+
 def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, setting: str, blink: bool = False,
-                   look: dict = None):
-    """Nhân vật 2D tối giản (chibi). base_y = vị trí bàn chân. look: màu áo/tóc, tóc dài, kính."""
+                   look: dict = None, pose: str = "stand", step: float = 0.0, info: dict = None, gesture: int = 0):
+    """Nhân vật 2D tối giản (chibi). base_y = vị trí bàn chân. look: màu áo/tóc, tóc dài, kính.
+
+    pose: stand | sit (ngồi ghế) | lie (nằm giường) | walk (đi bộ, step -1..1 là nhịp bước chân).
+    """
+    if pose == "lie":
+        return draw_lying(d, cx, base_y, emotion, mouth_open, setting, blink, look, info)
     o = dict(OUTFIT.get(setting, OUTFIT["van_phong"]))
     look = look or {}
     for k in ("shirt", "pants", "accent"):
@@ -710,14 +795,40 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
             o[k] = look[k]
     hair = look.get("hair", HAIR)
     ol = (30, 25, 25)
-    # Chân
-    d.rounded_rectangle([cx - 95, base_y - 260, cx - 20, base_y], 30, fill=o["pants"], outline=ol, width=6)
-    d.rounded_rectangle([cx + 20, base_y - 260, cx + 95, base_y], 30, fill=o["pants"], outline=ol, width=6)
-    d.ellipse([cx - 115, base_y - 40, cx - 10, base_y + 15], fill=ol)
-    d.ellipse([cx + 10, base_y - 40, cx + 115, base_y + 15], fill=ol)
+    if pose == "sit":
+        seat = base_y - 250
+        d.rounded_rectangle([cx - 200, seat - 560, cx + 200, seat], 34, fill=CHAIR, outline=ol, width=7)  # lưng ghế
+        for x in (cx - 190, cx + 160):
+            d.rectangle([x, seat, x + 30, base_y], fill=tuple(int(c * 0.8) for c in CHAIR), outline=ol, width=5)
+        d.rounded_rectangle([cx - 100, seat + 20, cx - 25, base_y], 30, fill=o["pants"], outline=ol, width=6)  # cẳng chân
+        d.rounded_rectangle([cx + 25, seat + 20, cx + 100, base_y], 30, fill=o["pants"], outline=ol, width=6)
+        d.ellipse([cx - 120, base_y - 40, cx - 15, base_y + 15], fill=ol)
+        d.ellipse([cx + 15, base_y - 40, cx + 120, base_y + 15], fill=ol)
+        d.rounded_rectangle([cx - 215, seat - 25, cx + 215, seat + 35], 16, fill=tuple(min(255, c + 30) for c in CHAIR),
+                            outline=ol, width=6)  # mặt ghế
+        top = seat + 30 - 390
+    elif pose == "walk":
+        hip_y, leg = base_y - 235, 245
+        sw = math.radians(24) * step
+        for s_, a_ in ((-1, sw), (1, -sw)):
+            hx = cx + s_ * 50
+            fx, fy = hx + leg * math.sin(a_), hip_y + leg * math.cos(a_)
+            _limb(d, (hx, hip_y), (int(fx), int(fy)), 72, o["pants"], ol)
+            d.ellipse([fx - 55, fy - 25, fx + 55, fy + 22], fill=ol)
+        top = base_y - 620
+    else:
+        d.rounded_rectangle([cx - 95, base_y - 260, cx - 20, base_y], 30, fill=o["pants"], outline=ol, width=6)
+        d.rounded_rectangle([cx + 20, base_y - 260, cx + 95, base_y], 30, fill=o["pants"], outline=ol, width=6)
+        d.ellipse([cx - 115, base_y - 40, cx - 10, base_y + 15], fill=ol)
+        d.ellipse([cx + 10, base_y - 40, cx + 115, base_y + 15], fill=ol)
+        top = base_y - 620
     # Thân
-    top = base_y - 620
-    d.rounded_rectangle([cx - 165, top, cx + 165, base_y - 230], 70, fill=o["shirt"], outline=ol, width=7)
+    body_bottom = top + 390
+    d.rounded_rectangle([cx - 165, top, cx + 165, body_bottom], 70, fill=o["shirt"], outline=ol, width=7)
+    if pose == "sit":  # đùi hướng ra trước (đè lên mép áo)
+        seat = base_y - 250
+        d.rounded_rectangle([cx - 115, seat - 45, cx - 15, seat + 60], 45, fill=o["pants"], outline=ol, width=6)
+        d.rounded_rectangle([cx + 15, seat - 45, cx + 115, seat + 60], 45, fill=o["pants"], outline=ol, width=6)
     if setting == "van_phong":  # cà vạt
         d.polygon([(cx - 22, top + 10), (cx + 22, top + 10), (cx + 30, top + 230), (cx, top + 270), (cx - 30, top + 230)],
                   fill=o["accent"], outline=ol)
@@ -732,17 +843,46 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
         d.line([cx + 150, top + 60, cx + 225, top - 120], fill=o["shirt"], width=60)
         d.ellipse([cx - 268, top - 200, cx - 188, top - 120], **arm)
         d.ellipse([cx + 188, top - 200, cx + 268, top - 120], **arm)
-    elif emotion == "angry":  # chống nạnh
+    elif emotion == "angry":  # chống nạnh, khi nói thì chỉ tay
         d.line([cx - 160, top + 60, cx - 250, top + 220, cx - 160, top + 330], fill=o["shirt"], width=58, joint="curve")
-        d.line([cx + 160, top + 60, cx + 250, top + 220, cx + 160, top + 330], fill=o["shirt"], width=58, joint="curve")
         d.ellipse([cx - 200, top + 295, cx - 130, top + 365], **arm)
-        d.ellipse([cx + 130, top + 295, cx + 200, top + 365], **arm)
-    else:  # buông xuôi
+        if gesture:
+            px_ = cx + (340 if gesture != 2 else 320)
+            py_ = top + (70 if gesture != 2 else 10)
+            d.line([cx + 155, top + 60, px_, py_], fill=o["shirt"], width=58)
+            d.ellipse([px_ - 38, py_ - 38, px_ + 38, py_ + 38], **arm)
+            d.rounded_rectangle([px_ + 20, py_ - 14, px_ + 95, py_ + 12], 12, **arm)  # ngón trỏ
+        else:
+            d.line([cx + 160, top + 60, cx + 250, top + 220, cx + 160, top + 330], fill=o["shirt"], width=58,
+                   joint="curve")
+            d.ellipse([cx + 130, top + 295, cx + 200, top + 365], **arm)
+    elif pose == "walk":  # vung tay ngược nhịp chân
+        sw = math.radians(22) * step
+        for s_, a_ in ((-1, -sw), (1, sw)):
+            sx_, sy_ = cx + s_ * 160, top + 60
+            hx, hy = sx_ + s_ * 35 + 260 * math.sin(a_), sy_ + 260 * math.cos(a_)
+            d.line([sx_, sy_, int(hx), int(hy)], fill=o["shirt"], width=58)
+            d.ellipse([hx - 37, hy - 37, hx + 37, hy + 37], **arm)
+    else:
         droop = 20 if emotion == "sad" else 0
-        d.line([cx - 160, top + 60, cx - 200, top + 330 + droop], fill=o["shirt"], width=58)
-        d.line([cx + 160, top + 60, cx + 200, top + 330 + droop], fill=o["shirt"], width=58)
-        d.ellipse([cx - 240, top + 300 + droop, cx - 165, top + 375 + droop], **arm)
-        d.ellipse([cx + 165, top + 300 + droop, cx + 240, top + 375 + droop], **arm)
+        for s_ in (-1, 1):
+            g = "raise" if (gesture == 3 or (gesture == 1 and s_ > 0) or (gesture == 2 and s_ < 0)) else ""
+            if g and gesture == 3:
+                g = "open"
+            if g == "raise":  # giơ tay giải thích
+                pts = [cx + s_ * 155, top + 60, cx + s_ * 255, top + 215, cx + s_ * 290, top + 40]
+                hand = (cx + s_ * 290, top + 40)
+            elif g == "open":  # xoè hai tay
+                pts = [cx + s_ * 155, top + 60, cx + s_ * 245, top + 230, cx + s_ * 330, top + 170]
+                hand = (cx + s_ * 330, top + 170)
+            elif pose == "sit":  # đặt trên đùi
+                pts = [cx + s_ * 155, top + 60, cx + s_ * 175, top + 250, cx + s_ * 90, top + 345 + droop]
+                hand = (cx + s_ * 90, top + 346 + droop)
+            else:  # buông xuôi
+                pts = [cx + s_ * 160, top + 60, cx + s_ * 200, top + 330 + droop]
+                hand = (cx + s_ * 202, top + 338 + droop)
+            d.line(pts, fill=o["shirt"], width=57, joint="curve")
+            d.ellipse([hand[0] - 37, hand[1] - 37, hand[0] + 37, hand[1] + 37], **arm)
     # Đầu
     hr = 190
     hcy = top - hr + 40
@@ -979,6 +1119,12 @@ CHAR_SCALE = 0.8
 HILITE = (255, 214, 0)
 
 
+WALK_FRAMES = 8
+GESTURE_SEQ = (1, 0, 3, 2, 0, 1, 3)  # đổi cử chỉ tay mỗi ~0.85 giây khi đang nói
+WALK_STEPS_PER_SEC = 1.8
+WALK_DIST = 300  # quãng đường đi trong một cảnh (px)
+
+
 class SceneRenderer:
     def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None, photo=None,
                  cast=None):
@@ -1038,10 +1184,17 @@ class SceneRenderer:
         xs = {1: [W // 2], 2: [int(W * 0.29), int(W * 0.71)], 3: [int(W * 0.19), W // 2, int(W * 0.81)]}[n]
         self.actors = []
         for ai, (actor, x) in enumerate(zip(cast[:3], xs)):
-            sprites, ht = {}, 500
+            sprites, ht, hx = {}, 500, x
+            pose = actor.get("pose") or "stand"
+            if char_png is not None and ai == 0:
+                pose = "stand"
+            steps = range(WALK_FRAMES) if pose == "walk" else (0,)
             mouths = (False, True) if actor["speaking"] else (False,)
-            for mouth in (mouths if photo is None else ()):
-                for blink in (False, True):
+            gestures = (0, 1, 2, 3) if (actor["speaking"] and pose in ("stand", "sit")
+                                        and actor["emotion"] != "shock") else (0,)
+            for mouth, blink, st, gs in ((m, b, st, g) for m in (mouths if photo is None else ()) for b in (False, True)
+                                         for st in steps for g in gestures):
+                if True:
                     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                     d = ImageDraw.Draw(layer)
                     if char_png is not None and ai == 0:
@@ -1051,8 +1204,11 @@ class SceneRenderer:
                         layer.paste(ch, (W // 2 - ch.width // 2, self.base_y - ch.height), ch)
                         head_top = self.base_y - ch.height
                     else:
+                        info = {}
                         head_top = draw_character(d, W // 2, self.base_y, actor["emotion"], mouth, setting, blink,
-                                                  actor.get("look"))
+                                                  actor.get("look"), pose,
+                                                  math.sin(2 * math.pi * st / WALK_FRAMES), info, gs)
+                        hx = int(x + (info.get("head_x", W // 2) - W // 2) * self.char_scale)
                     box = layer.getbbox()
                     part = layer.crop(box)
                     k = self.char_scale
@@ -1062,12 +1218,18 @@ class SceneRenderer:
                     ht = int(self.base_y - (self.base_y - head_top) * k)
                     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                     layer.paste(part, (px, py), part)
-                    draw_name_tag(ImageDraw.Draw(layer), x, ht - 30, actor["tag"])
+                    draw_name_tag(ImageDraw.Draw(layer), hx, ht - 30, actor["tag"])
                     box = layer.getbbox()
-                    sprites[(mouth, blink)] = (layer.crop(box), (box[0], box[1]))
-            self.actors.append({**actor, "x": x, "head_top": ht, "sprites": sprites, "phase": ai * 1.3})
+                    sprites[(mouth, blink, st, gs)] = (layer.crop(box), (box[0], box[1]))
+            walk_dir = (1 if x < W // 2 else -1) if len(cast) > 1 else (1 if idx % 2 == 0 else -1)
+            self.actors.append({**actor, "pose": pose, "x": x, "hx": hx, "head_top": ht, "sprites": sprites,
+                                "phase": ai * 1.3, "walk_dir": walk_dir})
         focus = next((a for a in self.actors if a["speaking"]), self.actors[0])
-        self.cx, self.head_top = focus["x"], focus["head_top"]
+        self.cx, self.head_top = focus["hx"], focus["head_top"]
+        if focus["pose"] == "walk" and photo is None:  # đi bộ: giữ khung rộng, máy quay lia theo hướng đi
+            self.shot_a = self.shot_b = "wide"
+            self.cam = "right" if focus["walk_dir"] > 0 else "left"
+            self.cx = W // 2
         self.focus_ht = focus["head_top"]
 
         # Nhãn người đang nói (thoại trực tiếp)
@@ -1245,15 +1407,28 @@ class SceneRenderer:
         if talking:
             bob += int(round(4 * math.sin(2 * math.pi * t * 3.5)))
         blink = (t + self.idx * 0.7) % 3.3 < 0.13
+        talking_g = any(w["start"] - 0.25 <= t <= w["end"] + 0.5 for w in self.words)  # cử chỉ giữ lâu hơn khẩu hình
         if not self.photo:
             for a in self.actors:
                 ab = int(round(7 * math.sin(2 * math.pi * t * 0.9 + a["phase"])))
                 m = mouth if a["speaking"] else False
                 if a["speaking"]:
                     ab = bob
+                if a["pose"] == "lie":
+                    ab = int(round(3 * math.sin(2 * math.pi * t * 0.4 + a["phase"])))  # thở nhẹ
                 bl = (t + self.idx * 0.7 + a["phase"]) % 3.3 < 0.13
-                spr, (x, y) = a["sprites"][(m, bl)]
-                world.paste(spr, (x, y + ab), spr)
+                st, wx = 0, 0
+                if a["pose"] == "walk":
+                    cyc = t * WALK_STEPS_PER_SEC / 2 + a["phase"]
+                    st = int(cyc * WALK_FRAMES) % WALK_FRAMES
+                    ab = -int(round(10 * abs(math.sin(2 * math.pi * cyc))))
+                    wx = int(a["walk_dir"] * (t / dur - 0.5) * WALK_DIST * self.char_scale / CHAR_SCALE)
+                gs = 0
+                if a["speaking"] and (a["pose"] in ("stand", "sit")) and talking_g:
+                    gs = GESTURE_SEQ[(int(t / 0.85) + self.idx) % len(GESTURE_SEQ)]
+                    wx = int(round(6 * math.sin(2 * math.pi * t * 0.7)))  # lắc người nhẹ khi nói
+                spr, (x, y) = a["sprites"].get((m, bl, st, gs)) or a["sprites"][(m, bl, st, 0)]
+                world.paste(spr, (x + wx, y + ab), spr)
             self.draw_fx(ImageDraw.Draw(world), t, bob)
         elif self.emotion == "sad":
             self.draw_fx(ImageDraw.Draw(world), t, 0)
@@ -1438,7 +1613,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
             speaking = sc.get("speaker") == nm
             lead = sc.get("speaker") == "narrator" and nm == (sc.get("cast") or [main])[0]
             emo = sc["emotion"] if (speaking or lead) else "normal"
-            cast.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo})
+            cast.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
+                         "pose": pose_for(sc, nm, speaking or lead)})
         r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo,
                           cast or None)
         clip = os.path.join(sdir, "clip.mp4")
