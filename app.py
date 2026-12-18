@@ -629,6 +629,19 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
         if not force_new and (len(have) >= AI_BG_VARIANTS or (have and random.random() < 0.6)):
             return fit_cover(Image.open(random.choice(have)).convert("RGB"), W, H)
         loc_file = loc
+    try:
+        return _ai_bg_generate(loc, log, place, photo, folder, loc_file)
+    except Exception:
+        loc_have = sorted(folder.glob(f"{loc}_*.png")) if folder.is_dir() else []
+        if loc_have and not force_new:  # hết lượt miễn phí: dùng nền đã có của địa điểm này
+            log(f"Không tạo được nền mới cho {loc}, dùng nền 2D đã lưu")
+            return fit_cover(Image.open(random.choice(loc_have)).convert("RGB"), W, H)
+        raise
+
+
+def _ai_bg_generate(loc, log, place, photo, folder, loc_file):
+    import urllib.parse
+
     seed = random.randint(1, 10 ** 6)
     prompt = f"{place or AI_BG_PLACES.get(loc, loc)}, {AI_BG_PHOTO_STYLE if photo else AI_BG_STYLE}"
     url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt)
@@ -639,7 +652,7 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
     _last_pollinations[0] = time.time()
     r = requests.get(url, timeout=120)
     if not r.ok or not r.headers.get("content-type", "").startswith("image"):
-        raise RuntimeError(f"Pollinations lỗi {r.status_code}: {r.text[:200]}")
+        raise RuntimeError(f"Pollinations lỗi {r.status_code}: {r.text[:600]}")
     import io
 
     im = Image.open(io.BytesIO(r.content)).convert("RGB")
@@ -1965,7 +1978,8 @@ def prewarm_backgrounds(per_place: int = AI_BG_VARIANTS):
                 ai_free_background(loc, force_new=True)
                 n += 1
             except Exception as e:
-                report.append(f"{loc}: lỗi {type(e).__name__}: {str(e)[:120]}")
+                report.append(f"{loc}: lỗi {type(e).__name__}: {str(e)[:600]}")
+                time.sleep(45)
         report.append(f"{loc}: {n} nền")
     files = sorted(folder.glob("*.png")) if folder.is_dir() else []
     sheet = None
