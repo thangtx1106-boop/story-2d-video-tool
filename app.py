@@ -1168,8 +1168,10 @@ hf_cache = modal.Volume.from_name("story-2d-hf-cache", create_if_missing=True)
 OMNI_SPEED = {"normal": 1.0, "angry": 1.1, "shock": 1.05, "sad": 0.88}
 
 
-@app.cls(image=tts_image, gpu="T4", volumes={"/cache": hf_cache, ASSETS_DIR: assets_volume},
-         timeout=1200, scaledown_window=120)
+# GPU cần thẻ thanh toán trên Modal, nên chỉ deploy khi bật ENABLE_OMNIVOICE=1 (biến repo trên GitHub)
+ENABLE_OMNIVOICE = os.environ.get("ENABLE_OMNIVOICE") == "1"
+
+
 class OmniVoiceTTS:
     @modal.enter()
     def load(self):
@@ -1218,12 +1220,23 @@ class OmniVoiceTTS:
         return out
 
 
+if ENABLE_OMNIVOICE:
+    OmniVoiceTTS = app.cls(image=tts_image, gpu="T4", volumes={"/cache": hf_cache, ASSETS_DIR: assets_volume},
+                           timeout=1200, scaledown_window=120)(OmniVoiceTTS)
+
+
 def make_omnivoice_tts(script: dict, voice: str, log=print):
     """Gọi GPU một lần cho cả video, rồi trả về hàm tts đọc từ kết quả. Lỗi thì quay về edge-tts."""
     gender = "male" if "NamMinh" in voice else "female"
     scenes = script["scenes"]
     try:
-        wavs = OmniVoiceTTS().speak_all.remote([s["voice_text"] for s in scenes], [s["emotion"] for s in scenes], gender)
+        try:
+            cls = modal.Cls.from_name(APP_NAME, "OmniVoiceTTS")
+            cls.hydrate()
+        except Exception:
+            raise RuntimeError("OmniVoice chưa được bật: cần thêm thẻ thanh toán ở Modal (GPU) và đặt biến "
+                               "ENABLE_OMNIVOICE=1 trong GitHub repo rồi deploy lại")
+        wavs = cls().speak_all.remote([s["voice_text"] for s in scenes], [s["emotion"] for s in scenes], gender)
     except Exception as e:
         log(f"OmniVoice lỗi, dùng edge-tts thay thế: {type(e).__name__}: {str(e)[:300]}")
         return synth_voice
