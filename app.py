@@ -98,8 +98,9 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "speaker": "narrator (người dẫn chuyện) hoặc đúng tên một nhân vật nếu đây là câu thoại của nhân vật đó",
       "cast": ["tên các nhân vật xuất hiện trong cảnh, tối đa 3"],
       "location": "xuong_may | mam_com | van_phong | phong_tro | ngoai_duong (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
-      "poses": {"tên nhân vật trong cast": "stand | sit | lie | walk (đứng / ngồi / nằm / đi bộ)"},
+      "poses": {"tên nhân vật trong cast": "stand | sit | lie | walk | write | eat | phone (đứng / ngồi / nằm / đi bộ / ngồi bàn ghi chép / ngồi ăn cơm / nghe điện thoại)"},
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
+      "actions": [{"who": "tên nhân vật", "at": "cụm từ nằm đúng trong voice_text, lúc đọc tới đó nhân vật bắt đầu làm", "pose": "một trong các tư thế của poses"}],
       "background": "IN ENGLISH: the place behind the characters in this scene, specific and vivid, NO people (e.g. 'night market street with lanterns and food stalls', 'hospital corridor'). Change it often so the video feels rich",
       "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
     }
@@ -109,7 +110,8 @@ Quy tắc:
 - Từ 6 đến 10 cảnh, tổng thời lượng đọc khoảng 45-75 giây. Mỗi cảnh là MỘT nhịp cảm xúc duy nhất.
 - voice_text mỗi cảnh 1-2 câu ngắn, emotion phải đúng với giọng điệu của chính câu đó (câu bất ngờ -> shock, câu bực -> angry, câu buồn -> sad), văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
 - Có 2-3 nhân vật. Xen kẽ lời dẫn chuyện (speaker = narrator) với câu thoại trực tiếp của nhân vật (speaker = tên nhân vật, voice_text là đúng lời nhân vật nói, không có "anh ấy nói").
-- poses: tư thế từng nhân vật trong cảnh, phải hợp với hành động: ăn cơm, làm việc ở bàn, ngồi máy may, họp -> sit; nằm trên giường, ốm, mất ngủ -> lie; bước vào, bỏ đi, đi về, đi trên đường -> walk; cãi nhau, nói chuyện đứng -> stand. Đổi tư thế qua các cảnh cho sinh động, không để ai đứng yên cả video.
+- poses: tư thế từng nhân vật trong cảnh, phải đúng với hành động đang kể trong voice_text: ghi chép, viết sổ -> write; ăn cơm -> eat; gọi điện -> phone; làm việc ở bàn, ngồi máy may, họp -> sit; nằm trên giường, ốm, mất ngủ -> lie; bước vào, bỏ đi, đi về, đi trên đường -> walk; cãi nhau, nói chuyện đứng -> stand. Không chọn tư thế trái với hành động (ví dụ đang ghi sổ thì không được nằm).
+- actions: khi trong một câu nhân vật làm nhiều việc nối tiếp (bước vào, ngồi xuống, mở sổ ra ghi), ghi từng hành động với "at" là cụm từ trong voice_text để nhân vật làm đúng lúc đọc tới chữ đó. Không cần thì để mảng rỗng. Đổi tư thế qua các cảnh cho sinh động, không để ai đứng yên cả video.
 - Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
 - emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
 - Cảnh cuối có twist hoặc bài học, kết bằng lời kêu gọi theo dõi ngắn.
@@ -247,30 +249,82 @@ def script_from_json(topic: str):
     return normalize_script(data)
 
 
-POSE_ALIASES = {"stand": "stand", "standing": "stand", "đứng": "stand", "sit": "sit", "sitting": "sit", "ngồi": "sit",
+POSE_ALIASES = {"write": "write", "writing": "write", "viết": "write", "ghi": "write", "eat": "eat", "eating": "eat",
+                "ăn": "eat", "phone": "phone", "call": "phone", "gọi điện": "phone", "stand": "stand", "standing": "stand", "đứng": "stand", "sit": "sit", "sitting": "sit", "ngồi": "sit",
                 "lie": "lie", "lying": "lie", "nằm": "lie", "walk": "walk", "walking": "walk", "đi": "walk", "đi bộ": "walk"}
-POSE_WORDS = [("lie", ("nằm ", "nằm trên", "nằm vật", "trên giường", "ốm liệt", "trằn trọc")),
+POSE_WORDS = [("write", ("ghi chép", "ghi vào", "ghi lại", "ghi sổ", "cuốn sổ", "sổ tay", "viết", "chép lại", "ghi từng")),
+              ("eat", ("ăn cơm", "đang ăn", "gắp", "bưng bát", "và cơm", "ăn tối", "ăn trưa")),
+              ("phone", ("gọi điện", "nghe điện thoại", "cầm máy", "bắt máy", "đầu dây", "alo")),
+              ("lie", ("nằm ", "nằm trên", "nằm vật", "trên giường", "ốm liệt", "trằn trọc", "mất ngủ")),
               ("walk", ("bước vào", "bước ra", "bước đi", "đi bộ", "đi vào", "đi ra", "đi về", "bỏ đi", "rời đi",
                         "chạy ", "rảo bước", "lững thững", "lê bước")),
-              ("sit", ("ngồi", "ăn cơm", "bữa cơm", "mâm cơm", "bàn làm việc", "máy may", "cuộc họp", "phòng họp"))]
+              ("stand", ("đứng dậy", "đứng lên", "bật dậy", "đứng phắt")),
+              ("sit", ("ngồi", "bữa cơm", "mâm cơm", "bàn làm việc", "máy may", "cuộc họp", "phòng họp"))]
+STRONG_POSES = ("write", "eat", "phone", "lie")
+POSE_NAMES = ("stand", "sit", "lie", "walk", "write", "eat", "phone")
 
 
 def pose_for(scene: dict, name: str, lead: bool) -> str:
-    """Tư thế nhân vật trong cảnh: theo kịch bản, không có thì đoán từ lời kể và địa điểm."""
+    """Tư thế nhân vật trong cảnh. Lời kể nói rõ hành động (ghi sổ, ăn, gọi điện, nằm) thì theo lời kể,
+    không thì theo kịch bản, cuối cùng đoán theo địa điểm."""
+    guess = ""
+    if lead:
+        text = f" {scene.get('voice_text', '')} {scene.get('overlay_text', '')} {scene.get('image_prompt', '')} ".lower()
+        for pose, words in POSE_WORDS:
+            if any(w in text for w in words):
+                guess = pose
+                break
+    if guess in STRONG_POSES:
+        return guess
     poses = scene.get("poses") or {}
     if name in poses:
         return poses[name]
     if scene.get("pose"):
         return scene["pose"]
-    if lead:
-        text = f" {scene.get('voice_text', '')} {scene.get('image_prompt', '')} ".lower()
+    if guess:
+        return guess
+    return "sit" if scene.get("location") == "mam_com" else "stand"
+
+
+def pose_timeline(scene: dict, name: str, lead: bool) -> list:
+    """[(chỉ số chữ trong voice_text, tư thế)]: lời kể nói tới hành động nào thì nhân vật làm hành động đó."""
+    text = scene.get("voice_text", "")
+    low = text.lower()
+    marks = []
+    for act in scene.get("actions") or []:  # kịch bản ghi rõ: {"who", "at": từ trong lời kể, "pose"}
+        if act.get("who") in (name, None, "") and act.get("pose") in POSE_NAMES and act.get("at"):
+            pos = low.find(str(act["at"]).lower())
+            if pos >= 0:
+                marks.append((pos, act["pose"]))
+    if not marks and lead:
+        padded = f" {low} "
         for pose, words in POSE_WORDS:
-            if any(w in text for w in words):
-                return pose
-    loc = scene.get("location")
-    if loc == "mam_com":
-        return "sit"
-    return "stand"
+            for w in words:
+                start = 0
+                while (pos := padded.find(w, start)) >= 0:
+                    before = padded[max(0, pos - 8):pos]
+                    if not any(n in before for n in ("không ", "chưa ", "đừng ", "chẳng ")):  # "không ghi sổ" thì bỏ qua
+                        marks.append((max(0, pos - 1), pose))
+                    start = pos + len(w)
+    marks.sort()
+    base = (scene.get("poses") or {}).get(name) or scene.get("pose") or (
+        "sit" if scene.get("location") == "mam_com" else "stand")
+    if not marks:
+        return [(0, base)]
+    tl = [(len(text[:pos].split()), pose) for pos, pose in marks]
+    for i in range(1, len(tl)):  # đang ngồi mà gọi điện thì vẫn ngồi
+        if tl[i][1] == "phone" and tl[i - 1][1] in ("sit", "write", "eat", "phone_sit"):
+            tl[i] = (tl[i][0], "phone_sit")
+    if tl[0][0] <= 1:  # hành động ngay đầu câu: làm luôn từ đầu cảnh
+        tl[0] = (0, tl[0][1])
+    else:
+        first = tl[0][1]
+        if base in STRONG_POSES or base == first:
+            base = "sit" if first in ("write", "eat") or scene.get("location") == "mam_com" else "stand"
+        if first in ("write", "eat") and base == "stand":
+            base = "sit"
+        tl.insert(0, (0, base))
+    return tl
 
 
 def normalize_script(data) -> dict:
@@ -303,6 +357,9 @@ def normalize_script(data) -> dict:
         poses = raw.get("poses") if isinstance(raw.get("poses"), dict) else {}
         sc["poses"] = {str(k).strip(): POSE_ALIASES[str(v).strip().lower()] for k, v in poses.items()
                        if str(v).strip().lower() in POSE_ALIASES}
+        sc["actions"] = [{"who": str(a.get("who") or "").strip(), "at": str(a.get("at") or "").strip(),
+                          "pose": POSE_ALIASES.get(str(a.get("pose") or "").strip().lower(), "")}
+                         for a in (raw.get("actions") or []) if isinstance(a, dict)]
         if str(raw.get("pose") or "").strip().lower() in POSE_ALIASES:  # một tư thế chung cho cả cảnh
             sc["pose"] = POSE_ALIASES[str(raw["pose"]).strip().lower()]
     return {"title": str(data.get("title") or "").strip(), "char_tag": chars[0]["tag"], "characters": chars,
@@ -788,6 +845,9 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
     """
     if pose == "lie":
         return draw_lying(d, cx, base_y, emotion, mouth_open, setting, blink, look, info)
+    act = {"phone_sit": "phone"}.get(pose, pose) if pose in ("write", "eat", "phone", "phone_sit") else ""
+    if act:
+        pose = "stand" if pose == "phone" else "sit"
     o = dict(OUTFIT.get(setting, OUTFIT["van_phong"]))
     look = look or {}
     for k in ("shirt", "pants", "accent"):
@@ -838,6 +898,11 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
         d.ellipse([cx - 50, top + 110, cx + 50, top + 210], fill=o["accent"], outline=ol, width=4)
     # Tay (theo cảm xúc)
     arm = dict(fill=SKIN, outline=ol, width=6)
+    if act in ("write", "eat"):  # bàn phía trước
+        ty = top + 300
+        d.rounded_rectangle([cx - 330, ty, cx + 330, ty + 44], 12, fill=(196, 140, 90), outline=ol, width=6)
+        for x in (cx - 300, cx + 270):
+            d.rectangle([x, ty + 44, x + 30, base_y], fill=(160, 110, 70), outline=ol, width=5)
     if emotion == "shock":  # giơ hai tay lên má
         d.line([cx - 150, top + 60, cx - 225, top - 120], fill=o["shirt"], width=60)
         d.line([cx + 150, top + 60, cx + 225, top - 120], fill=o["shirt"], width=60)
@@ -856,6 +921,37 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
             d.line([cx + 160, top + 60, cx + 250, top + 220, cx + 160, top + 330], fill=o["shirt"], width=58,
                    joint="curve")
             d.ellipse([cx + 130, top + 295, cx + 200, top + 365], **arm)
+    elif act == "write":  # tay trái giữ sổ, tay phải cầm bút viết qua lại
+        ty = top + 300
+        d.polygon([(cx - 170, ty - 6), (cx + 150, ty - 6), (cx + 130, ty + 30), (cx - 190, ty + 30)],
+                  fill=(255, 255, 250), outline=ol)
+        d.line([cx - 10, ty - 4, cx - 20, ty + 28], fill=(180, 180, 190), width=4)
+        for yy in (ty + 6, ty + 16):
+            d.line([cx - 160, yy, cx - 40, yy], fill=(150, 170, 220), width=3)
+        d.line([cx - 155, top + 60, cx - 215, top + 230, cx - 110, ty + 4], fill=o["shirt"], width=56, joint="curve")
+        d.ellipse([cx - 146, ty - 30, cx - 74, ty + 34], **arm)
+        hx_ = cx + 30 + int(55 * step)
+        d.line([cx + 155, top + 60, cx + 215, top + 230, hx_, ty], fill=o["shirt"], width=56, joint="curve")
+        d.line([hx_ + 10, ty + 8, hx_ + 55, ty - 75], fill=(40, 60, 160), width=12)  # bút
+        d.ellipse([hx_ - 36, ty - 34, hx_ + 36, ty + 34], **arm)
+    elif act == "eat":  # tay trái bưng bát, tay phải gắp đũa đưa lên miệng
+        ty = top + 300
+        bx, by = cx - 120, ty - 60
+        d.line([cx - 155, top + 60, cx - 215, top + 230, bx, by + 50], fill=o["shirt"], width=56, joint="curve")
+        d.chord([bx - 75, by - 50, bx + 75, by + 70], 0, 180, fill=(250, 250, 255), outline=ol, width=6)  # bát
+        d.ellipse([bx - 72, by - 2, bx + 72, by + 22], fill=(255, 255, 255), outline=ol, width=4)  # cơm
+        d.ellipse([bx - 36, by + 40, bx + 36, by + 100], **arm)
+        k_ = (step + 1) / 2  # 0 = ở bát, 1 = lên miệng
+        hx_, hy_ = int(cx + 40 - 60 * k_), int(by + 10 - 230 * k_)
+        d.line([cx + 155, top + 60, cx + 230, top + 220, hx_, hy_], fill=o["shirt"], width=56, joint="curve")
+        d.line([hx_ - 10, hy_, hx_ - 120, hy_ - 30 - 40 * (1 - k_)], fill=(140, 90, 40), width=8)  # đũa
+        d.line([hx_ - 10, hy_ + 12, hx_ - 120, hy_ - 10 - 40 * (1 - k_)], fill=(140, 90, 40), width=8)
+        d.ellipse([hx_ - 36, hy_ - 36, hx_ + 36, hy_ + 36], **arm)
+    elif act == "phone":  # tay phải áp điện thoại lên tai (vẽ sau phần đầu), tay trái buông
+        d.line([cx - 160, top + 60, cx - 200, top + 330], fill=o["shirt"], width=58)
+        d.ellipse([cx - 240, top + 300, cx - 165, top + 375], **arm)
+        d.line([cx + 155, top + 60, cx + 260, top + 200, cx + 215, top - 120], fill=o["shirt"], width=56,
+               joint="curve")
     elif pose == "walk":  # vung tay ngược nhịp chân
         sw = math.radians(22) * step
         for s_, a_ in ((-1, -sw), (1, sw)):
@@ -947,6 +1043,10 @@ def draw_character(d, cx: int, base_y: int, emotion: str, mouth_open: bool, sett
             d.arc([cx - 50, hcy + 60, cx + 50, hcy + 130], 20, 160, fill=ol, width=9)
         d.ellipse([cx - 145, hcy + 40, cx - 95, hcy + 70], fill=(255, 170, 160))
         d.ellipse([cx + 95, hcy + 40, cx + 145, hcy + 70], fill=(255, 170, 160))
+    if act == "phone":
+        px_, py_ = cx + 200, hcy - 10
+        d.rounded_rectangle([px_ - 30, py_ - 75, px_ + 30, py_ + 55], 12, fill=(40, 40, 50), outline=ol, width=5)
+        d.ellipse([px_ + 5, py_ - 20, px_ + 75, py_ + 50], **arm)
     if look.get("glasses"):
         for sx_ in (-1, 1):
             d.rounded_rectangle([cx + sx_ * 72 - 46, hcy - 30, cx + sx_ * 72 + 46, hcy + 46], 14, outline=ol, width=8)
@@ -1122,7 +1222,12 @@ HILITE = (255, 214, 0)
 WALK_FRAMES = 8
 GESTURE_SEQ = (1, 0, 3, 2, 0, 1, 3)  # đổi cử chỉ tay mỗi ~0.85 giây khi đang nói
 WALK_STEPS_PER_SEC = 1.8
-WALK_DIST = 300  # quãng đường đi trong một cảnh (px)
+WALK_DIST = 420  # quãng đường đi vào chỗ đứng (px)
+
+
+def ease_out_cubic(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return 1 - (1 - x) ** 3
 
 
 class SceneRenderer:
@@ -1184,19 +1289,31 @@ class SceneRenderer:
         xs = {1: [W // 2], 2: [int(W * 0.29), int(W * 0.71)], 3: [int(W * 0.19), W // 2, int(W * 0.81)]}[n]
         self.actors = []
         for ai, (actor, x) in enumerate(zip(cast[:3], xs)):
+            # Dòng thời gian tư thế: [(giây, tư thế)], đổi tư thế đúng lúc lời kể nói tới hành động
+            timeline = []
+            for wi, p in actor.get("timeline") or [(0, actor.get("pose") or "stand")]:
+                tt = 0.0 if wi <= 0 else (self.words[min(wi, len(self.words) - 1)]["start"] - 0.1 if self.words
+                                          else duration * wi / max(1, len(scene.get("voice_text", "").split())))
+                if (char_png is not None and ai == 0) or (p == "walk" and actor["emotion"] in ("shock", "angry")):
+                    p = "stand"  # đang sốc/tức thì đứng lại, không vừa đi vừa ôm mặt
+                if timeline and timeline[-1][1] == p:
+                    continue
+                if timeline and tt - timeline[-1][0] < 0.5:  # hai hành động quá sát: bỏ cái trước
+                    timeline.pop()
+                    if timeline and timeline[-1][1] == p:
+                        continue
+                timeline.append((max(0.0, tt) if timeline else 0.0, p))
             sprites, ht, hx = {}, 500, x
-            pose = actor.get("pose") or "stand"
-            if char_png is not None and ai == 0:
-                pose = "stand"
-            steps = range(WALK_FRAMES) if pose == "walk" else (0,)
-            mouths = (False, True) if actor["speaking"] else (False,)
-            gestures = (0, 1, 2, 3) if (actor["speaking"] and pose in ("stand", "sit")
-                                        and actor["emotion"] != "shock") else (0,)
-            for mouth, blink, st, gs in ((m, b, st, g) for m in (mouths if photo is None else ()) for b in (False, True)
-                                         for st in steps for g in gestures):
-                if True:
+            for pose in dict.fromkeys(p for _, p in timeline):
+                steps = range(WALK_FRAMES) if pose in ("walk", "write", "eat") else (0,)
+                mouths = (False, True) if actor["speaking"] else (False,)
+                gestures = (0, 1, 2, 3) if (actor["speaking"] and pose in ("stand", "sit")
+                                            and actor["emotion"] != "shock") else (0,)
+                for mouth, blink, st, gs in ((m, b, st, g) for m in (mouths if photo is None else ())
+                                             for b in (False, True) for st in steps for g in gestures):
                     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                     d = ImageDraw.Draw(layer)
+                    info = {}
                     if char_png is not None and ai == 0:
                         ch = char_png.copy()
                         sc_ = min(820 / ch.height, 760 / ch.width)
@@ -1204,29 +1321,37 @@ class SceneRenderer:
                         layer.paste(ch, (W // 2 - ch.width // 2, self.base_y - ch.height), ch)
                         head_top = self.base_y - ch.height
                     else:
-                        info = {}
                         head_top = draw_character(d, W // 2, self.base_y, actor["emotion"], mouth, setting, blink,
                                                   actor.get("look"), pose,
                                                   math.sin(2 * math.pi * st / WALK_FRAMES), info, gs)
-                        hx = int(x + (info.get("head_x", W // 2) - W // 2) * self.char_scale)
                     box = layer.getbbox()
                     part = layer.crop(box)
                     k = self.char_scale
                     part = part.resize((int(part.width * k), int(part.height * k)), Image.LANCZOS)
                     px = int(x - (W // 2 - box[0]) * k)
                     py = int(self.base_y - (self.base_y - box[1]) * k)
-                    ht = int(self.base_y - (self.base_y - head_top) * k)
+                    p_ht = int(self.base_y - (self.base_y - head_top) * k)
+                    p_hx = int(x + (info.get("head_x", W // 2) - W // 2) * k)
+                    if pose == timeline[0][1]:
+                        ht, hx = p_ht, p_hx
                     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                     layer.paste(part, (px, py), part)
-                    draw_name_tag(ImageDraw.Draw(layer), hx, ht - 30, actor["tag"])
+                    draw_name_tag(ImageDraw.Draw(layer), p_hx, p_ht - 30, actor["tag"])
                     box = layer.getbbox()
-                    sprites[(mouth, blink, st, gs)] = (layer.crop(box), (box[0], box[1]))
+                    sprites[(pose, mouth, blink, st, gs)] = (layer.crop(box), (box[0], box[1]))
             walk_dir = (1 if x < W // 2 else -1) if len(cast) > 1 else (1 if idx % 2 == 0 else -1)
-            self.actors.append({**actor, "pose": pose, "x": x, "hx": hx, "head_top": ht, "sprites": sprites,
-                                "phase": ai * 1.3, "walk_dir": walk_dir})
+            # Bóng đổ dưới chân cho nhân vật "đứng" trên sàn
+            k = self.char_scale
+            sw_, sh_ = int(300 * k), int(46 * k)
+            shadow = Image.new("RGBA", (sw_ * 2, sh_ * 2), (0, 0, 0, 0))
+            ImageDraw.Draw(shadow).ellipse([0, 0, sw_ * 2 - 1, sh_ * 2 - 1], fill=(0, 0, 0, 80))
+            shadow = shadow.filter(ImageFilter.GaussianBlur(max(2, sh_ // 3)))
+            self.actors.append({**actor, "pose": timeline[0][1], "timeline": timeline, "x": x, "hx": hx,
+                                "head_top": ht, "sprites": sprites, "phase": ai * 1.3, "walk_dir": walk_dir,
+                                "shadow": shadow})
         focus = next((a for a in self.actors if a["speaking"]), self.actors[0])
         self.cx, self.head_top = focus["hx"], focus["head_top"]
-        if focus["pose"] == "walk" and photo is None:  # đi bộ: giữ khung rộng, máy quay lia theo hướng đi
+        if any(p == "walk" for _, p in focus["timeline"]) and photo is None:  # đi bộ: khung rộng, máy lia theo
             self.shot_a = self.shot_b = "wide"
             self.cam = "right" if focus["walk_dir"] > 0 else "left"
             self.cx = W // 2
@@ -1414,20 +1539,42 @@ class SceneRenderer:
                 m = mouth if a["speaking"] else False
                 if a["speaking"]:
                     ab = bob
-                if a["pose"] == "lie":
+                tl = a["timeline"]
+                si = max(i for i, (ts, _) in enumerate(tl) if ts <= t + 1e-6)
+                pose, ts = tl[si][1], tl[si][0]
+                te = tl[si + 1][0] if si + 1 < len(tl) else dur
+                if t - ts < 0.18 and si > 0:  # nhún nhẹ lúc đổi tư thế
+                    ab -= int(14 * (1 - (t - ts) / 0.18))
+                if pose == "lie":
                     ab = int(round(3 * math.sin(2 * math.pi * t * 0.4 + a["phase"])))  # thở nhẹ
                 bl = (t + self.idx * 0.7 + a["phase"]) % 3.3 < 0.13
-                st, wx = 0, 0
-                if a["pose"] == "walk":
+                st, wx, walking = 0, 0, False
+                dist = WALK_DIST * self.char_scale / CHAR_SCALE
+                if pose == "walk" and si == 0:  # đi vào chỗ đứng, tới lúc hành động tiếp theo thì dừng
+                    span = max(0.8, (te if si + 1 < len(tl) else min(dur * 0.6, 3.5)) - ts)
+                    k_w = min(1.0, (t - ts) / span)
+                    wx = int(-a["walk_dir"] * (1 - ease_out_cubic(k_w)) * dist)
+                    walking = k_w < 0.97
+                elif pose == "walk":  # giữa cảnh mới đi: bước đi ra xa (bỏ đi, đi về)
+                    out = -1 if a["x"] < W // 2 else 1
+                    wx = int(out * (t - ts) * dist / 2.2)
+                    walking = True
+                if walking:
                     cyc = t * WALK_STEPS_PER_SEC / 2 + a["phase"]
                     st = int(cyc * WALK_FRAMES) % WALK_FRAMES
-                    ab = -int(round(10 * abs(math.sin(2 * math.pi * cyc))))
-                    wx = int(a["walk_dir"] * (t / dur - 0.5) * WALK_DIST * self.char_scale / CHAR_SCALE)
+                    ab = -int(round(9 * abs(math.sin(2 * math.pi * cyc))))
+                if pose in ("write", "eat"):  # viết qua lại / gắp cơm đưa lên miệng
+                    rate = 1.6 if pose == "write" else 0.45
+                    st = int((t * rate + a["phase"]) * WALK_FRAMES) % WALK_FRAMES
+                if pose != "lie":
+                    shw = a["shadow"]
+                    world.paste(shw, (a["x"] + wx - shw.width // 2, self.base_y - shw.height // 2 + 6), shw)
                 gs = 0
-                if a["speaking"] and (a["pose"] in ("stand", "sit")) and talking_g:
+                if a["speaking"] and pose in ("stand", "sit") and talking_g:
                     gs = GESTURE_SEQ[(int(t / 0.85) + self.idx) % len(GESTURE_SEQ)]
-                    wx = int(round(6 * math.sin(2 * math.pi * t * 0.7)))  # lắc người nhẹ khi nói
-                spr, (x, y) = a["sprites"].get((m, bl, st, gs)) or a["sprites"][(m, bl, st, 0)]
+                    wx += int(round(6 * math.sin(2 * math.pi * t * 0.7)))  # lắc người nhẹ khi nói
+                sp = a["sprites"]
+                spr, (x, y) = sp.get((pose, m, bl, st, gs)) or sp.get((pose, m, bl, st, 0)) or sp[(pose, m, bl, 0, 0)]
                 world.paste(spr, (x + wx, y + ab), spr)
             self.draw_fx(ImageDraw.Draw(world), t, bob)
         elif self.emotion == "sad":
@@ -1614,7 +1761,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
             lead = sc.get("speaker") == "narrator" and nm == (sc.get("cast") or [main])[0]
             emo = sc["emotion"] if (speaking or lead) else "normal"
             cast.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
-                         "pose": pose_for(sc, nm, speaking or lead)})
+                         "pose": pose_for(sc, nm, speaking or lead),
+                         "timeline": pose_timeline(sc, nm, speaking or lead)})
         r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo,
                           cast or None)
         clip = os.path.join(sdir, "clip.mp4")
