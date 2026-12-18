@@ -23,6 +23,12 @@ Các key cần nhập trên giao diện: `DEEPSEEK_API_KEY`, `Base URL` (mặc �
 3. Tab Actions → **Deploy to Modal** → Run workflow. Mỗi lần push code cũng tự deploy lại.
 4. Mở lần chạy vừa xong, link web hiện ở phần Summary (dòng `Link web: ...`).
 
+## Ảnh AI & Giọng AI (tuỳ chọn, tốn phí)
+
+Mở mục "Ảnh AI & Giọng AI" trên giao diện:
+- **Ảnh AI**: key API chuẩn OpenAI (`/v1/images/generations`), model mặc định `gpt-image-1` (rẻ hơn: `gpt-image-1-mini`). Mỗi cảnh 1 ảnh dọc, nhân vật giữ ngoại hình nhờ mô tả cố định; chọn Hoạt hình 2D / Anime / Ảnh thật. Thiếu key hoặc lỗi thì dùng hình tự vẽ.
+- **Giọng AI**: ElevenLabs (voice ID, model `eleven_multilingual_v2`, có mốc thời gian từng chữ) hoặc API giọng chuẩn OpenAI (`gpt-4o-mini-tts`, giọng đổi theo cảm xúc). Lỗi thì tự quay về edge-tts. Lỗi sẽ được báo qua Telegram.
+
 ## Ảnh PNG tùy chỉnh (Modal Volume)
 
 Volume tên `story-2d-assets`, được gắn vào worker tại `/assets`. Nếu chưa có ảnh, tool tự vẽ nhân vật 2D tối giản và bối cảnh mặc định.

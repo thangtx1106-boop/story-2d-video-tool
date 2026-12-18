@@ -85,12 +85,15 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
 {
   "title": "tiêu đề ngắn gọn, gây tò mò",
   "character": {"name": "tên gọi nhân vật chính, ví dụ Bạn / Lan / Anh Tùng", "age": 26},
+  "character_desc": "IN ENGLISH: fixed visual description of the main character for an image generator (gender, age, hair, glasses, clothes, colors), 1 sentence",
+  "setting_desc": "IN ENGLISH: short visual description of the main location",
   "scenes": [
     {
       "overlay_text": "chữ nổi bật bật lên màn hình, 1-4 từ, viết HOA, ví dụ: LƯƠNG 40TR, BỊ ĐUỔI VIỆC, 3 THÁNG SAU",
       "time_label": "nhãn thời gian/địa điểm ngắn nếu cần, ví dụ: HAI THÁNG TRƯỚC, 16:30 CHIỀU THỨ SÁU (để chuỗi rỗng nếu không cần)",
       "emotion": "normal | angry | shock | sad",
-      "voice_text": "lời kể đọc thành tiếng cho cảnh này"
+      "voice_text": "lời kể đọc thành tiếng cho cảnh này",
+      "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
     }
   ]
 }
@@ -154,14 +157,17 @@ def normalize_script(data) -> dict:
             emotion = "normal"
         if voice:
             scenes.append({"overlay_text": overlay, "time_label": str(s.get("time_label") or "").strip()[:40],
-                           "emotion": emotion, "voice_text": voice})
+                           "emotion": emotion, "voice_text": voice,
+                           "image_prompt": str(s.get("image_prompt") or "").strip()[:600]})
     if len(scenes) < 1:
         raise ValueError("Kịch bản rỗng: LLM không trả về cảnh nào.")
     ch = data.get("character") if isinstance(data.get("character"), dict) else {}
     name = str(ch.get("name") or "Bạn").strip()[:16]
     age = str(ch.get("age") or "").strip()[:3]
     tag = f"{name} ({age}t)" if age.isdigit() else name
-    return {"title": str(data.get("title") or "").strip(), "char_tag": tag, "scenes": scenes[:10]}
+    return {"title": str(data.get("title") or "").strip(), "char_tag": tag,
+            "character_desc": str(data.get("character_desc") or "").strip()[:400],
+            "setting_desc": str(data.get("setting_desc") or "").strip()[:300], "scenes": scenes[:10]}
 
 
 # ---------------------------------------------------------------------------
@@ -636,8 +642,9 @@ HILITE = (255, 214, 0)
 
 
 class SceneRenderer:
-    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None):
+    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None, photo=None):
         self.env = env or []
+        self.photo = photo is not None
         self.setting, self.scene, self.idx, self.total = setting, scene, idx, total
         self.emotion = scene["emotion"]
         self.duration = duration
@@ -647,8 +654,20 @@ class SceneRenderer:
         self.rng = random.Random(idx * 97 + 13)
         self.sub_cache = {}
 
-        base = bg.copy()
+        base = fit_cover(photo.convert("RGB"), W, H) if photo is not None else bg.copy()
+        if photo is not None:  # làm tối nhẹ trên/dưới để chữ dễ đọc
+            shade = Image.new("L", (1, H))
+            for y in range(H):
+                a = 0
+                if y > 1300:
+                    a = int(190 * ((y - 1300) / (H - 1300)) ** 1.2)
+                elif y < 280:
+                    a = int(110 * (1 - y / 280))
+                shade.putpixel((0, y), a)
+            base = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), base, shade.resize((W, H)))
         tint = {"angry": (255, 60, 40, 38), "sad": (40, 70, 140, 55), "shock": (255, 230, 120, 30)}.get(self.emotion)
+        if tint and photo is not None:
+            tint = tint[:3] + (tint[3] // 2,)
         if tint:
             base = Image.alpha_composite(base.convert("RGBA"), Image.new("RGBA", base.size, tint)).convert("RGB")
         self.base = base
@@ -656,7 +675,8 @@ class SceneRenderer:
         # Sprite nhân vật: (miệng mở, nhắm mắt) -> (ảnh RGBA đã cắt, vị trí)
         self.cx, self.base_y = W // 2, 1385
         self.sprites = {}
-        for mouth in (False, True):
+        self.head_top = 500
+        for mouth in ((False, True) if photo is None else ()):
             for blink in (False, True):
                 layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                 d = ImageDraw.Draw(layer)
@@ -834,17 +854,21 @@ class SceneRenderer:
         if talking:
             bob += int(round(4 * math.sin(2 * math.pi * t * 3.5)))
         blink = (t + self.idx * 0.7) % 3.3 < 0.13
-        spr, (x, y) = self.sprites[(mouth, blink)]
-        world.paste(spr, (x, y + bob), spr)
-        self.draw_fx(ImageDraw.Draw(world), t, bob)
+        if not self.photo:
+            spr, (x, y) = self.sprites[(mouth, blink)]
+            world.paste(spr, (x, y + bob), spr)
+            self.draw_fx(ImageDraw.Draw(world), t, bob)
+        elif self.emotion == "sad":
+            self.draw_fx(ImageDraw.Draw(world), t, 0)
 
         # Camera
+        z = 0.15 if self.photo else 0.09  # ảnh AI: Ken Burns rõ hơn
         if self.cam == "in":
-            s, dx = 1.0 + 0.09 * p, 0
+            s, dx = 1.0 + z * p, 0
         elif self.cam == "out":
-            s, dx = 1.09 - 0.09 * p, 0
+            s, dx = 1.0 + z - z * p, 0
         else:
-            s, dx = 1.08, (p - 0.5) * 70 * (1 if self.cam == "right" else -1)
+            s, dx = 1.0 + z, (p - 0.5) * (120 if self.photo else 70) * (1 if self.cam == "right" else -1)
         if t < 0.3:  # nhịp "punch-in" khi chuyển cảnh
             s += 0.06 * (1 - t / 0.3) ** 2
         sx = sy = 0
@@ -936,7 +960,9 @@ def concat_videos(paths, out_path: str, workdir: str):
                 "-movflags", "+faststart", out_path])
 
 
-def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print) -> str:
+def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print,
+                 images: dict = None) -> str:
+    images = images or {}
     bg = load_background(setting)
     scenes = script["scenes"]
     tag = script.get("char_tag") or "Bạn"
@@ -952,13 +978,179 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         env = audio_envelope(audio)
         words = pick_words(sc["voice_text"], raw_words, env, adur)
         log(f"  {len(raw_words)} mốc edge-tts / {len(sc['voice_text'].split())} chữ")
-        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env)
+        photo = Image.open(images[i]) if i in images else None
+        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo)
         clip = os.path.join(sdir, "clip.mp4")
         build_scene_video(r, audio, clip, dur)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
     concat_videos(clips, final, workdir)
     return final
+
+
+# ---------------------------------------------------------------------------
+# Ảnh AI + giọng AI (tuỳ chọn, cần key riêng; thiếu/lỗi thì quay về cách cũ)
+# ---------------------------------------------------------------------------
+
+IMG_STYLES = {
+    "cartoon": "flat 2D cartoon illustration, Vietnamese storytelling TikTok style, clean bold outlines, warm cinematic "
+               "lighting, detailed cozy background, expressive faces, consistent character design",
+    "anime": "high quality anime illustration, cinematic composition, soft lighting, detailed background, "
+             "expressive faces, consistent character design",
+    "real": "photorealistic cinematic film still, 35mm, natural lighting, shallow depth of field, Vietnamese people "
+            "and Vietnamese everyday setting, realistic skin texture, emotional expression",
+}
+EMO_EN = {"normal": "calm natural expression", "angry": "angry furious expression, frowning",
+          "shock": "shocked expression, wide eyes, mouth open", "sad": "sad expression, teary eyes"}
+
+
+def image_prompt(script: dict, scene: dict, style: str) -> str:
+    parts = [IMG_STYLES.get(style, IMG_STYLES["cartoon"])]
+    if script.get("character_desc"):
+        parts.append(f"Main character: {script['character_desc']}")
+    if script.get("setting_desc"):
+        parts.append(f"Setting: {script['setting_desc']}")
+    parts.append(f"Scene: {scene.get('image_prompt') or scene['voice_text']}")
+    parts.append(f"Main character has {EMO_EN.get(scene['emotion'], '')}")
+    parts.append("vertical 9:16 composition, subject in upper-middle of frame, no text, no letters, no captions, no watermark")
+    return ". ".join(parts)
+
+
+def gen_image(prompt: str, out_path: str, cfg: dict):
+    import base64
+
+    from openai import OpenAI
+
+    client = OpenAI(api_key=cfg["img_api_key"], base_url=cfg.get("img_base_url") or None, timeout=180, max_retries=1)
+    model = cfg.get("img_model") or "gpt-image-1"
+    size = "1024x1792" if "dall-e-3" in model else "1024x1536"
+    r = client.images.generate(model=model, prompt=prompt, size=size, n=1)
+    d = r.data[0]
+    if getattr(d, "b64_json", None):
+        data = base64.b64decode(d.b64_json)
+    elif getattr(d, "url", None):
+        data = requests.get(d.url, timeout=120).content
+    else:
+        raise RuntimeError("API ảnh không trả về ảnh")
+    with open(out_path, "wb") as f:
+        f.write(data)
+    Image.open(out_path).verify()
+
+
+def gen_images(script: dict, cfg: dict, workdir: str, log=print) -> dict:
+    """Tạo ảnh song song cho mọi cảnh. Trả về {index: path}; cảnh lỗi thì bỏ qua (dùng nền tự vẽ)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    style = cfg.get("img_style") or "cartoon"
+    jobs = {i: (image_prompt(script, sc, style), os.path.join(workdir, f"img_{i:02d}.png"))
+            for i, sc in enumerate(script["scenes"])}
+    out, errors = {}, []
+
+    def work(i):
+        prompt, path = jobs[i]
+        for attempt in range(2):
+            try:
+                gen_image(prompt, path, cfg)
+                return i, path, None
+            except Exception as e:
+                err = e
+                time.sleep(3)
+        return i, None, err
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for i, path, err in ex.map(work, jobs):
+            if path:
+                out[i] = path
+            else:
+                errors.append(f"cảnh {i + 1}: {type(err).__name__}: {str(err)[:200]}")
+    if errors:
+        log("Ảnh AI lỗi: " + " | ".join(errors))
+    return {"images": out, "errors": errors}
+
+
+TTS_INSTRUCT = {
+    "normal": "Giọng kể chuyện tiếng Việt tự nhiên, ấm, có nhịp, nhấn vào từ quan trọng, ngắt nghỉ ở dấu phẩy.",
+    "angry": "Giọng tiếng Việt bực tức, gay gắt, nói nhanh và mạnh, nhấn mạnh từng chữ.",
+    "shock": "Giọng tiếng Việt kinh ngạc, sửng sốt, lên giọng, ngập ngừng ở dấu ba chấm rồi bật ra.",
+    "sad": "Giọng tiếng Việt buồn, chậm, trầm, nghèn nghẹn, ngắt nghỉ dài.",
+}
+ELEVEN_SETTINGS = {
+    "normal": {"stability": 0.45, "similarity_boost": 0.8, "style": 0.35},
+    "angry": {"stability": 0.25, "similarity_boost": 0.8, "style": 0.75},
+    "shock": {"stability": 0.25, "similarity_boost": 0.8, "style": 0.7},
+    "sad": {"stability": 0.4, "similarity_boost": 0.8, "style": 0.6},
+}
+
+
+def tts_openai(text, out_path, emotion, cfg):
+    from openai import OpenAI
+
+    client = OpenAI(api_key=cfg["tts_api_key"], base_url=cfg.get("tts_base_url") or None, timeout=120, max_retries=1)
+    model = cfg.get("tts_model") or "gpt-4o-mini-tts"
+    kw = dict(model=model, voice=cfg.get("tts_voice") or "coral", input=text, response_format="mp3")
+    if "gpt-4o" in model:
+        kw["instructions"] = TTS_INSTRUCT.get(emotion, TTS_INSTRUCT["normal"])
+    r = client.audio.speech.create(**kw)
+    with open(out_path, "wb") as f:
+        f.write(r.content)
+    return []  # không có mốc chữ -> căn theo tiếng thật
+
+
+def tts_eleven(text, out_path, emotion, cfg):
+    import base64
+
+    voice_id = cfg.get("tts_voice") or "21m00Tcm4TlvDq8ikWAM"
+    base = (cfg.get("tts_base_url") or "https://api.elevenlabs.io").rstrip("/")
+    r = requests.post(
+        f"{base}/v1/text-to-speech/{voice_id}/with-timestamps?output_format=mp3_44100_128",
+        headers={"xi-api-key": cfg["tts_api_key"], "Content-Type": "application/json"},
+        json={"text": text, "model_id": cfg.get("tts_model") or "eleven_multilingual_v2",
+              "voice_settings": {**ELEVEN_SETTINGS.get(emotion, ELEVEN_SETTINGS["normal"]), "use_speaker_boost": True}},
+        timeout=180,
+    )
+    if not r.ok:
+        raise RuntimeError(f"ElevenLabs lỗi {r.status_code}: {r.text[:300]}")
+    j = r.json()
+    with open(out_path, "wb") as f:
+        f.write(base64.b64decode(j["audio_base64"]))
+    al = j.get("alignment") or j.get("normalized_alignment") or {}
+    chars = al.get("characters") or []
+    starts = al.get("character_start_times_seconds") or []
+    ends = al.get("character_end_times_seconds") or []
+    words, cur, st, en = [], "", None, None
+    for c, s, e in zip(chars, starts, ends):
+        if c.isspace():
+            if cur:
+                words.append({"text": cur, "start": st, "end": en})
+            cur, st = "", None
+        else:
+            cur += c
+            st = s if st is None else st
+            en = e
+    if cur:
+        words.append({"text": cur, "start": st, "end": en})
+    return words
+
+
+def make_tts(cfg: dict, log=print):
+    """Trả về hàm tts(text, voice, out, emotion) theo nhà cung cấp; lỗi thì quay về edge-tts."""
+    provider = (cfg.get("tts_provider") or "edge").lower()
+    if provider == "edge" or not cfg.get("tts_api_key"):
+        return synth_voice
+    fn = tts_eleven if provider == "elevenlabs" else tts_openai
+    state = {"warned": False}
+
+    def tts(text, voice, out_path, emotion="normal"):
+        try:
+            return fn(text, out_path, emotion, cfg)
+        except Exception as e:
+            if not state["warned"]:
+                log(f"Giọng AI lỗi, dùng edge-tts thay thế: {type(e).__name__}: {str(e)[:300]}")
+                state["warned"] = True
+            return synth_voice(text, voice, out_path, emotion)
+
+    tts.errors = state
+    return tts
 
 
 # ---------------------------------------------------------------------------
@@ -992,7 +1184,7 @@ def tg_send_video(token: str, chat_id: str, path: str, caption: str):
 # Modal: worker chạy ngầm
 # ---------------------------------------------------------------------------
 
-@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=1800, cpu=4.0, memory=4096)
+@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=2400, cpu=4.0, memory=4096)
 def make_video(job: dict):
     token = job.get("telegram_bot_token", "")
     chat_id = job.get("telegram_chat_id", "")
@@ -1005,12 +1197,26 @@ def make_video(job: dict):
         script = generate_script(job["topic"], SETTINGS.get(setting, setting), job["api_key"],
                                  job.get("base_url") or "https://api.deepseek.com", job.get("model") or "deepseek-flash")
         print("Kịch bản:", json.dumps(script, ensure_ascii=False))
+        notes = []
         with tempfile.TemporaryDirectory() as wd:
-            final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd)
+            images = {}
+            if job.get("img_api_key"):
+                tg_send_message(token, chat_id, f"Kịch bản xong ({len(script['scenes'])} cảnh). Đang vẽ ảnh AI...")
+                res = gen_images(script, job, wd)
+                images = res["images"]
+                if res["errors"]:
+                    notes.append(f"Ảnh AI lỗi {len(res['errors'])}/{len(script['scenes'])} cảnh (dùng nền tự vẽ): "
+                                 + res["errors"][0])
+            tts_log = []
+            tts = make_tts(job, log=tts_log.append)
+            final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
+            notes += tts_log
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
             caption = f"{script.get('title') or 'Video kể chuyện'}\n{len(script['scenes'])} cảnh • {dur:.0f}s • {size_mb:.1f}MB • " \
                       f"xong sau {time.time() - started:.0f}s"
+            if notes:
+                tg_send_message(token, chat_id, "Lưu ý:\n" + "\n".join(notes))
             if size_mb > 49:
                 raise RuntimeError(f"Video {size_mb:.1f}MB vượt giới hạn 50MB của Telegram Bot API.")
             tg_send_video(token, chat_id, final, caption)
@@ -1072,13 +1278,36 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   <button id="test" type="button" class="sec">Kiểm tra key</button><div id="tmsg"></div>
   <div class="hint">Các key chỉ được lưu trong localStorage của trình duyệt này và gửi kèm mỗi lần tạo video.</div>
 </details></div>
+<div class="card"><details id="ai"><summary>Ảnh AI &amp; Giọng AI (tuỳ chọn, tốn phí)</summary>
+  <div class="hint">Có key ảnh thì mỗi cảnh là một bức ảnh AI (nhân vật giữ nguyên ngoại hình). Để trống thì dùng hình tự vẽ.</div>
+  <label for="img_key">Key API ảnh (chuẩn OpenAI)</label><input id="img_key" type="password" autocomplete="off" placeholder="sk-... (để trống = không dùng)">
+  <label for="img_base">Base URL ảnh</label><input id="img_base" type="url" placeholder="https://api.openai.com/v1">
+  <label for="img_model">Model ảnh</label><input id="img_model" placeholder="gpt-image-1">
+  <label>Phong cách ảnh</label>
+  <div class="seg">
+    <label><input type="radio" name="img_style" value="cartoon" checked><span>Hoạt hình 2D</span></label>
+    <label><input type="radio" name="img_style" value="anime"><span>Anime</span></label>
+    <label><input type="radio" name="img_style" value="real"><span>Ảnh thật</span></label>
+  </div>
+  <label>Giọng AI</label>
+  <div class="seg">
+    <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
+    <label><input type="radio" name="tts_provider" value="elevenlabs"><span>ElevenLabs</span></label>
+    <label><input type="radio" name="tts_provider" value="openai"><span>Chuẩn OpenAI</span></label>
+  </div>
+  <label for="tts_key">Key giọng AI</label><input id="tts_key" type="password" autocomplete="off" placeholder="để trống = dùng Edge">
+  <label for="tts_base">Base URL giọng (để trống = mặc định)</label><input id="tts_base" type="url" placeholder="ElevenLabs: https://api.elevenlabs.io · OpenAI: https://api.openai.com/v1">
+  <label for="tts_model">Model giọng (để trống = mặc định)</label><input id="tts_model" placeholder="eleven_multilingual_v2 / gpt-4o-mini-tts">
+  <label for="tts_voice">Voice (ElevenLabs: voice ID · OpenAI: coral, nova...)</label><input id="tts_voice" placeholder="để trống = mặc định">
+</details></div>
 <button id="go">Tạo video</button><div id="msg"></div>
 </main><script>
-const KEYS={api_key:"DEEPSEEK_API_KEY",base_url:"BASE_URL",model:"MODEL_NAME",tg_token:"TELEGRAM_BOT_TOKEN",tg_chat:"TELEGRAM_CHAT_ID"};
-const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash"};
+const KEYS={api_key:"DEEPSEEK_API_KEY",base_url:"BASE_URL",model:"MODEL_NAME",tg_token:"TELEGRAM_BOT_TOKEN",tg_chat:"TELEGRAM_CHAT_ID",
+  img_key:"IMG_API_KEY",img_base:"IMG_BASE_URL",img_model:"IMG_MODEL",tts_key:"TTS_API_KEY",tts_base:"TTS_BASE_URL",tts_model:"TTS_MODEL",tts_voice:"TTS_VOICE"};
+const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash",img_base:"https://api.openai.com/v1",img_model:"gpt-image-1"};
 const $=id=>document.getElementById(id);
 for(const [id,k] of Object.entries(KEYS)){ $(id).value=localStorage.getItem(k)??DEF[id]??""; $(id).addEventListener("input",()=>localStorage.setItem(k,$(id).value.trim())); }
-for(const n of ["setting","voice"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
+for(const n of ["setting","voice","img_style","tts_provider"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
 if(!$("api_key").value||!$("tg_token").value||!$("tg_chat").value) $("cfg").open=true;
 const show=(t,c)=>{$("msg").className=c;$("msg").textContent=t};
@@ -1096,13 +1325,17 @@ $("go").onclick=async()=>{
   const body={topic:$("topic").value.trim(),setting:document.querySelector("input[name=setting]:checked").value,
     voice:document.querySelector("input[name=voice]:checked").value,api_key:$("api_key").value.trim(),
     base_url:$("base_url").value.trim()||DEF.base_url,model:$("model").value.trim()||DEF.model,
-    telegram_bot_token:$("tg_token").value.trim(),telegram_chat_id:$("tg_chat").value.trim()};
+    telegram_bot_token:$("tg_token").value.trim(),telegram_chat_id:$("tg_chat").value.trim(),
+    img_api_key:$("img_key").value.trim(),img_base_url:$("img_base").value.trim(),img_model:$("img_model").value.trim(),
+    img_style:document.querySelector("input[name=img_style]:checked").value,
+    tts_provider:document.querySelector("input[name=tts_provider]:checked").value,tts_api_key:$("tts_key").value.trim(),
+    tts_base_url:$("tts_base").value.trim(),tts_model:$("tts_model").value.trim(),tts_voice:$("tts_voice").value.trim()};
   if(!body.topic) return show("Hãy nhập chủ đề câu chuyện.","err");
   if(!body.api_key||!body.telegram_bot_token||!body.telegram_chat_id){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
   $("go").disabled=true; show("Đang gửi yêu cầu...","");
   try{ const r=await fetch("create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||JSON.stringify(j));
-    show("Đã nhận! Video đang được tạo ngầm (khoảng 1-3 phút).\nBạn có thể đóng trang, video sẽ gửi về Telegram.\nMã job: "+j.job_id,"ok");
+    show("Đã nhận! Video đang được tạo ngầm (khoảng 2-6 phút).\nBạn có thể đóng trang, video sẽ gửi về Telegram.\nMã job: "+j.job_id,"ok");
   }catch(e){ show("Lỗi: "+e.message,"err"); } finally{ $("go").disabled=false; }
 };
 </script></body></html>"""
@@ -1127,6 +1360,15 @@ def web():
         model: str = "deepseek-flash"
         telegram_bot_token: str = Field(min_length=1)
         telegram_chat_id: str = Field(min_length=1)
+        img_api_key: str = ""
+        img_base_url: str = ""
+        img_model: str = ""
+        img_style: str = "cartoon"
+        tts_provider: str = "edge"
+        tts_api_key: str = ""
+        tts_base_url: str = ""
+        tts_model: str = ""
+        tts_voice: str = ""
 
     @api.get("/", response_class=HTMLResponse)
     def index():
