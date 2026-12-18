@@ -601,11 +601,14 @@ AI_BG_PLACES = {
 AI_BG_STYLE = ("flat 2D cartoon illustration background for a storytelling animation, clean bold outlines, soft warm colors, "
                "detailed but simple, eye-level view, the floor fills the bottom third of the image, empty scene, "
                "no people, no characters, no text, no letters")
+AI_BG_PHOTO_STYLE = ("realistic photo, shot on a smartphone, natural lighting, real Vietnamese location, everyday lived-in "
+                     "details, slightly messy, eye-level view, the floor fills the bottom third of the image, empty scene, "
+                     "no people, no text, no letters, no watermark")
 AI_BG_VARIANTS = 3
 _last_pollinations = [0.0]
 
 
-def ai_free_background(loc: str, log=print, place: str = ""):
+def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False):
     """Lấy nền AI: dùng lại ảnh đã lưu trong /assets/bg_ai, thiếu thì tạo mới qua Pollinations.
 
     place: mô tả riêng của cảnh (tiếng Anh) -> mỗi cảnh một nền khác nhau; trống thì theo bối cảnh chung.
@@ -613,7 +616,7 @@ def ai_free_background(loc: str, log=print, place: str = ""):
     import hashlib
     import urllib.parse
 
-    folder = Path(ASSETS_DIR, "bg_ai")
+    folder = Path(ASSETS_DIR, "bg_ai_photo" if photo else "bg_ai")
     if place:
         key = "p" + hashlib.md5(place.lower().encode()).hexdigest()[:10]
         have = sorted(folder.glob(f"{key}_*.png")) if folder.is_dir() else []
@@ -626,7 +629,7 @@ def ai_free_background(loc: str, log=print, place: str = ""):
             return fit_cover(Image.open(random.choice(have)).convert("RGB"), W, H)
         loc_file = loc
     seed = random.randint(1, 10 ** 6)
-    prompt = f"{place or AI_BG_PLACES.get(loc, loc)}, {AI_BG_STYLE}"
+    prompt = f"{place or AI_BG_PLACES.get(loc, loc)}, {AI_BG_PHOTO_STYLE if photo else AI_BG_STYLE}"
     url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt)
            + f"?width=1080&height=2016&seed={seed}&nologo=true&model=flux")
     wait = 16 - (time.time() - _last_pollinations[0])  # giới hạn miễn phí: 1 ảnh / 15 giây
@@ -1388,9 +1391,9 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         if key not in bg_cache:
             custom = any(Path(ASSETS_DIR, "bg", f"{loc}.{e}").exists() for e in ("png", "jpg", "jpeg"))
             bg_cache[key] = None
-            if bg_mode == "ai_free" and not custom:
+            if bg_mode in ("ai_free", "ai_photo") and not custom:
                 try:
-                    bg_cache[key] = soften_background(ai_free_background(loc, log, place))
+                    bg_cache[key] = soften_background(ai_free_background(loc, log, place, photo=bg_mode == "ai_photo"))
                 except Exception as e:
                     log(f"Nền AI miễn phí lỗi ({loc}), dùng nền tự vẽ: {type(e).__name__}: {str(e)[:150]}")
             if bg_cache[key] is None:
@@ -1766,7 +1769,7 @@ def make_video(job: dict):
                 tts = make_tts(job, log=tts_log.append)
             try:
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
+                                     bg_mode=job.get("bg_mode", "ai_photo"), log=render_log)
             except EdgeTTSError as e:
                 if job.get("tts_provider") == "omnivoice":
                     raise RuntimeError(f"Cả OmniVoice và Edge đều lỗi. {' | '.join(tts_log)} | {e}")
@@ -1777,7 +1780,7 @@ def make_video(job: dict):
                 if tts is synth_voice:
                     raise RuntimeError(f"Edge lỗi và OmniVoice cũng lỗi. {' | '.join(tts_log)} | {e}")
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log)
+                                     bg_mode=job.get("bg_mode", "ai_photo"), log=render_log)
             notes += tts_log + [m for m in render_notes if "lỗi" in m]
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
@@ -1858,11 +1861,12 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="img_style" value="real"><span>Ảnh thật</span></label>
   </div>
   <label>Ảnh nền (khi không dùng ảnh AI trả phí)</label>
-  <div class="seg two">
-    <label><input type="radio" name="bg_mode" value="ai_free" checked><span>Nền AI miễn phí</span></label>
-    <label><input type="radio" name="bg_mode" value="drawn"><span>Nền tự vẽ (nhanh)</span></label>
+  <div class="seg">
+    <label><input type="radio" name="bg_mode" value="ai_photo" checked><span>AI ảnh thật</span></label>
+    <label><input type="radio" name="bg_mode" value="ai_free"><span>AI hoạt hình</span></label>
+    <label><input type="radio" name="bg_mode" value="drawn"><span>Tự vẽ (nhanh)</span></label>
   </div>
-  <div class="hint">Nền AI miễn phí: mỗi cảnh một ảnh nền vẽ bằng AI (Pollinations, không cần key). Lần đầu chậm hơn khoảng 15 giây mỗi nền, các lần sau dùng lại nền đã lưu.</div>
+  <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI ảnh thật" giống ảnh chụp thật, "AI hoạt hình" hợp với nhân vật vẽ. Lần đầu chậm hơn khoảng 15 giây mỗi nền, các lần sau dùng lại nền đã lưu.</div>
   <label>Giọng AI</label>
   <div class="seg">
     <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
@@ -1878,8 +1882,29 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   <label for="tts_model">Model giọng (để trống = mặc định)</label><input id="tts_model" placeholder="eleven_multilingual_v2 / gpt-4o-mini-tts">
   <label for="tts_voice">Voice (ElevenLabs: voice ID · OpenAI: coral, nova...)</label><input id="tts_voice" placeholder="để trống = mặc định">
 </details></div>
+<div class="card"><details><summary>Ảnh nền của bạn (giống thật 100%)</summary>
+  <div class="hint">Chụp ảnh dọc nơi thật (xưởng, nhà, văn phòng...) rồi tải lên. Cảnh ở địa điểm đó sẽ luôn dùng ảnh của bạn thay cho nền AI.</div>
+  <label for="up_loc">Địa điểm</label>
+  <select id="up_loc"><option value="xuong_may">Xưởng may</option><option value="mam_com">Mâm cơm gia đình (nhà)</option><option value="van_phong">Văn phòng</option><option value="phong_tro">Phòng trọ</option><option value="ngoai_duong">Ngoài đường</option></select>
+  <label for="up_file">Ảnh</label>
+  <input id="up_file" type="file" accept="image/*">
+  <button class="sec" id="up_btn" type="button">Tải ảnh lên</button>
+  <button class="sec" id="up_del" type="button">Xoá ảnh của địa điểm này (dùng lại nền AI)</button>
+  <div id="upmsg" class="hint"></div>
+</details></div>
 <button id="go">Tạo video</button><div id="msg"></div>
 </main><script>
+async function upBg(del){
+  const m=document.getElementById("upmsg"), loc=document.getElementById("up_loc").value, f=document.getElementById("up_file").files[0];
+  const fd=new FormData(); fd.append("location",loc);
+  if(!del){ if(!f){m.textContent="Chọn ảnh trước đã";return;} fd.append("file",f); }
+  m.textContent=del?"Đang xoá...":"Đang tải lên...";
+  try{ const r=await fetch(del?"/delete-bg":"/upload-bg",{method:"POST",body:fd}); const j=await r.json();
+    m.textContent=r.ok?(del?"Đã xoá, địa điểm này dùng lại nền AI":"Đã lưu! Video sau sẽ dùng ảnh này"):("Lỗi: "+(j.detail||r.status));
+  }catch(e){m.textContent="Lỗi: "+e}
+}
+document.getElementById("up_btn").onclick=()=>upBg(false);
+document.getElementById("up_del").onclick=()=>upBg(true);
 const KEYS={api_key:"DEEPSEEK_API_KEY",base_url:"BASE_URL",model:"MODEL_NAME",tg_token:"TELEGRAM_BOT_TOKEN",tg_chat:"TELEGRAM_CHAT_ID",
   img_key:"IMG_API_KEY",img_base:"IMG_BASE_URL",img_model:"IMG_MODEL",tts_key:"TTS_API_KEY",tts_base:"TTS_BASE_URL",tts_model:"TTS_MODEL",tts_voice:"TTS_VOICE"};
 const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash",img_base:"https://api.openai.com/v1",img_model:"gpt-image-1"};
@@ -1921,11 +1946,11 @@ $("go").onclick=async()=>{
 </script></body></html>"""
 
 
-@app.function(scaledown_window=300)
+@app.function(scaledown_window=300, volumes={ASSETS_DIR: assets_volume})
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app()
 def web():
-    from fastapi import FastAPI, HTTPException
+    from fastapi import FastAPI, File, Form, HTTPException, UploadFile
     from fastapi.responses import HTMLResponse
     from pydantic import BaseModel, Field
 
@@ -1949,7 +1974,7 @@ def web():
         tts_base_url: str = ""
         tts_model: str = ""
         tts_voice: str = ""
-        bg_mode: str = "ai_free"
+        bg_mode: str = "ai_photo"
 
     @api.get("/", response_class=HTMLResponse)
     def index():
@@ -2003,6 +2028,38 @@ def web():
             elif "Connection" in type(e).__name__:
                 msg += "\n=> Không kết nối được Base URL. Kiểm tra lại địa chỉ (thường kết thúc bằng /v1)."
             return {"ok": False, "error": msg[:1500], "models": models}
+
+    @api.post("/upload-bg")
+    async def upload_bg(location: str = Form(...), file: UploadFile = File(...)):
+        import io
+
+        if location not in LOCATION_NAMES:
+            raise HTTPException(400, "Địa điểm không hợp lệ")
+        data = await file.read()
+        if len(data) > 25 * 1024 * 1024:
+            raise HTTPException(400, "Ảnh quá lớn (tối đa 25MB)")
+        try:
+            from PIL import ImageOps
+
+            im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+        except Exception:
+            raise HTTPException(400, "Không đọc được ảnh (dùng JPG hoặc PNG)")
+        folder = Path(ASSETS_DIR, "bg")
+        folder.mkdir(parents=True, exist_ok=True)
+        for e in ("png", "jpg", "jpeg"):
+            Path(folder, f"{location}.{e}").unlink(missing_ok=True)
+        fit_cover(im, W, H).save(Path(folder, f"{location}.jpg"), quality=92)
+        assets_volume.commit()
+        return {"ok": True}
+
+    @api.post("/delete-bg")
+    def delete_bg(location: str = Form(...)):
+        if location not in LOCATION_NAMES:
+            raise HTTPException(400, "Địa điểm không hợp lệ")
+        for e in ("png", "jpg", "jpeg"):
+            Path(ASSETS_DIR, "bg", f"{location}.{e}").unlink(missing_ok=True)
+        assets_volume.commit()
+        return {"ok": True}
 
     @api.get("/health")
     def health():
