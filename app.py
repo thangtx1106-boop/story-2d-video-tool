@@ -1160,7 +1160,8 @@ def make_tts(cfg: dict, log=print):
 tts_image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "libsndfile1")
-    .pip_install("torch==2.8.0", "torchaudio==2.8.0", extra_index_url="https://download.pytorch.org/whl/cu128")
+    .pip_install("torch==2.8.0", "torchaudio==2.8.0",
+                 extra_index_url="https://download.pytorch.org/whl/" + ("cu128" if os.environ.get("OMNIVOICE_GPU") == "1" else "cpu"))
     .pip_install("omnivoice", "soundfile", "numpy")
     .env({"HF_HOME": "/cache/hf"})
 )
@@ -1168,8 +1169,10 @@ hf_cache = modal.Volume.from_name("story-2d-hf-cache", create_if_missing=True)
 OMNI_SPEED = {"normal": 1.0, "angry": 1.1, "shock": 1.05, "sad": 0.88}
 
 
-# GPU cần thẻ thanh toán trên Modal, nên chỉ deploy khi bật ENABLE_OMNIVOICE=1 (biến repo trên GitHub)
-ENABLE_OMNIVOICE = os.environ.get("ENABLE_OMNIVOICE") == "1"
+# Mặc định chạy OmniVoice bằng CPU (không cần thẻ thanh toán). Có thẻ thì đặt biến repo OMNIVOICE_GPU=1 để dùng GPU T4.
+# Đặt ENABLE_OMNIVOICE=0 để tắt hẳn.
+ENABLE_OMNIVOICE = os.environ.get("ENABLE_OMNIVOICE", "1") != "0"
+OMNIVOICE_GPU = os.environ.get("OMNIVOICE_GPU") == "1"
 
 
 class OmniVoiceTTS:
@@ -1178,7 +1181,13 @@ class OmniVoiceTTS:
         import torch
         from omnivoice import OmniVoice
 
-        self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cuda:0", dtype=torch.float16)
+        if torch.cuda.is_available():
+            self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cuda:0", dtype=torch.float16)
+            self.steps = 32
+        else:
+            torch.set_num_threads(os.cpu_count() or 8)
+            self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cpu", dtype=torch.float32)
+            self.steps = 16  # CPU: ít bước hơn cho nhanh
         hf_cache.commit()
 
     @modal.method()
@@ -1204,7 +1213,7 @@ class OmniVoiceTTS:
                 str(ref), ref_txt.read_text(encoding="utf-8").strip() if ref_txt.exists() else None)
         out = []
         for i, (text, emo) in enumerate(zip(texts, emotions)):
-            kw = dict(text=text, language="vi", speed=OMNI_SPEED.get(emo, 1.0), num_step=32)
+            kw = dict(text=text, language="vi", speed=OMNI_SPEED.get(emo, 1.0), num_step=self.steps)
             if prompt is not None:
                 kw["voice_clone_prompt"] = prompt
             else:
@@ -1221,8 +1230,9 @@ class OmniVoiceTTS:
 
 
 if ENABLE_OMNIVOICE:
-    OmniVoiceTTS = app.cls(image=tts_image, gpu="T4", volumes={"/cache": hf_cache, ASSETS_DIR: assets_volume},
-                           timeout=1200, scaledown_window=120)(OmniVoiceTTS)
+    _hw = {"gpu": "T4"} if OMNIVOICE_GPU else {"cpu": 8.0, "memory": 16384}
+    OmniVoiceTTS = app.cls(image=tts_image, volumes={"/cache": hf_cache, ASSETS_DIR: assets_volume},
+                           timeout=1800, scaledown_window=60, **_hw)(OmniVoiceTTS)
 
 
 def make_omnivoice_tts(script: dict, voice: str, log=print):
@@ -1234,8 +1244,7 @@ def make_omnivoice_tts(script: dict, voice: str, log=print):
             cls = modal.Cls.from_name(APP_NAME, "OmniVoiceTTS")
             cls.hydrate()
         except Exception:
-            raise RuntimeError("OmniVoice chưa được bật: cần thêm thẻ thanh toán ở Modal (GPU) và đặt biến "
-                               "ENABLE_OMNIVOICE=1 trong GitHub repo rồi deploy lại")
+            raise RuntimeError("OmniVoice chưa được deploy (biến ENABLE_OMNIVOICE=0?)")
         wavs = cls().speak_all.remote([s["voice_text"] for s in scenes], [s["emotion"] for s in scenes], gender)
     except Exception as e:
         log(f"OmniVoice lỗi, dùng edge-tts thay thế: {type(e).__name__}: {str(e)[:300]}")
@@ -1314,7 +1323,7 @@ def make_video(job: dict):
                                  + res["errors"][0])
             tts_log = []
             if job.get("tts_provider") == "omnivoice":
-                tg_send_message(token, chat_id, "Đang đọc giọng bằng OmniVoice trên GPU...")
+                tg_send_message(token, chat_id, "Đang đọc giọng bằng OmniVoice (chạy CPU nên hơi lâu, vài phút)...")
                 tts = make_omnivoice_tts(script, job.get("voice", "vi-VN-HoaiMyNeural"), log=tts_log.append)
             else:
                 tts = make_tts(job, log=tts_log.append)
@@ -1405,9 +1414,9 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="tts_provider" value="openai"><span>Chuẩn OpenAI</span></label>
   </div>
   <div class="seg two" style="margin-top:8px">
-    <label><input type="radio" name="tts_provider" value="omnivoice"><span>OmniVoice (GPU, không cần key)</span></label>
+    <label><input type="radio" name="tts_provider" value="omnivoice"><span>OmniVoice (miễn phí, chậm hơn)</span></label>
   </div>
-  <div class="hint">OmniVoice: giọng AI mã nguồn mở chạy trên GPU Modal (tính vào tiền Modal), dùng Nam/Nữ ở mục Giọng đọc phía trên. Trọng số chỉ cho phép dùng phi thương mại.</div>
+  <div class="hint">OmniVoice: giọng AI mã nguồn mở chạy trên máy chủ Modal (trừ vào credit miễn phí, mỗi video lâu hơn vài phút), dùng Nam/Nữ ở mục Giọng đọc phía trên. Trọng số chỉ cho phép dùng phi thương mại.</div>
   <label for="tts_key">Key giọng AI</label><input id="tts_key" type="password" autocomplete="off" placeholder="để trống = dùng Edge">
   <label for="tts_base">Base URL giọng (để trống = mặc định)</label><input id="tts_base" type="url" placeholder="ElevenLabs: https://api.elevenlabs.io · OpenAI: https://api.openai.com/v1">
   <label for="tts_model">Model giọng (để trống = mặc định)</label><input id="tts_model" placeholder="eleven_multilingual_v2 / gpt-4o-mini-tts">

@@ -26,6 +26,7 @@ jobs:
           SECRET_ID: ${{ secrets.MODAL_TOKEN_ID }}
           SECRET_KEY: ${{ secrets.MODAL_TOKEN_SECRET }}
           ENABLE_OMNIVOICE: ${{ vars.ENABLE_OMNIVOICE }}
+          OMNIVOICE_GPU: ${{ vars.OMNIVOICE_GPU }}
         run: |
           # Token lấy từ secret; nếu không có thì đọc từ ô nhập khi Run workflow (không in ra log)
           ID="$SECRET_ID"; KEY="$SECRET_KEY"
