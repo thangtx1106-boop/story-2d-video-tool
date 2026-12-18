@@ -31,7 +31,7 @@ Mở mục "Ảnh AI & Giọng AI" trên giao diện:
 
 ## Kịch bản JSON tự viết
 
-Dán JSON vào ô Chủ đề thì tool dùng luôn, không gọi AI viết kịch bản. Mỗi cảnh: `voice_text`, `emotion` (normal/angry/shock/sad), `speaker` (`narrator` hoặc tên nhân vật), `cast` (tối đa 3 nhân vật), `location` (xuong_may / mam_com / van_phong / phong_tro / ngoai_duong), `overlay_text`, `time_label`. Danh sách `characters`: `name`, `gender` (male/female), `age`. Mỗi nhân vật có giọng riêng (giọng Edge), người nói được nhép miệng và máy quay đẩy vào.
+Dán JSON vào ô Chủ đề thì tool dùng luôn, không gọi AI viết kịch bản. Mỗi cảnh: `voice_text`, `emotion` (normal/angry/shock/sad), `speaker` (`narrator` hoặc tên nhân vật), `cast` (tối đa 3 nhân vật), `location` (xuong_may / mam_com / van_phong / phong_tro / ngoai_duong), `overlay_text`, `time_label`, `background` (mô tả nền bằng tiếng Anh), `poses` (tư thế từng nhân vật: `{"Lan": "sit"}`, giá trị stand / sit / lie / walk = đứng / ngồi / nằm / đi bộ). Không ghi `poses` thì tool tự đoán từ lời kể. Danh sách `characters`: `name`, `gender` (male/female), `age`. Mỗi nhân vật có giọng riêng (giọng Edge), người nói được nhép miệng và máy quay đẩy vào.
 
 ## Ảnh PNG tùy chỉnh (Modal Volume)
 
