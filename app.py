@@ -11,6 +11,7 @@ Tạo video hoạt hình kể chuyện 2D dạng dọc 1080x1920 cho TikTok / Yo
 Triển khai:  modal deploy app.py
 """
 
+import array
 import json
 import math
 import os
@@ -94,8 +95,8 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
   ]
 }
 Quy tắc:
-- Từ 5 đến 7 cảnh, tổng thời lượng đọc khoảng 45-75 giây.
-- voice_text mỗi cảnh 2-4 câu ngắn, văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
+- Từ 6 đến 10 cảnh, tổng thời lượng đọc khoảng 45-75 giây. Mỗi cảnh là MỘT nhịp cảm xúc duy nhất.
+- voice_text mỗi cảnh 1-2 câu ngắn, emotion phải đúng với giọng điệu của chính câu đó (câu bất ngờ -> shock, câu bực -> angry, câu buồn -> sad), văn nói tự nhiên, có nhịp: dùng dấu phẩy để ngắt hơi, dấu "..." trước chi tiết bất ngờ, câu hỏi tu từ, câu cảm thán. Ngôi kể thứ hai ("bạn") hoặc thứ nhất đều được.
 - Cảnh 1 là câu hook giật gân giữ chân người xem ngay 3 giây đầu.
 - emotion chỉ được là một trong: normal, angry, shock, sad; đổi cảm xúc theo diễn biến.
 - Cảnh cuối có twist hoặc bài học, kết bằng lời kêu gọi theo dõi ngắn.
@@ -160,7 +161,7 @@ def normalize_script(data) -> dict:
     name = str(ch.get("name") or "Bạn").strip()[:16]
     age = str(ch.get("age") or "").strip()[:3]
     tag = f"{name} ({age}t)" if age.isdigit() else name
-    return {"title": str(data.get("title") or "").strip(), "char_tag": tag, "scenes": scenes[:7]}
+    return {"title": str(data.get("title") or "").strip(), "char_tag": tag, "scenes": scenes[:10]}
 
 
 # ---------------------------------------------------------------------------
@@ -516,6 +517,92 @@ def align_words(voice_text: str, words: list, duration: float) -> list:
     return out
 
 
+def audio_envelope(path: str, hop: float = 0.01) -> list:
+    """Độ lớn âm thanh mỗi 10ms (0..1), dùng để nhép miệng và căn phụ đề theo tiếng thật."""
+    sr = 8000
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    a = array.array("h")
+    a.frombytes(raw[: len(raw) // 2 * 2])
+    n = int(sr * hop)
+    env = []
+    for i in range(0, len(a), n):
+        seg = a[i:i + n]
+        env.append(math.sqrt(sum(x * x for x in seg) / max(1, len(seg))))
+    ref = sorted(env)[int(len(env) * 0.95)] if env else 1.0
+    ref = ref or 1.0
+    return [min(1.0, e / ref) for e in env]
+
+
+def voiced_mask(env: list, thr: float = 0.12, min_gap: int = 6) -> list:
+    v = [e > thr for e in env]
+    # lấp khoảng lặng rất ngắn (giữa các âm tiết) để không bị nháy
+    i = 0
+    while i < len(v):
+        if not v[i]:
+            j = i
+            while j < len(v) and not v[j]:
+                j += 1
+            if 0 < i and j < len(v) and j - i < min_gap:
+                for k in range(i, j):
+                    v[k] = True
+            i = j
+        else:
+            i += 1
+    return v
+
+
+def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
+    """Căn từng chữ theo phần có tiếng nói thật: chữ chỉ chạy khi đang đọc, dừng khi ngắt nghỉ."""
+    tokens = voice_text.split()
+    if not tokens:
+        return []
+    v = voiced_mask(env)
+    voiced_idx = [i for i, x in enumerate(v) if x]
+    if not voiced_idx:
+        dur = len(env) * hop
+        step = dur / len(tokens)
+        return [{"text": t, "start": i * step, "end": (i + 1) * step} for i, t in enumerate(tokens)]
+    # Chia các đoạn có tiếng (tách bởi khoảng lặng >= 0.15s)
+    segs, s0, prev = [], voiced_idx[0], voiced_idx[0]
+    for i in voiced_idx[1:]:
+        if i - prev > 15:
+            segs.append((s0, prev + 1))
+            s0 = i
+        prev = i
+    segs.append((s0, prev + 1))
+    # Tách cụm theo dấu câu; nếu số cụm == số đoạn tiếng thì ghép 1-1 (khớp nhất)
+    phrases, cur = [], []
+    for t in tokens:
+        cur.append(t)
+        if re.search(r"[,.!?…;:]$", t):
+            phrases.append(cur)
+            cur = []
+    if cur:
+        phrases.append(cur)
+    groups = [(phrases[i], [segs[i]]) for i in range(len(phrases))] if len(phrases) == len(segs) else [(tokens, segs)]
+    out = []
+    for toks, sgs in groups:
+        frames = [f for a, b in sgs for f in range(a, b)]
+        weights = [len(_norm(t)) + 2 for t in toks]
+        total = sum(weights)
+        acc = 0
+        for t, w in zip(toks, weights):
+            i0 = frames[min(len(frames) - 1, int(acc / total * len(frames)))]
+            acc += w
+            i1 = frames[min(len(frames) - 1, max(0, int(acc / total * len(frames)) - 1))]
+            out.append({"text": t, "start": i0 * hop, "end": (i1 + 1) * hop})
+    return out
+
+
+def pick_words(voice_text: str, raw_words: list, env: list, duration: float) -> list:
+    """Ưu tiên mốc từng chữ của edge-tts nếu đủ tin cậy, ngược lại căn theo tiếng thật."""
+    n_tok = len(voice_text.split())
+    if raw_words and len(raw_words) >= 0.6 * n_tok and raw_words[-1]["end"] <= duration + 0.5:
+        return align_words(voice_text, raw_words, duration)
+    return words_from_audio(voice_text, env)
+
+
 def chunk_words(words: list, max_words: int = 7, max_chars: int = 30) -> list:
     chunks, cur = [], []
     for w in words:
@@ -549,7 +636,8 @@ HILITE = (255, 214, 0)
 
 
 class SceneRenderer:
-    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None):
+    def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None):
+        self.env = env or []
         self.setting, self.scene, self.idx, self.total = setting, scene, idx, total
         self.emotion = scene["emotion"]
         self.duration = duration
@@ -635,6 +723,14 @@ class SceneRenderer:
             sd = ImageDraw.Draw(st)
             sd.text((sw // 2 + 6, (size + 50) // 2 + 6), txt, font=sf, fill=(0, 0, 0, 140), anchor="mm")
             sd.text((sw // 2, (size + 50) // 2), txt, font=sf, fill=color, stroke_width=10, stroke_fill=(0, 0, 0), anchor="mm")
+            # bật lên đúng lúc giọng đọc nhắc tới (nếu tìm thấy), không thì sau 0.3s
+            self.sticker_t = 0.3
+            key = [_norm(x) for x in txt.split()]
+            toks = [_norm(w["text"]) for w in words]
+            for j in range(len(toks)):
+                if toks[j] and key and toks[j] == key[0].lower():
+                    self.sticker_t = max(0.0, words[j]["start"] - 0.1)
+                    break
             self.sticker = st.rotate(-3 if idx % 2 else 3, resample=Image.BICUBIC, expand=True)
 
     # -- trạng thái theo thời gian --
@@ -727,8 +823,14 @@ class SceneRenderer:
         p = ease_in_out(t / dur)
         world = self.base.copy()
         bob = int(round(7 * math.sin(2 * math.pi * t * 0.9)))
-        talking = self.speaking(t)
-        mouth = talking and int(t * 11) % 2 == 0
+        if self.env:  # nhép miệng theo độ lớn giọng thật
+            i = int(t / 0.01)
+            lvl = max(self.env[i:i + 3]) if i < len(self.env) else 0.0
+            talking = lvl > 0.12
+            mouth = lvl > 0.42
+        else:
+            talking = self.speaking(t)
+            mouth = talking and int(t * 11) % 2 == 0
         if talking:
             bob += int(round(4 * math.sin(2 * math.pi * t * 3.5)))
         blink = (t + self.idx * 0.7) % 3.3 < 0.13
@@ -761,8 +863,8 @@ class SceneRenderer:
         if self.time_chip is not None:
             k = ease_out_back(min(1.0, t / 0.45))
             img.paste(self.time_chip, (int(-self.time_chip.width + (40 + self.time_chip.width) * k), 165), self.time_chip)
-        if self.sticker is not None and t > 0.25:
-            k = min(1.0, (t - 0.25) / 0.4)
+        if self.sticker is not None and t > self.sticker_t:
+            k = min(1.0, (t - self.sticker_t) / 0.4)
             sc = max(0.05, ease_out_back(k))
             st = self.sticker
             if sc != 1.0:
@@ -847,8 +949,10 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         raw_words = tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
         adur = media_duration(audio)
         dur = adur + TAIL_PAD
-        words = align_words(sc["voice_text"], raw_words, adur)
-        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]))
+        env = audio_envelope(audio)
+        words = pick_words(sc["voice_text"], raw_words, env, adur)
+        log(f"  {len(raw_words)} mốc edge-tts / {len(sc['voice_text'].split())} chữ")
+        r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env)
         clip = os.path.join(sdir, "clip.mp4")
         build_scene_video(r, audio, clip, dur)
         clips.append(clip)
