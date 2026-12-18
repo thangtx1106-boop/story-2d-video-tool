@@ -35,6 +35,32 @@ image = (
 )
 
 assets_volume = modal.Volume.from_name("story-2d-assets", create_if_missing=True)
+keys_store = modal.Dict.from_name("story-2d-keys", create_if_missing=True)  # key đã lưu trên máy chủ (không gửi lại trình duyệt)
+SAVED_FIELDS = {"api_key": True, "base_url": False, "model": False, "telegram_bot_token": True, "telegram_chat_id": False}
+KEY_DEFAULTS = {"base_url": "https://api.deepseek.com", "model": "deepseek-flash"}
+
+
+def merge_saved_keys(d: dict) -> dict:
+    """Ô nào để trống thì lấy key đã lưu; ô nào có giá trị mới thì lưu lại để lần sau khỏi nhập."""
+    try:
+        saved = dict(keys_store.get("main", {}) or {})
+    except Exception:
+        saved = {}
+    changed = False
+    for f in SAVED_FIELDS:
+        v = (d.get(f) or "").strip()
+        if v:
+            if saved.get(f) != v:
+                saved[f], changed = v, True
+        else:
+            v = saved.get(f) or KEY_DEFAULTS.get(f, "")
+        d[f] = v
+    if changed:
+        try:
+            keys_store["main"] = saved
+        except Exception:
+            pass
+    return d
 
 app = modal.App(APP_NAME, image=image)
 
@@ -2199,6 +2225,8 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   <label for="tg_token">TELEGRAM_BOT_TOKEN</label><input id="tg_token" type="password" autocomplete="off" placeholder="123456:ABC...">
   <label for="tg_chat">TELEGRAM_CHAT_ID</label><input id="tg_chat" inputmode="numeric" placeholder="123456789">
   <button id="test" type="button" class="sec">Kiểm tra key</button><div id="tmsg"></div>
+  <div class="hint">Key được tự lưu (trên máy này và trên máy chủ của bạn) sau lần kiểm tra hoặc tạo video đầu tiên. Lần sau không cần nhập lại. Muốn đổi key thì nhập key mới vào ô là xong.</div>
+  <button id="forget" type="button" class="sec">Xoá key đã lưu</button>
   <div class="hint">Các key chỉ được lưu trong localStorage của trình duyệt này và gửi kèm mỗi lần tạo video.</div>
 </details></div>
 <div class="card"><details id="ai"><summary>Ảnh AI &amp; Giọng AI (tuỳ chọn, tốn phí)</summary>
@@ -2265,14 +2293,26 @@ for(const [id,k] of Object.entries(KEYS)){ $(id).value=localStorage.getItem(k)??
 if(!localStorage.getItem("UI_bg_v2")){localStorage.removeItem("UI_bg_mode");localStorage.setItem("UI_bg_v2","1");}
 for(const n of ["setting","voice","img_style","tts_provider","bg_mode"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
-if(!$("api_key").value||!$("tg_token").value||!$("tg_chat").value) $("cfg").open=true;
+const SRV={}; const FMAP={api_key:"api_key",base_url:"base_url",model:"model",tg_token:"telegram_bot_token",tg_chat:"telegram_chat_id"};
+const needCfg=()=>["api_key","tg_token","tg_chat"].some(id=>!$(id).value&&!SRV[id]);
+fetch("saved-keys").then(r=>r.json()).then(j=>{
+  for(const [id,f] of Object.entries(FMAP)){ const s=j[f]; if(!s) continue; SRV[id]=true;
+    if(s.value&&!$(id).value){ $(id).value=s.value; }
+    if(!s.value) $(id).placeholder="Đã lưu trên máy chủ (…"+s.tail+"). Để trống là dùng key này";
+  }
+  $("cfg").open=needCfg();
+}).catch(()=>{ if(needCfg()) $("cfg").open=true; });
+if(needCfg()) $("cfg").open=true;
+$("forget").onclick=async()=>{ if(!confirm("Xoá key đã lưu trên máy chủ và trên máy này?")) return;
+  await fetch("forget-keys",{method:"POST"}); for(const [id,k] of Object.entries(KEYS)){ if(FMAP[id]) {localStorage.removeItem(k); $(id).value=""; SRV[id]=false;} }
+  $("api_key").placeholder="sk-..."; $("tg_token").placeholder="123456:ABC..."; $("tmsg").className="ok"; $("tmsg").textContent="Đã xoá key đã lưu."; };
 const show=(t,c)=>{$("msg").className=c;$("msg").textContent=t};
 $("test").onclick=async()=>{
-  const body={api_key:$("api_key").value.trim(),base_url:$("base_url").value.trim()||DEF.base_url,model:$("model").value.trim()||DEF.model};
-  if(!body.api_key) return ($("tmsg").className="err",$("tmsg").textContent="Chưa nhập API key.");
+  const body={api_key:$("api_key").value.trim(),base_url:$("base_url").value.trim(),model:$("model").value.trim()};
+  if(!body.api_key&&!SRV.api_key) return ($("tmsg").className="err",$("tmsg").textContent="Chưa nhập API key.");
   $("test").disabled=true; $("tmsg").className=""; $("tmsg").textContent="Đang thử gọi API...";
   try{ const r=await fetch("test-key",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}); const j=await r.json();
-    let t=(j.ok?"OK: key dùng được với model "+body.model+".\nTrả lời thử: "+j.reply:"LỖI: "+j.error);
+    let t=(j.ok?"OK: key dùng được với model "+(body.model||"đã lưu")+".\nTrả lời thử: "+j.reply:"LỖI: "+j.error);
     if(j.models&&j.models.length) t+="\n\nCác model nhà cung cấp này có ("+j.models.length+"): "+j.models.slice(0,40).join(", ");
     $("tmsg").className=j.ok?"ok":"err"; $("tmsg").textContent=t;
   }catch(e){ $("tmsg").className="err"; $("tmsg").textContent="Lỗi: "+e.message; } finally{ $("test").disabled=false; }
@@ -2280,7 +2320,7 @@ $("test").onclick=async()=>{
 $("go").onclick=async()=>{
   const body={topic:$("topic").value.trim(),setting:document.querySelector("input[name=setting]:checked").value,
     voice:document.querySelector("input[name=voice]:checked").value,api_key:$("api_key").value.trim(),
-    base_url:$("base_url").value.trim()||DEF.base_url,model:$("model").value.trim()||DEF.model,
+    base_url:$("base_url").value.trim(),model:$("model").value.trim(),
     telegram_bot_token:$("tg_token").value.trim(),telegram_chat_id:$("tg_chat").value.trim(),
     img_api_key:$("img_key").value.trim(),img_base_url:$("img_base").value.trim(),img_model:$("img_model").value.trim(),
     img_style:document.querySelector("input[name=img_style]:checked").value,
@@ -2289,7 +2329,7 @@ $("go").onclick=async()=>{
     bg_mode:document.querySelector("input[name=bg_mode]:checked").value};
   if(!body.topic) return show("Hãy nhập chủ đề câu chuyện.","err");
   const isJson=/^[\[{]/.test(body.topic);
-  if((!isJson&&!body.api_key)||!body.telegram_bot_token||!body.telegram_chat_id){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
+  if((!isJson&&!body.api_key&&!SRV.api_key)||(!body.telegram_bot_token&&!SRV.tg_token)||(!body.telegram_chat_id&&!SRV.tg_chat)){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
   $("go").disabled=true; show("Đang gửi yêu cầu...","");
   try{ const r=await fetch("create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||JSON.stringify(j));
@@ -2357,10 +2397,10 @@ def web():
         setting: str = "xuong_may"
         voice: str = "vi-VN-HoaiMyNeural"
         api_key: str = ""
-        base_url: str = "https://api.deepseek.com"
-        model: str = "deepseek-flash"
-        telegram_bot_token: str = Field(min_length=1)
-        telegram_chat_id: str = Field(min_length=1)
+        base_url: str = ""
+        model: str = ""
+        telegram_bot_token: str = ""
+        telegram_chat_id: str = ""
         img_api_key: str = ""
         img_base_url: str = ""
         img_model: str = ""
@@ -2382,26 +2422,32 @@ def web():
             raise HTTPException(400, f"Bối cảnh không hợp lệ: {req.setting}")
         if req.voice not in VOICES:
             raise HTTPException(400, f"Giọng đọc không hợp lệ: {req.voice}")
+        job = merge_saved_keys(req.model_dump())
         is_json = req.topic.strip().startswith(("{", "["))
         if is_json:
             try:
                 script_from_json(req.topic)
             except Exception as e:
                 raise HTTPException(400, str(e))
-        elif not req.api_key:
+        elif not job["api_key"]:
             raise HTTPException(400, "Thiếu API key (hoặc dán kịch bản JSON vào ô chủ đề)")
-        call = make_video.spawn(req.model_dump())  # chạy ngầm, trả về ngay
+        if not job["telegram_bot_token"] or not job["telegram_chat_id"]:
+            raise HTTPException(400, "Thiếu TELEGRAM_BOT_TOKEN hoặc TELEGRAM_CHAT_ID")
+        call = make_video.spawn(job)  # chạy ngầm, trả về ngay
         return {"ok": True, "job_id": call.object_id}
 
     class TestKeyReq(BaseModel):
-        api_key: str = Field(min_length=1)
-        base_url: str = "https://api.deepseek.com"
-        model: str = "deepseek-flash"
+        api_key: str = ""
+        base_url: str = ""
+        model: str = ""
 
     @api.post("/test-key")
     def test_key(req: TestKeyReq):
         from openai import OpenAI
 
+        req = TestKeyReq(**{k: v for k, v in merge_saved_keys(req.model_dump()).items() if k in TestKeyReq.model_fields})
+        if not req.api_key:
+            return {"ok": False, "error": "Chưa nhập API key.", "models": []}
         client = OpenAI(api_key=req.api_key, base_url=req.base_url or None, timeout=40, max_retries=0)
         models = []
         try:
@@ -2455,6 +2501,28 @@ def web():
         for e in ("png", "jpg", "jpeg"):
             Path(ASSETS_DIR, "bg", f"{location}.{e}").unlink(missing_ok=True)
         assets_volume.commit()
+        return {"ok": True}
+
+    @api.get("/saved-keys")
+    def saved_keys():
+        """Cho trình duyệt biết key nào đã lưu (key bí mật chỉ trả về 4 ký tự cuối)."""
+        try:
+            saved = dict(keys_store.get("main", {}) or {})
+        except Exception:
+            saved = {}
+        out = {}
+        for f, secret in SAVED_FIELDS.items():
+            v = saved.get(f) or ""
+            if v:
+                out[f] = {"saved": True, "value": "" if secret else v, "tail": v[-4:] if secret else ""}
+        return out
+
+    @api.post("/forget-keys")
+    def forget_keys():
+        try:
+            keys_store.pop("main", None)
+        except Exception:
+            pass
         return {"ok": True}
 
     @api.get("/health")
