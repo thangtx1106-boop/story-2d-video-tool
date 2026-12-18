@@ -1154,6 +1154,98 @@ def make_tts(cfg: dict, log=print):
 
 
 # ---------------------------------------------------------------------------
+# Giọng OmniVoice (mã nguồn mở, engine mặc định của VoiceStudio) chạy trên GPU Modal
+# ---------------------------------------------------------------------------
+
+tts_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg", "libsndfile1")
+    .pip_install("torch==2.8.0", "torchaudio==2.8.0", extra_index_url="https://download.pytorch.org/whl/cu128")
+    .pip_install("omnivoice", "soundfile", "numpy")
+    .env({"HF_HOME": "/cache/hf"})
+)
+hf_cache = modal.Volume.from_name("story-2d-hf-cache", create_if_missing=True)
+OMNI_SPEED = {"normal": 1.0, "angry": 1.1, "shock": 1.05, "sad": 0.88}
+
+
+@app.cls(image=tts_image, gpu="T4", volumes={"/cache": hf_cache, ASSETS_DIR: assets_volume},
+         timeout=1200, scaledown_window=120)
+class OmniVoiceTTS:
+    @modal.enter()
+    def load(self):
+        import torch
+        from omnivoice import OmniVoice
+
+        self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cuda:0", dtype=torch.float16)
+        hf_cache.commit()
+
+    @modal.method()
+    def speak_all(self, texts: list, emotions: list, gender: str = "female") -> list:
+        """Đọc mọi cảnh bằng cùng một giọng. Trả về list bytes WAV 24kHz."""
+        import io
+
+        import soundfile as sf
+
+        sr = self.model.sampling_rate or 24000
+
+        def wav_bytes(a):
+            buf = io.BytesIO()
+            sf.write(buf, a, sr, format="WAV")
+            return buf.getvalue()
+
+        # Giọng mẫu riêng (nếu có): /assets/voices/<gender>.wav + .txt
+        ref = Path(ASSETS_DIR, "voices", f"{gender}.wav")
+        prompt = None
+        if ref.exists():
+            ref_txt = Path(ASSETS_DIR, "voices", f"{gender}.txt")
+            prompt = self.model.create_voice_clone_prompt(
+                str(ref), ref_txt.read_text(encoding="utf-8").strip() if ref_txt.exists() else None)
+        out = []
+        for i, (text, emo) in enumerate(zip(texts, emotions)):
+            kw = dict(text=text, language="vi", speed=OMNI_SPEED.get(emo, 1.0), num_step=32)
+            if prompt is not None:
+                kw["voice_clone_prompt"] = prompt
+            else:
+                kw["instruct"] = f"{gender}, young adult, moderate pitch"
+            audio = self.model.generate(**kw)[0]
+            out.append(wav_bytes(audio))
+            if prompt is None and i == 0:
+                # Lấy câu đầu làm giọng mẫu để các cảnh sau giữ nguyên một giọng
+                import torch
+
+                wav = torch.from_numpy(audio).float().unsqueeze(0)
+                prompt = self.model.create_voice_clone_prompt((wav, sr), text)
+        return out
+
+
+def make_omnivoice_tts(script: dict, voice: str, log=print):
+    """Gọi GPU một lần cho cả video, rồi trả về hàm tts đọc từ kết quả. Lỗi thì quay về edge-tts."""
+    gender = "male" if "NamMinh" in voice else "female"
+    scenes = script["scenes"]
+    try:
+        wavs = OmniVoiceTTS().speak_all.remote([s["voice_text"] for s in scenes], [s["emotion"] for s in scenes], gender)
+    except Exception as e:
+        log(f"OmniVoice lỗi, dùng edge-tts thay thế: {type(e).__name__}: {str(e)[:300]}")
+        return synth_voice
+    by_text = {}
+    for s, w in zip(scenes, wavs):
+        by_text.setdefault(s["voice_text"], w)
+
+    def tts(text, voice_, out_path, emotion="normal"):
+        data = by_text.get(text)
+        if not data:
+            return synth_voice(text, voice_, out_path, emotion)
+        tmp = out_path + ".wav"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        run_ffmpeg(["-i", tmp, "-af", "silenceremove=start_periods=1:start_threshold=-45dB", "-ar", "44100",
+                    "-b:a", "160k", out_path])
+        return []  # căn phụ đề theo tiếng thật
+
+    return tts
+
+
+# ---------------------------------------------------------------------------
 # 5) Telegram
 # ---------------------------------------------------------------------------
 
@@ -1208,7 +1300,11 @@ def make_video(job: dict):
                     notes.append(f"Ảnh AI lỗi {len(res['errors'])}/{len(script['scenes'])} cảnh (dùng nền tự vẽ): "
                                  + res["errors"][0])
             tts_log = []
-            tts = make_tts(job, log=tts_log.append)
+            if job.get("tts_provider") == "omnivoice":
+                tg_send_message(token, chat_id, "Đang đọc giọng bằng OmniVoice trên GPU...")
+                tts = make_omnivoice_tts(script, job.get("voice", "vi-VN-HoaiMyNeural"), log=tts_log.append)
+            else:
+                tts = make_tts(job, log=tts_log.append)
             final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images)
             notes += tts_log
             size_mb = os.path.getsize(final) / 1024 / 1024
@@ -1295,6 +1391,10 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="tts_provider" value="elevenlabs"><span>ElevenLabs</span></label>
     <label><input type="radio" name="tts_provider" value="openai"><span>Chuẩn OpenAI</span></label>
   </div>
+  <div class="seg two" style="margin-top:8px">
+    <label><input type="radio" name="tts_provider" value="omnivoice"><span>OmniVoice (GPU, không cần key)</span></label>
+  </div>
+  <div class="hint">OmniVoice: giọng AI mã nguồn mở chạy trên GPU Modal (tính vào tiền Modal), dùng Nam/Nữ ở mục Giọng đọc phía trên. Trọng số chỉ cho phép dùng phi thương mại.</div>
   <label for="tts_key">Key giọng AI</label><input id="tts_key" type="password" autocomplete="off" placeholder="để trống = dùng Edge">
   <label for="tts_base">Base URL giọng (để trống = mặc định)</label><input id="tts_base" type="url" placeholder="ElevenLabs: https://api.elevenlabs.io · OpenAI: https://api.openai.com/v1">
   <label for="tts_model">Model giọng (để trống = mặc định)</label><input id="tts_model" placeholder="eleven_multilingual_v2 / gpt-4o-mini-tts">

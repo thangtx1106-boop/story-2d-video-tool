@@ -27,7 +27,7 @@ Các key cần nhập trên giao diện: `DEEPSEEK_API_KEY`, `Base URL` (mặc �
 
 Mở mục "Ảnh AI & Giọng AI" trên giao diện:
 - **Ảnh AI**: key API chuẩn OpenAI (`/v1/images/generations`), model mặc định `gpt-image-1` (rẻ hơn: `gpt-image-1-mini`). Mỗi cảnh 1 ảnh dọc, nhân vật giữ ngoại hình nhờ mô tả cố định; chọn Hoạt hình 2D / Anime / Ảnh thật. Thiếu key hoặc lỗi thì dùng hình tự vẽ.
-- **Giọng AI**: ElevenLabs (voice ID, model `eleven_multilingual_v2`, có mốc thời gian từng chữ) hoặc API giọng chuẩn OpenAI (`gpt-4o-mini-tts`, giọng đổi theo cảm xúc). Lỗi thì tự quay về edge-tts. Lỗi sẽ được báo qua Telegram.
+- **Giọng AI**: ElevenLabs (voice ID, model `eleven_multilingual_v2`, có mốc thời gian từng chữ) hoặc API giọng chuẩn OpenAI (`gpt-4o-mini-tts`, giọng đổi theo cảm xúc). Hoặc **OmniVoice** (mã nguồn mở, engine mặc định của VoiceStudio) chạy trên GPU T4 của Modal, không cần key; giọng mẫu riêng đặt ở `/assets/voices/female.wav` + `female.txt` (hoặc `male.*`). Trọng số OmniVoice chỉ cho phép dùng phi thương mại. Lỗi thì tự quay về edge-tts. Lỗi sẽ được báo qua Telegram.
 
 ## Ảnh PNG tùy chỉnh (Modal Volume)
 
