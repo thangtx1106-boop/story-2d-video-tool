@@ -140,6 +140,20 @@ def parse_json_loose(text: str) -> dict:
         return json.loads(m.group(0))
 
 
+def script_from_json(topic: str):
+    """Nếu ô chủ đề là kịch bản JSON tự viết (có "scenes") thì dùng luôn, không gọi AI viết kịch bản."""
+    t = topic.strip()
+    if not t.startswith(("{", "[")):
+        return None
+    try:
+        data = parse_json_loose(t)
+    except Exception as e:
+        raise ValueError(f"Kịch bản JSON bị sai cú pháp: {e}")
+    if isinstance(data, dict) and not data.get("scenes"):
+        raise ValueError('Kịch bản JSON thiếu mục "scenes"')
+    return normalize_script(data)
+
+
 def normalize_script(data) -> dict:
     if isinstance(data, list):
         data = {"scenes": data}
@@ -1325,8 +1339,10 @@ def make_video(job: dict):
         assets_volume.reload()
         tg_send_message(token, chat_id, f"Đã nhận yêu cầu, đang tạo video...\nBối cảnh: {SETTINGS.get(setting, setting)}\n"
                                         f"Chủ đề: {job['topic'][:300]}")
-        script = generate_script(job["topic"], SETTINGS.get(setting, setting), job["api_key"],
-                                 job.get("base_url") or "https://api.deepseek.com", job.get("model") or "deepseek-flash")
+        script = script_from_json(job["topic"])
+        if script is None:
+            script = generate_script(job["topic"], SETTINGS.get(setting, setting), job["api_key"],
+                                     job.get("base_url") or "https://api.deepseek.com", job.get("model") or "deepseek-flash")
         print("Kịch bản:", json.dumps(script, ensure_ascii=False))
         notes = []
         with tempfile.TemporaryDirectory() as wd:
@@ -1402,7 +1418,7 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
 <h1>Video kể chuyện 2D</h1><p class="sub">Dọc 1080×1920 cho TikTok / Shorts. Gửi xong có thể đóng trang, video sẽ về Telegram.</p>
 <div class="card">
   <label for="topic">Chủ đề / nội dung câu chuyện</label>
-  <textarea id="topic" placeholder="VD: Cô công nhân bị tổ trưởng chèn ép, cuối tháng phát hiện ra sự thật bất ngờ..."></textarea>
+  <textarea id="topic" placeholder="VD: Cô công nhân bị tổ trưởng chèn ép, cuối tháng phát hiện ra sự thật bất ngờ...  (hoặc dán kịch bản JSON tự viết)"></textarea>
   <label>Bối cảnh</label>
   <div class="seg">
     <label><input type="radio" name="setting" value="xuong_may" checked><span>Xưởng may</span></label>
@@ -1481,7 +1497,8 @@ $("go").onclick=async()=>{
     tts_provider:document.querySelector("input[name=tts_provider]:checked").value,tts_api_key:$("tts_key").value.trim(),
     tts_base_url:$("tts_base").value.trim(),tts_model:$("tts_model").value.trim(),tts_voice:$("tts_voice").value.trim()};
   if(!body.topic) return show("Hãy nhập chủ đề câu chuyện.","err");
-  if(!body.api_key||!body.telegram_bot_token||!body.telegram_chat_id){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
+  const isJson=/^[\[{]/.test(body.topic);
+  if((!isJson&&!body.api_key)||!body.telegram_bot_token||!body.telegram_chat_id){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
   $("go").disabled=true; show("Đang gửi yêu cầu...","");
   try{ const r=await fetch("create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||JSON.stringify(j));
@@ -1505,7 +1522,7 @@ def web():
         topic: str = Field(min_length=1, max_length=4000)
         setting: str = "xuong_may"
         voice: str = "vi-VN-HoaiMyNeural"
-        api_key: str = Field(min_length=1)
+        api_key: str = ""
         base_url: str = "https://api.deepseek.com"
         model: str = "deepseek-flash"
         telegram_bot_token: str = Field(min_length=1)
@@ -1530,6 +1547,14 @@ def web():
             raise HTTPException(400, f"Bối cảnh không hợp lệ: {req.setting}")
         if req.voice not in VOICES:
             raise HTTPException(400, f"Giọng đọc không hợp lệ: {req.voice}")
+        is_json = req.topic.strip().startswith(("{", "["))
+        if is_json:
+            try:
+                script_from_json(req.topic)
+            except Exception as e:
+                raise HTTPException(400, str(e))
+        elif not req.api_key:
+            raise HTTPException(400, "Thiếu API key (hoặc dán kịch bản JSON vào ô chủ đề)")
         call = make_video.spawn(req.model_dump())  # chạy ngầm, trả về ngay
         return {"ok": True, "job_id": call.object_id}
 
