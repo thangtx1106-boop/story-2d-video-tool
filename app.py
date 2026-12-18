@@ -40,7 +40,7 @@ app = modal.App(APP_NAME, image=image)
 
 with image.imports():
     import requests
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ---------------------------------------------------------------------------
 # Cấu hình chung
@@ -48,7 +48,7 @@ with image.imports():
 
 W, H = 1080, 1920
 FPS = 30
-TAIL_PAD = 0.35  # giây nghỉ sau mỗi câu thoại
+TAIL_PAD = 0.6  # giây nghỉ sau mỗi câu (một phần dùng cho hiệu ứng chuyển cảnh)
 
 SETTINGS = {
     "xuong_may": "Xưởng may",
@@ -92,6 +92,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
       "overlay_text": "chữ nổi bật bật lên màn hình, 1-4 từ, viết HOA, ví dụ: LƯƠNG 40TR, BỊ ĐUỔI VIỆC, 3 THÁNG SAU",
       "time_label": "nhãn thời gian/địa điểm ngắn nếu cần, ví dụ: HAI THÁNG TRƯỚC, 16:30 CHIỀU THỨ SÁU (để chuỗi rỗng nếu không cần)",
       "emotion": "normal | angry | shock | sad",
+      "location": "xuong_may | mam_com | van_phong | phong_tro | ngoai_duong (nơi diễn ra cảnh này, đổi nơi khi câu chuyện chuyển cảnh)",
       "voice_text": "lời kể đọc thành tiếng cho cảnh này",
       "image_prompt": "IN ENGLISH: what the picture of this scene shows (action, place, other people, camera angle), 1-2 sentences, no text in image"
     }
@@ -172,6 +173,7 @@ def normalize_script(data) -> dict:
         if voice:
             scenes.append({"overlay_text": overlay, "time_label": str(s.get("time_label") or "").strip()[:40],
                            "emotion": emotion, "voice_text": voice,
+                           "location": str(s.get("location") or "").strip().lower(),
                            "image_prompt": str(s.get("image_prompt") or "").strip()[:600]})
     if len(scenes) < 1:
         raise ValueError("Kịch bản rỗng: LLM không trả về cảnh nào.")
@@ -370,7 +372,98 @@ def draw_bg_van_phong():
     return img
 
 
-BG_DRAWERS = {"xuong_may": draw_bg_xuong_may, "mam_com": draw_bg_mam_com, "van_phong": draw_bg_van_phong}
+def draw_bg_phong_tro():
+    img = Image.new("RGB", (W, H))
+    _vgrad(img, (52, 58, 92), (38, 42, 70), 0, 1150)
+    _vgrad(img, (92, 70, 58), (62, 46, 38), 1150, H)
+    d = ImageDraw.Draw(img)
+    # Cửa sổ ban đêm + trăng
+    d.rectangle([600, 220, 980, 620], fill=(20, 28, 60), outline=(150, 130, 110), width=14)
+    d.ellipse([820, 270, 920, 370], fill=(250, 240, 200))
+    for sx, sy in ((660, 300), (720, 470), (900, 520), (760, 260), (650, 560)):
+        d.ellipse([sx - 4, sy - 4, sx + 4, sy + 4], fill=(255, 255, 230))
+    d.line([790, 220, 790, 620], fill=(150, 130, 110), width=10)
+    # Lịch treo tường, kệ
+    d.rectangle([120, 260, 330, 470], fill=(240, 235, 220), outline=(90, 80, 70), width=6)
+    d.rectangle([120, 260, 330, 320], fill=(200, 60, 60))
+    for r in range(3):
+        for c in range(4):
+            d.rectangle([140 + c * 48, 340 + r * 42, 170 + c * 48, 365 + r * 42], fill=(200, 195, 185))
+    # Giường + gối + chăn
+    d.rounded_rectangle([40, 1000, 560, 1180], 20, fill=(120, 85, 60), outline=(70, 50, 35), width=6)
+    d.rounded_rectangle([50, 930, 540, 1030], 30, fill=(230, 200, 210))
+    d.rounded_rectangle([70, 890, 230, 960], 26, fill=(250, 250, 245))
+    # Bàn học + đèn bàn toả sáng
+    d.rectangle([640, 1030, 1040, 1060], fill=(150, 110, 75))
+    d.rectangle([660, 1060, 685, 1250], fill=(110, 80, 55))
+    d.rectangle([1000, 1060, 1025, 1250], fill=(110, 80, 55))
+    glow = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(glow).ellipse([620, 760, 1080, 1160], fill=90)
+    img = Image.composite(Image.new("RGB", (W, H), (255, 220, 140)), img, glow.filter(ImageFilter.GaussianBlur(60)))
+    d = ImageDraw.Draw(img)
+    d.polygon([(880, 880), (980, 880), (950, 940), (910, 940)], fill=(255, 210, 90))
+    d.line([930, 940, 930, 1030], fill=(60, 60, 60), width=10)
+    d.rectangle([700, 1000, 820, 1030], fill=(240, 240, 230))  # cuốn sổ
+    return img
+
+
+def draw_bg_ngoai_duong():
+    img = Image.new("RGB", (W, H))
+    _vgrad(img, (150, 200, 240), (235, 220, 200), 0, 900)
+    _vgrad(img, (120, 120, 125), (90, 90, 95), 1150, H)
+    d = ImageDraw.Draw(img)
+    # Dãy nhà phố
+    shops = [((240, 200, 120), "TẠP HOÁ"), ((200, 120, 100), "CƠM BỤI"), ((130, 170, 200), "TRÀ ĐÁ")]
+    f = load_font(46)
+    for i, (col, name) in enumerate(shops):
+        x0 = i * 360
+        d.rectangle([x0, 360, x0 + 360, 1150], fill=col, outline=(80, 60, 50), width=6)
+        for wx in (x0 + 50, x0 + 200):
+            d.rectangle([wx, 430, wx + 110, 560], fill=(230, 240, 245), outline=(80, 60, 50), width=5)
+        d.rectangle([x0 + 20, 640, x0 + 340, 720], fill=(250, 245, 230), outline=(80, 60, 50), width=5)
+        d.text((x0 + 180, 680), name, font=f, fill=(170, 40, 40), anchor="mm")
+        for k in range(6):  # mái hiên sọc
+            d.polygon([(x0 + 20 + k * 53, 740), (x0 + 73 + k * 53, 740), (x0 + 63 + k * 53, 800), (x0 + 30 + k * 53, 800)],
+                      fill=(220, 60, 60) if k % 2 else (250, 250, 245))
+        d.rectangle([x0 + 60, 860, x0 + 300, 1150], fill=(60, 50, 45))
+    # Vỉa hè, cột điện, dây điện
+    d.rectangle([0, 1150, W, 1230], fill=(170, 165, 160))
+    d.rectangle([980, 150, 1000, 1180], fill=(110, 110, 110))
+    for yy in (200, 230, 260):
+        d.arc([-300, yy - 80, 1000, yy + 120], 0, 180, fill=(40, 40, 40), width=3)
+    # Xe máy
+    d.ellipse([90, 1150, 210, 1270], fill=(30, 30, 30))
+    d.ellipse([330, 1150, 450, 1270], fill=(30, 30, 30))
+    d.rounded_rectangle([140, 1090, 400, 1180], 40, fill=(200, 40, 50))
+    return img
+
+
+LOCATION_NAMES = {**SETTINGS, "phong_tro": "Phòng trọ", "ngoai_duong": "Ngoài đường"}
+LOCATION_KEYWORDS = {
+    "phong_tro": ["phòng trọ", "về phòng", "phòng ngủ", "trên giường", "đêm khuya", "nằm khóc", "về nhà trọ"],
+    "mam_com": ["mâm cơm", "bữa cơm", "ăn cơm", "bữa tối", "mẹ chồng", "bố chồng", "cả nhà", "ở nhà"],
+    "van_phong": ["văn phòng", "phòng họp", "công ty", "sếp", "cuộc họp", "máy tính"],
+    "xuong_may": ["xưởng", "máy may", "tổ trưởng", "công nhân", "chấm công", "ca làm", "tăng ca"],
+    "ngoai_duong": ["ngoài đường", "quán", "chợ", "cổng", "vỉa hè", "xe máy", "trên đường"],
+}
+
+
+def detect_location(scene: dict, default: str) -> str:
+    loc = str(scene.get("location") or "").strip().lower()
+    if loc in LOCATION_NAMES:
+        return loc
+    text = f"{scene.get('voice_text', '')} {scene.get('overlay_text', '')}".lower()
+    best, pos = None, 10 ** 9
+    for key, words in LOCATION_KEYWORDS.items():
+        for w in words:
+            i = text.find(w)
+            if 0 <= i < pos:
+                best, pos = key, i
+    return best or default
+
+
+BG_DRAWERS = {"xuong_may": draw_bg_xuong_may, "mam_com": draw_bg_mam_com, "van_phong": draw_bg_van_phong,
+              "phong_tro": draw_bg_phong_tro, "ngoai_duong": draw_bg_ngoai_duong}
 
 OUTFIT = {
     "xuong_may": {"shirt": (40, 110, 190), "pants": (50, 55, 70), "accent": (250, 250, 250)},
@@ -668,6 +761,7 @@ def ease_in_out(k: float) -> float:
 # ---------------------------------------------------------------------------
 
 SUB_Y0, SUB_Y1 = 1470, 1790
+SHOT_SCALE = {"wide": 1.0, "medium": 1.3, "close": 1.75}
 CHAR_SCALE = 0.8
 HILITE = (255, 214, 0)
 
@@ -682,6 +776,13 @@ class SceneRenderer:
         self.words = words
         self.chunks = chunk_words(words) or [[{"text": "", "start": 0, "end": duration}]]
         self.cam = "in" if self.emotion in ("shock", "angry") else ("in", "left", "out", "right")[idx % 4]
+        # Đổi cỡ cảnh: cảm xúc mạnh -> cận mặt, còn lại xen kẽ toàn cảnh / trung cảnh
+        if photo is not None:
+            self.shot = "wide"
+        elif self.emotion in ("shock", "angry"):
+            self.shot = "close"
+        else:
+            self.shot = ("wide", "medium")[idx % 2]
         self.rng = random.Random(idx * 97 + 13)
         self.sub_cache = {}
 
@@ -736,7 +837,8 @@ class SceneRenderer:
         self.ui_static = Image.new("RGBA", (W, 270), (0, 0, 0, 0))
         d = ImageDraw.Draw(self.ui_static)
         lf = load_font(40)
-        label = f"{SETTINGS.get(setting, setting).upper()}  •  {idx + 1}/{total}"
+        loc = scene.get("location") or setting
+        label = f"{LOCATION_NAMES.get(loc, loc).upper()}  •  {idx + 1}/{total}"
         tw = d.textlength(label, font=lf)
         d.rounded_rectangle([40, 60, 40 + tw + 56, 140], 24, fill=(0, 0, 0, 165))
         d.text((68, 100), label, font=lf, fill=(255, 255, 255), anchor="lm")
@@ -894,12 +996,13 @@ class SceneRenderer:
 
         # Camera
         z = 0.15 if self.photo else 0.09  # ảnh AI: Ken Burns rõ hơn
+        bs = SHOT_SCALE[self.shot]
         if self.cam == "in":
-            s, dx = 1.0 + z * p, 0
+            s, dx = bs * (1.0 + z * p), 0
         elif self.cam == "out":
-            s, dx = 1.0 + z - z * p, 0
+            s, dx = bs * (1.0 + z - z * p), 0
         else:
-            s, dx = 1.0 + z, (p - 0.5) * (120 if self.photo else 70) * (1 if self.cam == "right" else -1)
+            s, dx = bs * (1.0 + z), (p - 0.5) * (120 if self.photo else 70) * (1 if self.cam == "right" else -1)
         if t < 0.3:  # nhịp "punch-in" khi chuyển cảnh
             s += 0.06 * (1 - t / 0.3) ** 2
         sx = sy = 0
@@ -908,7 +1011,11 @@ class SceneRenderer:
             sx, sy = self.rng.uniform(-amp, amp), self.rng.uniform(-amp, amp)
         cw, chh = W / s, H / s
         x0 = min(max(0, (W - cw) / 2 + dx + sx), W - cw)
-        y0 = min(max(0, (H - chh) * 0.55 + sy), H - chh)
+        if self.shot == "wide":
+            y0 = (H - chh) * 0.55 + sy
+        else:  # cận cảnh: lấy mặt/thân trên nhân vật làm tâm
+            y0 = self.head_top + (190 if self.shot == "close" else 430) - chh / 2 + sy
+        y0 = min(max(0, y0), H - chh)
         img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
         if self.emotion == "shock" and t < 0.12:
             img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
@@ -975,26 +1082,45 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
         raise RuntimeError(f"FFmpeg lỗi: {err[-1500:]}")
 
 
-def concat_videos(paths, out_path: str, workdir: str):
-    lst = os.path.join(workdir, "list.txt")
-    with open(lst, "w") as f:
-        for p in paths:
-            f.write(f"file '{p}'\n")
+XFADE_T = 0.4
+XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fadeblack", "dissolve"], "angry": ["slideleft", "hblur"],
+                "normal": ["smoothleft", "circleopen", "slideup", "wiperight", "radial"]}
+
+
+def concat_videos(paths, out_path: str, workdir: str, emotions=None):
+    """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền nếu có /assets/music/*.mp3."""
+    emotions = emotions or ["normal"] * len(paths)
     music = sorted(Path(ASSETS_DIR, "music").glob("*.mp3")) if Path(ASSETS_DIR, "music").is_dir() else []
-    if not music:
-        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", out_path])
-        return
-    track = str(random.choice(music))  # nhạc nền nhỏ nếu có /assets/music/*.mp3
-    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-stream_loop", "-1", "-i", track,
-                "-filter_complex", "[1:a]volume=0.12[m];[0:a][m]amix=inputs=2:duration=first:dropout_transition=0[a]",
-                "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
-                "-movflags", "+faststart", out_path])
+    args, fc = [], []
+    for p in paths:
+        args += ["-i", p]
+    if len(paths) == 1:
+        fc.append("[0:v]null[v];[0:a]anull[a]")
+    else:
+        durs = [media_duration(p) for p in paths]
+        vprev, aprev, offset = "[0:v]", "[0:a]", 0.0
+        for k in range(1, len(paths)):
+            offset += durs[k - 1] - XFADE_T
+            pool = XFADE_BY_EMO.get(emotions[k], XFADE_BY_EMO["normal"])
+            tr = pool[k % len(pool)]
+            vout, aout = ("[v]", "[a]") if k == len(paths) - 1 else (f"[v{k}]", f"[a{k}]")
+            fc.append(f"{vprev}[{k}:v]xfade=transition={tr}:duration={XFADE_T}:offset={offset:.3f}{vout}")
+            fc.append(f"{aprev}[{k}:a]acrossfade=d={XFADE_T}{aout}")
+            vprev, aprev = vout, aout
+    amap = "[a]"
+    if music:
+        args += ["-stream_loop", "-1", "-i", str(random.choice(music))]
+        fc.append(f"[{len(paths)}:a]volume=0.12[m];[a][m]amix=inputs=2:duration=first:dropout_transition=0[am]")
+        amap = "[am]"
+    run_ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", amap,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path])
 
 
 def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print,
                  images: dict = None) -> str:
     images = images or {}
-    bg = load_background(setting)
+    bg_cache = {}
     scenes = script["scenes"]
     tag = script.get("char_tag") or "Bạn"
     clips = []
@@ -1010,12 +1136,16 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         words = pick_words(sc["voice_text"], raw_words, env, adur)
         log(f"  {len(raw_words)} mốc edge-tts / {len(sc['voice_text'].split())} chữ")
         photo = Image.open(images[i]) if i in images else None
+        loc = sc["location"] = detect_location(sc, setting)
+        if loc not in bg_cache:
+            bg_cache[loc] = load_background(loc)
+        bg = bg_cache[loc]
         r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo)
         clip = os.path.join(sdir, "clip.mp4")
         build_scene_video(r, audio, clip, dur)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
-    concat_videos(clips, final, workdir)
+    concat_videos(clips, final, workdir, [s["emotion"] for s in scenes])
     return final
 
 
