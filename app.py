@@ -778,10 +778,15 @@ AI_BG_PLACES = {
     "nha_hoang": "abandoned haunted house interior at night, broken furniture covered with white cloth, cobwebs, "
                  "cracked walls, moonlight through a broken window, dusty floor, eerie blue mood",
 }
-AI_BG_STYLE = ("high quality 2D cartoon animation background art, flat vector style with soft cel shading, clean bold "
+AI_BG_DIR = "bg_ai3"  # bộ nền kiểu mô hình 3D tươi màu (bộ cũ bg_ai2 dùng tạm khi bộ mới chưa có)
+AI_BG_STYLE_OLD = ("high quality 2D cartoon animation background art, flat vector style with soft cel shading, clean bold "
                "outlines, vibrant warm colors, rich lived-in details and props, depth with foreground and background, "
                "cinematic lighting, eye-level view, the floor fills the bottom third of the image, empty scene, "
                "no people, no characters, no text, no letters, no watermark")
+AI_BG_STYLE = ("colorful stylized 3D cartoon diorama background, like a miniature clay and paper model, soft global "
+               "illumination, bright vivid saturated colors, cheerful, when outdoors a bright blue sky with fluffy white "
+               "clouds, simple rounded shapes, tilt-shift depth of field, eye-level view, the ground fills the bottom 40% "
+               "of the image, empty scene, no people, no characters, no text, no letters, no watermark")
 AI_BG_PHOTO_STYLE = ("realistic photo, shot on a smartphone, natural lighting, real Vietnamese location, everyday lived-in "
                      "details, slightly messy, eye-level view, the floor fills the bottom third of the image, empty scene, "
                      "no people, no text, no letters, no watermark")
@@ -804,7 +809,7 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
     import hashlib
     import urllib.parse
 
-    folder = Path(ASSETS_DIR, "bg_ai_photo" if photo else "bg_ai2")
+    folder = Path(ASSETS_DIR, "bg_ai_photo" if photo else AI_BG_DIR)
     if place:
         key = "p" + hashlib.md5(place.lower().encode()).hexdigest()[:10]
         have = sorted(folder.glob(f"{key}_*.png")) if folder.is_dir() else []
@@ -824,6 +829,9 @@ def ai_free_background(loc: str, log=print, place: str = "", photo: bool = False
         return _ai_bg_generate(loc, log, place, photo, folder, loc_file)
     except Exception:
         loc_have = sorted(folder.glob(f"{ai_bg_prefix(loc)}_*.png")) if folder.is_dir() else []
+        old = Path(ASSETS_DIR, "bg_ai2")
+        if not loc_have and not photo and old.is_dir():  # bộ nền mới chưa tạo xong: dùng bộ cũ
+            loc_have = sorted(old.glob(f"{ai_bg_prefix(loc)}_*.png"))
         if loc_have and not force_new:  # hết lượt miễn phí: dùng nền đã có của địa điểm này
             log(f"Không tạo được nền mới cho {loc}, dùng nền 2D đã lưu")
             return fit_cover(Image.open(random.choice(loc_have)).convert("RGB"), W, H)
@@ -864,9 +872,13 @@ def soften_background(im):
     """Làm nền hơi mờ và dịu màu để nhân vật nổi lên (giống chiều sâu máy quay)."""
     from PIL import ImageEnhance
 
-    im = im.filter(ImageFilter.GaussianBlur(2.2))
-    im = ImageEnhance.Color(im).enhance(0.9)
-    return ImageEnhance.Brightness(im).enhance(0.95)
+    im = im.filter(ImageFilter.GaussianBlur(1.4))
+    im = ImageEnhance.Color(im).enhance(1.18)  # tươi màu hơn
+    im = ImageEnhance.Contrast(im).enhance(1.06)
+    # tilt-shift: phần trên (xa) mờ hơn phần sàn (gần)
+    far = im.filter(ImageFilter.GaussianBlur(5))
+    mask = Image.linear_gradient("L").resize((W, H)).point(lambda v: max(0, 255 - int(v * 1.6)))
+    return Image.composite(far, im, mask)
 
 
 def load_char_png(emotion: str):
@@ -1290,12 +1302,12 @@ def pick_words(voice_text: str, raw_words: list, env: list, duration: float) -> 
     return words_from_audio(voice_text, env)
 
 
-def chunk_words(words: list, max_words: int = 7, max_chars: int = 30) -> list:
+def chunk_words(words: list, max_words: int = 3, max_chars: int = 16) -> list:
     chunks, cur = [], []
     for w in words:
         cur.append(w)
         txt = " ".join(x["text"] for x in cur)
-        if len(cur) >= max_words or len(txt) >= max_chars or (re.search(r"[.!?…,;:]$", w["text"]) and len(cur) >= 3):
+        if len(cur) >= max_words or len(txt) >= max_chars or re.search(r"[.!?…,;:]$", w["text"]):
             chunks.append(cur)
             cur = []
     if cur:
@@ -1317,7 +1329,7 @@ def ease_in_out(k: float) -> float:
 # chữ nổi bật nảy lên, phụ đề karaoke, hiệu ứng cảm xúc
 # ---------------------------------------------------------------------------
 
-SUB_Y0, SUB_Y1 = 1470, 1790
+SUB_Y0, SUB_Y1 = 1130, 1370  # phụ đề ngắn ở giữa màn hình (kiểu video kể chuyện TikTok)
 SHOT_SCALE = {"wide": 1.0, "medium": 1.3, "close": 1.75}
 CHAR_SCALE = 0.8
 HILITE = (255, 214, 0)
@@ -1347,7 +1359,7 @@ EVENTS = {
                "shake": 14},
     "laugh": {"words": ("cười phá lên", "cười lớn", "cười ha hả", "cười khẩy"), "text": "HA HA HA!", "icon": "", "shake": 0},
 }
-EVENT_SHOW = 1.7  # giây hiện đồ vật + chữ
+EVENT_SHOW = 1.1  # giây chèn cảnh cận đồ vật
 
 
 def detect_events(scene: dict) -> list:
@@ -1562,7 +1574,17 @@ class SceneRenderer:
             ImageDraw.Draw(txt).text((20, 10), ev["text"], font=f, fill=(255, 230, 60), stroke_width=9,
                                      stroke_fill=(20, 15, 15))
             txt = txt.rotate(6 if len(self.events) % 2 == 0 else -6, resample=Image.BICUBIC, expand=True)
+            if icon is not None:  # cảnh chèn cận đồ vật: phóng to + viền trắng kiểu hình dán
+                icon = icon.resize((660, 660), Image.LANCZOS)
+                icon, _ = sticker_outline(icon, 12)
             self.events.append((max(0.0, te - 0.05), kind, icon, txt))
+        dark = scene.get("dark")
+        self.insert_bg = Image.linear_gradient("L").resize((W, H)).convert("RGB")
+        c0, c1 = ((40, 50, 90), (15, 20, 40)) if dark else ((252, 232, 185), (236, 196, 140))
+        self.insert_bg = Image.merge("RGB", [ch.point(lambda v, a=a, b=b: int(a + (b - a) * v / 255))
+                                             for ch, a, b in zip(self.insert_bg.split(), c0, c1)])
+        fl = ImageDraw.Draw(self.insert_bg)
+        fl.ellipse([W // 2 - 300, 1060, W // 2 + 300, 1150], fill=tuple(int(c * 0.85) for c in c1))
         self.sub_cache = {}
 
         base = fit_cover(photo.convert("RGB"), W, H) if photo is not None else bg.copy()
@@ -1640,17 +1662,16 @@ class SceneRenderer:
                     p_hx = int(x + (info.get("head_x", W // 2) - W // 2) * k)
                     if pose == timeline[0][1]:
                         ht, hx = p_ht, p_hx
-                    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                    layer.paste(part, (px, py), part)
-                    draw_name_tag(ImageDraw.Draw(layer), p_hx, p_ht - 30, actor["tag"])
-                    box = layer.getbbox()
-                    sprites[(pose, mouth, blink, st, gs)] = (layer.crop(box), (box[0], box[1]))
+                    part, pad = sticker_outline(part, max(5, int(11 * k)))
+                    sprites[(pose, mouth, blink, st, gs)] = (part, (px - pad, py - pad))
             walk_dir = (1 if x < W // 2 else -1) if len(cast) > 1 else (1 if idx % 2 == 0 else -1)
             # Bóng đổ dưới chân cho nhân vật "đứng" trên sàn
             k = self.char_scale
             sw_, sh_ = int(300 * k), int(46 * k)
-            shadow = Image.new("RGBA", (sw_ * 2, sh_ * 2), (0, 0, 0, 0))
-            ImageDraw.Draw(shadow).ellipse([0, 0, sw_ * 2 - 1, sh_ * 2 - 1], fill=(0, 0, 0, 80))
+            shadow = Image.new("RGBA", (sw_ * 2 + 40, sh_ * 2 + 40), (0, 0, 0, 0))
+            sd = ImageDraw.Draw(shadow)
+            sd.ellipse([0, 0, sw_ * 2 + 39, sh_ * 2 + 39], fill=(255, 248, 225, 120))  # vệt sáng dưới chân
+            sd.ellipse([sw_ * 0.45 + 20, sh_ * 0.7 + 20, sw_ * 1.55 + 20, sh_ * 1.5 + 20], fill=(0, 0, 0, 70))
             shadow = shadow.filter(ImageFilter.GaussianBlur(max(2, sh_ // 3)))
             self.actors.append({**actor, "pose": timeline[0][1], "timeline": timeline, "x": x, "hx": hx,
                                 "head_top": ht, "sprites": sprites, "phase": ai * 1.3, "walk_dir": walk_dir,
@@ -1662,6 +1683,7 @@ class SceneRenderer:
             self.cam = "right" if focus["walk_dir"] > 0 else "left"
             self.cx = W // 2
         self.focus_ht = focus["head_top"]
+        self.shots = self.plan_shots(focus, photo is not None)
 
         # Nhãn người đang nói (thoại trực tiếp)
         self.speaker_chip = None
@@ -1715,14 +1737,47 @@ class SceneRenderer:
                     break
             self.sticker = st.rotate(-3 if idx % 2 else 3, resample=Image.BICUBIC, expand=True)
 
-    def framing(self, shot):
+    def plan_shots(self, focus, photo: bool):
+        """Cắt cảnh nhanh như video kể chuyện TikTok: mỗi 1,3-2 giây đổi góc máy đúng lúc bắt đầu cụm lời.
+
+        Trả về [(giây bắt đầu, cỡ cảnh, nhân vật)]: toàn cảnh, cận người nói, cận người nghe (phản ứng)..."""
+        dur = self.duration
+        walking = any(p == "walk" for _, p in focus["timeline"])
+        if photo or walking:
+            return [(0.0, "wide", focus)]
+        others = [a for a in self.actors if a is not focus]
+        strong = self.emotion in ("shock", "angry")
+        lying = focus["timeline"][0][1] == "lie"
+        if others:
+            seq = [("wide", focus), ("close", focus), ("close", others[0]), ("medium", focus), ("wide", focus)]
+            if strong:
+                seq = [("close", focus), ("wide", focus), ("close", others[0]), ("close", focus)]
+        elif lying:
+            seq = [("wide", focus), ("medium", focus)]
+        else:
+            seq = [("medium", focus), ("close", focus), ("wide", focus), ("close", focus)]
+            if strong:
+                seq = [("close", focus), ("medium", focus), ("close", focus)]
+            elif self.idx % 2:
+                seq = [("wide", focus), ("close", focus), ("medium", focus), ("close", focus)]
+        cuts = [0.0]
+        for ch in self.chunks[1:]:
+            t0 = ch[0]["start"] - 0.05
+            if t0 - cuts[-1] >= 1.3 and dur - t0 >= 0.9:
+                cuts.append(t0)
+        if dur < 2.2:
+            cuts = [0.0]
+        return [(c, seq[i % len(seq)][0], seq[i % len(seq)][1]) for i, c in enumerate(cuts)]
+
+    def framing(self, shot, actor=None):
         """(độ phóng, tâm x, tâm y) cho từng cỡ cảnh."""
         if shot == "wide":
             return 1.0, W / 2, None
+        a = actor or self.actors[0]
         rel = CHAR_SCALE / self.char_scale
         if shot == "close":
-            return min(2.4, 1.75 * rel), self.cx, self.focus_ht + 190 * self.char_scale / CHAR_SCALE
-        return min(1.7, 1.2 * rel), self.cx, self.focus_ht + 430 * self.char_scale / CHAR_SCALE
+            return min(2.4, 1.75 * rel), a["hx"], a["head_top"] + 190 * self.char_scale / CHAR_SCALE
+        return min(1.7, 1.2 * rel), a["hx"], a["head_top"] + 430 * self.char_scale / CHAR_SCALE
 
     # -- trạng thái theo thời gian --
     def speaking(self, t):
@@ -1746,7 +1801,7 @@ class SceneRenderer:
         img = Image.new("RGBA", (W, SUB_Y1 - SUB_Y0), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         words = [w["text"] for w in self.chunks[ci]]
-        for size in (80, 72, 64, 58, 52):
+        for size in (104, 92, 80, 70):
             font = load_font(size)
             space = d.textlength(" ", font=font)
             lines, cur, cur_w = [], [], 0
@@ -1767,9 +1822,9 @@ class SceneRenderer:
             total_w = sum(x[2] for x in line) + space * (len(line) - 1)
             x = (W - total_w) / 2
             for j, w, ww in line:
-                col = HILITE if j == wi else (255, 255, 255)
-                d.text((x + 4, y + 5), w, font=font, fill=(0, 0, 0, 150), anchor="lm")
-                d.text((x, y), w, font=font, fill=col, stroke_width=8, stroke_fill=(0, 0, 0), anchor="lm")
+                d.text((x + 5, y + 7), w, font=font, fill=(0, 0, 0, 140), stroke_width=12, stroke_fill=(0, 0, 0, 140),
+                       anchor="lm")
+                d.text((x, y), w, font=font, fill=(255, 255, 255), stroke_width=12, stroke_fill=(15, 12, 12), anchor="lm")
                 x += ww + space
             y += line_h
         self.sub_cache[key] = img
@@ -1875,13 +1930,11 @@ class SceneRenderer:
 
         # Camera
         z = 0.15 if self.photo else 0.09  # ảnh AI: Ken Burns rõ hơn
-        k_sw = ease_in_out((t - self.t_sw) / 0.7) if self.shot_b != self.shot_a else 0.0
-        fa, fb = self.framing(self.shot_a), self.framing(self.shot_b)
-        bs = fa[0] + (fb[0] - fa[0]) * k_sw
-        fcx = fa[1] + (fb[1] - fa[1]) * k_sw
-        fcy = None if fa[2] is None and fb[2] is None else (
-            (fa[2] if fa[2] is not None else H * 0.55) + ((fb[2] if fb[2] is not None else H * 0.55)
-                                                          - (fa[2] if fa[2] is not None else H * 0.55)) * k_sw)
+        si_ = max(i for i, sh in enumerate(self.shots) if sh[0] <= t + 1e-6)
+        shot_t0, shot_kind, shot_actor = self.shots[si_]
+        shot_t1 = self.shots[si_ + 1][0] if si_ + 1 < len(self.shots) else dur
+        bs, fcx, fcy = self.framing(shot_kind, shot_actor)
+        p = ease_in_out((t - shot_t0) / max(0.5, shot_t1 - shot_t0))  # máy quay đẩy chậm trong từng góc
         if self.cam == "in":
             s, dx = bs * (1.0 + z * p), 0
         elif self.cam == "out":
@@ -1909,45 +1962,45 @@ class SceneRenderer:
         img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
         if self.emotion == "shock" and t < 0.12:
             img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
-        for te, kind, icon, txt in self.events:
+        blur = 0.0  # chuyển cảnh kiểu "nhoè": vào cảnh/đổi góc máy hình hơi nhoè rồi nét dần
+        if t - shot_t0 < 0.2:
+            blur = 22 * (1 - (t - shot_t0) / 0.2) * (1.0 if si_ == 0 else 0.55)
+        if dur - t < 0.15:
+            blur = max(blur, 22 * (1 - (dur - t) / 0.15))
+        if blur > 0.6:
+            img = img.filter(ImageFilter.GaussianBlur(blur))
+        for te, kind, icon, txt in self.events:  # cảnh chèn cận đồ vật trên nền màu (như cảnh bát cơm)
             dt = t - te
             if dt < 0 or dt > EVENT_SHOW:
                 continue
+            img = self.insert_bg.copy()
             if EVENTS[kind].get("flash") and dt < 0.12:
-                img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.55 * (1 - dt / 0.12))
-            k = ease_out_back(min(1.0, dt / 0.3))
-            fade = 1.0 if dt < EVENT_SHOW - 0.3 else max(0.0, (EVENT_SHOW - dt) / 0.3)
-            side = 1 if self.cx < W // 2 else -1  # đặt bên phía không có người đang nói
-            # Chỗ trống phía trên đầu nhân vật (tính theo khung máy quay hiện tại)
-            head_y = min((a["head_top"] - y0) * s for a in self.actors) if self.actors and not self.photo else H * 0.4
-            room = head_y - 70
-            if room >= 470:  # đủ chỗ: đặt đồ vật + chữ phía trên đầu
-                scale_e, cx_e = 1.0, W // 2 + side * 250
-                icon_y, text_y = room - 330, room - 60
-            else:  # cận cảnh: đặt sát mép màn hình, nhỏ hơn
-                scale_e, cx_e = 0.7, W // 2 + side * 375
-                icon_y, text_y = 470, 640
-            k *= scale_e
+                img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - dt / 0.12))
+            k = ease_out_back(min(1.0, dt / 0.25))
             if icon is not None:
-                sz = max(10, int(icon.width * k))
-                ic = icon.resize((sz, sz), Image.BICUBIC)
-                if kind in ("knock", "ring", "slam") and dt < 1.1:  # cửa / điện thoại rung theo tiếng
-                    ic = ic.rotate(5 * math.sin(dt * 40), resample=Image.BICUBIC)
-                if fade < 1:
-                    ic.putalpha(ic.getchannel("A").point(lambda a: int(a * fade)))
-                img.paste(ic, (cx_e - ic.width // 2, int(icon_y) - ic.height // 2), ic)
-            ts = max(0.05, k)
-            tx = txt.resize((max(1, int(txt.width * ts)), max(1, int(txt.height * ts))), Image.BICUBIC)
-            if fade < 1:
-                tx.putalpha(tx.getchannel("A").point(lambda a: int(a * fade)))
-            tx_x = min(W - tx.width - 20, max(20, cx_e - tx.width // 2))
-            img.paste(tx, (tx_x, int(text_y) - tx.height // 2), tx)
+                ic = icon
+                ang = 0.0
+                if kind in ("knock", "ring", "slam", "doorbell") and dt < 1.2:
+                    ang = 6 * math.sin(dt * 38)  # rung theo tiếng
+                elif kind in ("bang", "slap", "scream", "shatter", "thunder"):
+                    ang = 4 * math.sin(dt * 25) * max(0.0, 1 - dt)
+                bob_ = int(12 * math.sin(dt * 5))
+                sz = max(10, int(ic.width * (0.85 + 0.15 * k)))
+                ic = ic.resize((sz, sz), Image.BICUBIC)
+                if ang:
+                    ic = ic.rotate(ang, resample=Image.BICUBIC)
+                img.paste(ic, (W // 2 - ic.width // 2, 760 - ic.height // 2 + bob_), ic)
+            tx = txt.resize((max(1, int(txt.width * 1.15 * k)), max(1, int(txt.height * 1.15 * k))), Image.BICUBIC)
+            img.paste(tx, (W // 2 - tx.width // 2, 300 - tx.height // 2), tx)
+            if dt < 0.12:  # vào cảnh chèn cũng nhoè nhẹ
+                img = img.filter(ImageFilter.GaussianBlur(14 * (1 - dt / 0.12)))
+            break
 
         # UI
         if self.time_chip is not None:
             k = ease_out_back(min(1.0, t / 0.45))
             img.paste(self.time_chip, (int(-self.time_chip.width + (40 + self.time_chip.width) * k), 90), self.time_chip)
-        if self.sticker is not None and t > self.sticker_t:
+        if False and self.sticker is not None and t > self.sticker_t:  # video mẫu không có chữ to phía trên
             k = min(1.0, (t - self.sticker_t) / 0.4)
             sc = max(0.05, ease_out_back(k))
             st = self.sticker
@@ -1955,16 +2008,31 @@ class SceneRenderer:
                 st = st.resize((max(1, int(st.width * sc)), max(1, int(st.height * sc))), Image.BILINEAR)
             wob = int(6 * math.sin(t * 3)) if k >= 1 else 0
             img.paste(st, (W // 2 - st.width // 2, 330 - st.height // 2 + wob), st)
-        if self.speaker_chip is not None:
-            img.paste(self.speaker_chip, (W // 2 - self.speaker_chip.width // 2, SUB_Y0 - 56), self.speaker_chip)
         ci, wi = self.subtitle_state(t)
-        sub = self.subtitle_img(ci, wi)
-        img.paste(sub, (0, SUB_Y0), sub)
-        d = ImageDraw.Draw(img)
-        prog = (self.idx + min(1.0, t / dur)) / self.total
-        d.rectangle([0, H - 12, W, H], fill=(0, 0, 0))
-        d.rectangle([0, H - 12, int(W * prog), H], fill=(255, 60, 90))
+        sub = self.subtitle_img(ci, -1)
+        k = min(1.0, max(0.0, (t - self.chunks[ci][0]["start"] + 0.05) / 0.14))  # cụm chữ mới nảy nhẹ
+        if k < 1:
+            sc_ = 0.86 + 0.14 * ease_out_back(k)
+            sub = sub.resize((int(sub.width * sc_), int(sub.height * sc_)), Image.BILINEAR)
+        img.paste(sub, (W // 2 - sub.width // 2, (SUB_Y0 + SUB_Y1) // 2 - sub.height // 2), sub)
         return img
+
+
+def sticker_outline(part, r: int = 9, shadow: bool = True):
+    """Viền trắng quanh hình (kiểu hình dán / cắt giấy) + bóng đổ nhẹ."""
+    a = part.getchannel("A")
+    pad = r + 14
+    big = Image.new("L", (part.width + pad * 2, part.height + pad * 2), 0)
+    big.paste(a, (pad, pad))
+    grown = big.filter(ImageFilter.GaussianBlur(r * 0.6)).point(lambda v: 255 if v > 6 else 0)
+    grown = grown.filter(ImageFilter.GaussianBlur(1.2))
+    out = Image.new("RGBA", big.size, (0, 0, 0, 0))
+    if shadow:
+        sh = grown.filter(ImageFilter.GaussianBlur(6)).point(lambda v: int(v * 0.35))
+        out.paste(Image.new("RGBA", big.size, (0, 0, 0, 255)), (7, 10), sh)
+    out.paste(Image.new("RGBA", big.size, (255, 255, 255, 255)), (0, 0), grown)
+    out.alpha_composite(part, (pad, pad))
+    return out, pad
 
 
 def draw_name_tag(d, cx, y, text):
@@ -2232,9 +2300,8 @@ def music_mood(emotion: str, genre: str) -> str:
     return emotion
 
 
-XFADE_T = 0.35
-XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fadeblack", "fade"], "angry": ["smoothleft", "fade"],
-                "normal": ["fade", "smoothleft", "dissolve", "smoothright"]}
+XFADE_T = 0.2  # mỗi cảnh tự nhoè ở đầu/cuối nên chỉ cần hoà ngắn
+XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fade"], "angry": ["fade"], "normal": ["fade"]}
 
 
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
@@ -2938,7 +3005,7 @@ def prewarm_backgrounds(per_place: int = AI_BG_VARIANTS):
     import io
 
     assets_volume.reload()
-    folder = Path(ASSETS_DIR, "bg_ai2")
+    folder = Path(ASSETS_DIR, AI_BG_DIR)
     report = []
     for loc in AI_BG_PLACES:
         n = len(list(folder.glob(f"{ai_bg_prefix(loc)}_*.png"))) if folder.is_dir() else 0
