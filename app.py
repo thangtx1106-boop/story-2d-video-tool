@@ -745,7 +745,8 @@ def fit_cover(im, w, h):
 # ---------------------------------------------------------------------------
 
 AI_BG_PLACES = {
-    "xuong_may": "inside a busy Vietnamese garment sewing factory workshop, long rows of industrial sewing machines with "
+    "xuong_may": "inside a bright cheerful empty Vietnamese garment sewing factory workshop, no workers, no people, "
+                 "big sunny windows, pastel walls, long rows of colorful industrial sewing machines with "
                  "spools of thread, piles of colorful cloth and half-sewn shirts on the tables, clothing racks with hanging "
                  "garments, stacks of fabric rolls, fluorescent tube lights, not a classroom, no school desks",
     "mam_com": "Vietnamese family dining room in the evening, round tray on a low table full of food: bowls of rice, "
@@ -791,7 +792,7 @@ AI_BG_PHOTO_STYLE = ("realistic photo, shot on a smartphone, natural lighting, r
                      "details, slightly messy, eye-level view, the floor fills the bottom third of the image, empty scene, "
                      "no people, no text, no letters, no watermark")
 AI_BG_VARIANTS = 3
-AI_BG_PLACE_VER = {"xuong_may": 2, "mam_com": 2}  # tăng số khi đổi mô tả địa điểm -> tạo lại bộ nền
+AI_BG_PLACE_VER = {"xuong_may": 3, "mam_com": 2}  # tăng số khi đổi mô tả địa điểm -> tạo lại bộ nền
 _ai_bg_budget = [2]  # số nền riêng theo từng cảnh được tạo mới trong một video (mỗi ảnh miễn phí mất ~45 giây)
 
 
