@@ -2695,26 +2695,39 @@ TP_TTS_SPEED = {"normal": 100, "angry": 110, "shock": 106, "sad": 90}
 _tp_voice_cache = {}
 
 
-def topapi_voices() -> dict:
-    """Giọng TopAPI theo giới tính: {"male": [id...], "female": [id...]} (giọng đa ngôn ngữ, đọc được tiếng Việt)."""
-    if not _tp_voice_cache:
+def topapi_voices(service: str = "voice") -> dict:
+    """Giọng TopAPI theo giới tính: {"male": [id...], "female": [id...], "names": {id: tên}}.
+    service "voice": id dạng v2.*; "chatgpt-tts": giọng ChatGPT (cove, ember...), giới tính lấy theo tên trùng bên "voice"."""
+    if service not in _tp_voice_cache:
         r = requests.get(f"{TOPAPI_BASE}/public/v1/voices", timeout=30)
         r.raise_for_status()
-        out = {"male": [], "female": []}
-        for v in (r.json().get("voice") or {}).get("voices") or []:
+        j = r.json()
+        gender = {}
+        out = {"male": [], "female": [], "names": {}}
+        for v in (j.get("voice") or {}).get("voices") or []:
             g = "female" if str(v.get("gender", "")).lower() in ("nữ", "nu", "female") else "male"
-            if v.get("id"):
+            gender[str(v.get("name") or v.get("displayName") or "").lower()] = g
+            if service == "voice" and v.get("id"):
                 out[g].append(v["id"])
-        _tp_voice_cache.update(out)
-    return _tp_voice_cache
+                out["names"][v["id"]] = v.get("name") or v["id"]
+        if service == "chatgpt-tts":
+            for v in (j.get("chatgpt-tts") or {}).get("voices") or []:
+                if v.get("id"):
+                    g = gender.get(str(v.get("name") or "").lower(), "male")
+                    out[g].append(v["id"])
+                    out["names"][v["id"]] = v.get("name") or v["id"]
+        _tp_voice_cache[service] = out
+    return _tp_voice_cache[service]
 
 
-def tts_topapi(text: str, out_path: str, key: str, voice_id: str, speed: int = 100):
+def tts_topapi(text: str, out_path: str, key: str, voice_id: str, speed: int = 100, service: str = "voice"):
     """Giọng đọc TopAPI (giống người thật, 45đ/phút): tạo job, chờ xong, tải file mp3."""
     import uuid
 
     h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())}
-    body = {"text": text, "service": "voice", "voice": voice_id, "speed": speed, "language": "vi"}
+    body = {"text": text, "service": service, "voice": voice_id, "language": "vi"}
+    if service == "voice":
+        body["speed"] = speed
     for attempt in range(4):
         r = requests.post(f"{TOPAPI_BASE}/public/v1/tts/generate", headers=h, json=body, timeout=60)
         if r.status_code in (429, 502, 503, 504):
@@ -2759,12 +2772,16 @@ def tts_topapi(text: str, out_path: str, key: str, voice_id: str, speed: int = 1
     return []
 
 
-def make_topapi_tts(story: dict, narrator_voice: str, key: str, log=print):
-    """Giọng TopAPI cho cả truyện: người dẫn chuyện theo giọng nam/nữ đã chọn, mỗi nhân vật một giọng riêng."""
-    vs = topapi_voices()
+def make_topapi_tts(story: dict, narrator_voice: str, key: str, log=print, service: str = "chatgpt-tts",
+                    narrator_pick: str = ""):
+    """Giọng TopAPI cho cả truyện: người dẫn chuyện theo giọng nam/nữ đã chọn (hoặc giọng chỉ định),
+    mỗi nhân vật một giọng riêng."""
+    vs = topapi_voices(service)
     narr_g = "female" if "HoaiMy" in narrator_voice else "male"
-    pools = {g: list(v) for g, v in vs.items()}
-    narr = pools[narr_g][0] if pools[narr_g] else (pools["male"] + pools["female"])[0]
+    pools = {g: list(vs[g]) for g in ("male", "female")}
+    by_name = {n.lower(): i for i, n in vs["names"].items()}
+    pick = by_name.get(narrator_pick.strip().lower()) or (narrator_pick if narrator_pick in vs["names"] else "")
+    narr = pick or (pools[narr_g][0] if pools[narr_g] else (pools["male"] + pools["female"])[0])
     assigned = {}
     for c in story.get("characters", []):
         g = "female" if c.get("gender") == "female" else "male"
@@ -2777,7 +2794,7 @@ def make_topapi_tts(story: dict, narrator_voice: str, key: str, log=print):
         who = (shot or {}).get("speaker") or "narrator"
         vid = assigned.get(who, narr)
         try:
-            return tts_topapi(text, out_path, key, vid, TP_TTS_SPEED.get(emotion, 100))
+            return tts_topapi(text, out_path, key, vid, TP_TTS_SPEED.get(emotion, 100), service=service)
         except Exception as e:
             if not state["warned"]:
                 log(f"Giọng TopAPI lỗi, dùng giọng Edge thay thế: {type(e).__name__}: {str(e)[:200]}")
@@ -2937,6 +2954,15 @@ def tg_send_message(token: str, chat_id: str, text: str):
                       data={"chat_id": chat_id, "text": text[:4000]}, timeout=30)
     except Exception as e:
         print("Telegram sendMessage lỗi:", e)
+
+
+def tg_send_audio(token: str, chat_id: str, path: str, title: str, caption: str = ""):
+    with open(path, "rb") as f:
+        r = requests.post(f"https://api.telegram.org/bot{token}/sendAudio",
+                          data={"chat_id": chat_id, "title": title[:60], "caption": caption[:1000]},
+                          files={"audio": (f"{title[:30]}.mp3", f, "audio/mpeg")}, timeout=120)
+    if not r.ok:
+        raise RuntimeError(f"Telegram sendAudio lỗi {r.status_code}: {r.text[:300]}")
 
 
 def tg_send_video(token: str, chat_id: str, path: str, caption: str):
@@ -4426,7 +4452,9 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
         elif job.get("tts_provider") == "topapi":
             try:
-                tts = make_topapi_tts(story, voice, tp_key, log=tts_log.append)
+                tts = make_topapi_tts(story, voice, tp_key, log=tts_log.append,
+                                      service=job.get("tp_tts_service") or "chatgpt-tts",
+                                      narrator_pick=job.get("tp_voice") or "")
             except Exception as e:
                 tts_log.append(f"Không lấy được danh sách giọng TopAPI, dùng giọng Edge: {str(e)[:150]}")
                 tts = synth_voice

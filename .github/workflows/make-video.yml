@@ -14,7 +14,7 @@ on:
         required: false
         default: "nu"
       giong:
-        description: "Kiểu giọng: that (giống người thật, TopAPI ~45đ/phút) hoặc edge (miễn phí)"
+        description: "Kiểu giọng: that (TopAPI), tên giọng (vd cove), mau (gửi giọng mẫu), hoặc edge (miễn phí)"
         required: false
         default: "that"
       preview:

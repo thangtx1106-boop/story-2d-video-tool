@@ -116,6 +116,7 @@ def build_job() -> dict:
     saved = modal_dict("story-2d-keys").get("main", {}) if not (env("LLM_API_KEY") and env("TOPAPI_KEY")) else {}
     pick = lambda e, f, d="": (env(e) or "").strip() or saved.get(f) or d  # noqa: E731
     voice = (env("VOICE") or "").strip().lower()
+    giong = (env("GIONG") or "").strip().lower()
     return {
         "topic": (env("IDEA") or "").strip(),
         "setting": "van_phong",
@@ -127,7 +128,9 @@ def build_job() -> dict:
         "telegram_chat_id": pick("TELEGRAM_CHAT_ID", "telegram_chat_id"),
         "topapi_key": pick("TOPAPI_KEY", "topapi_key"),
         "tp_service": "auto", "char_ids": [], "auto_chars": True, "video_style": "story",
-        "tts_provider": "edge" if (env("GIONG") or "").strip().lower() in ("edge", "mien phi", "miễn phí") else "topapi",
+        "tts_provider": "edge" if giong in ("edge", "mien phi", "miễn phí") else "topapi",
+        "tp_tts_service": "voice" if giong in ("that2", "v2") else "chatgpt-tts",
+        "tp_voice": "" if giong in ("", "that", "that2", "v2", "mau") else giong,
         "bg_mode": "topapi", "music": "on",
         "img_api_key": "", "img_style": "cartoon",
     }
@@ -190,6 +193,37 @@ def add_preview():
     app.tg_send_video = wrapped
 
 
+SAMPLE_TEXT = ("Tám giờ năm mươi tám phút sáng. Bạn quẹt thẻ bước vào văn phòng, tim vẫn đập thình thịch. "
+               "Sếp nhắn: hệ thống lỗi rồi, sửa gấp trước mười giờ!")
+
+
+def send_voice_samples(job):
+    """GIONG=mau: đọc cùng một đoạn bằng từng giọng TopAPI rồi gửi Telegram để chọn."""
+    key, tok, chat = job["topapi_key"], job["telegram_bot_token"], job["telegram_chat_id"]
+    app.tg_send_message(tok, chat, "Gửi bạn các giọng đọc mẫu của TopAPI. Thích giọng nào thì gõ tên giọng đó "
+                                   "vào ô \"Kiểu giọng\" khi tạo video.")
+    n = 0
+    for service in ("chatgpt-tts", "voice"):
+        vs = app.topapi_voices(service)
+        for g in ("male", "female"):
+            for vid in vs[g]:
+                name = vs["names"].get(vid, vid)
+                out = f"/tmp/mau_{service}_{n}.mp3"
+                try:
+                    app.tts_topapi(SAMPLE_TEXT, out, key, vid, service=service)
+                    label = name.lower() if service == "chatgpt-tts" else f"v2 {name}"
+                    gt = "nam" if g == "male" else "nữ"
+                    app.tg_send_audio(tok, chat, out, f"Giọng {label} ({gt})",
+                                      f"Giọng {label} ({gt}). Gõ: {vid if service == 'voice' else name.lower()}")
+                    n += 1
+                except Exception as e:
+                    print("Lỗi giọng", service, name, str(e)[:200])
+        if n:
+            break  # đủ một bộ giọng là được
+    print("Đã gửi", n, "giọng mẫu")
+    return 0 if n else 1
+
+
 def main():
     add_preview()
     send_msg = app.tg_send_message
@@ -203,6 +237,8 @@ def main():
                               ("TELEGRAM_BOT_TOKEN", "telegram_bot_token"), ("TELEGRAM_CHAT_ID", "telegram_chat_id"))
                if not job[f]]
     print("Thiếu key:", ", ".join(missing) if missing else "không")
+    if (os.environ.get("GIONG") or "").strip().lower() == "mau":
+        return send_voice_samples(job)
     if not job["topic"]:
         print("Không có ý tưởng: chỉ kiểm tra key và kho, không tạo video.")
         try:
