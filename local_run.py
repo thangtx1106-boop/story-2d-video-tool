@@ -192,6 +192,8 @@ def add_preview():
 
 def main():
     add_preview()
+    send_msg = app.tg_send_message
+    app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]
     job = build_job()
     if job["topic"] and job["telegram_bot_token"] and job["telegram_chat_id"]:
         app.tg_send_message(job["telegram_bot_token"], job["telegram_chat_id"],
@@ -209,6 +211,14 @@ def main():
             print("Giọng đọc edge-tts: OK", Path(out).stat().st_size, "bytes")
         except Exception as e:
             print("Giọng đọc edge-tts LỖI:", str(e)[:200])
+        if job["topapi_key"] and (os.environ.get("TEST_TP_VOICE") or "").lower() == "yes":
+            try:
+                out = str(Path(ASSETS, "_tts_tp.mp3"))
+                vs = app.topapi_voices()
+                app.tts_topapi("Xin chào, đây là giọng thử.", out, job["topapi_key"], vs["male"][0])
+                print("Giọng TopAPI: OK", Path(out).stat().st_size, "bytes")
+            except Exception as e:
+                print("Giọng TopAPI LỖI:", str(e)[:300])
         return 0
     if missing:
         print("Hãy thêm các key còn thiếu vào Settings > Secrets and variables > Actions của repo.")

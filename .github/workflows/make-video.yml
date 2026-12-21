@@ -54,6 +54,7 @@ jobs:
           VOICE: ${{ inputs.voice }}
           PREVIEW: ${{ inputs.preview }}
           GIONG: ${{ inputs.giong }}
+          TEST_TP_VOICE: ${{ github.event_name == 'push' && 'yes' || 'no' }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
