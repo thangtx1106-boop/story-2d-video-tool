@@ -161,6 +161,28 @@ def add_preview():
                 print("IMG_BEGIN")
                 print(base64.b64encode(open("/tmp/pv.jpg", "rb").read()).decode())
                 print("IMG_END")
+            pairs = []  # khung hành động mới vẽ: ảnh gốc cạnh ảnh _b
+            for f in sorted(Path(ASSETS, app.AI_CHAR_DIR).glob("*/*_b.png")):
+                if time.time() - f.stat().st_mtime < 3600:
+                    base = f.with_name(f.name.replace("_b.png", ".png"))
+                    if base.exists():
+                        pairs += [base, f]
+            if pairs:
+                tiles = []
+                for f in pairs[:24]:
+                    im = app.Image.open(f).convert("RGBA")
+                    k = 300 / im.height
+                    im = im.resize((max(1, int(im.width * k)), 300))
+                    tile = app.Image.new("RGB", (220, 310), (236, 228, 214))
+                    tile.paste(im, ((220 - im.width) // 2, 5), im)
+                    tiles.append(tile)
+                sheet = app.Image.new("RGB", (220 * 6, 310 * ((len(tiles) + 5) // 6)), (0, 0, 0))
+                for i, im in enumerate(tiles):
+                    sheet.paste(im, ((i % 6) * 220, (i // 6) * 310))
+                sheet.save("/tmp/pv2.jpg", quality=70)
+                print("IMG_BEGIN")
+                print(base64.b64encode(open("/tmp/pv2.jpg", "rb").read()).decode())
+                print("IMG_END")
         except Exception as e:
             print("preview lỗi:", e)
         return send(token, chat_id, path, caption)

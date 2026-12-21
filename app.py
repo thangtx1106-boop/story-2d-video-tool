@@ -1535,8 +1535,6 @@ def sfx_for(kind: str, sr=None):
 
 
 WALK_FRAMES = 8
-AI_SWAY = (-3.5, -1.8, 0.0, 1.8, 3.5)  # góc nghiêng (độ) của nhân vật AI
-AI_SWAY_KEY = 100
 GESTURE_SEQ = (1, 0, 3, 2, 0, 1, 3)  # đổi cử chỉ tay mỗi ~0.85 giây khi đang nói
 WALK_STEPS_PER_SEC = 1.8
 WALK_DIST = 420  # quãng đường đi vào chỗ đứng (px)
@@ -1656,7 +1654,11 @@ class SceneRenderer:
             # nhân vật AI nhìn sang phải khi đi: lật ảnh nếu đi sang trái
             walk_flip = (walk_dir < 0) if timeline[0][1] == "walk" else (x < W // 2)
             for pose in dict.fromkeys(p for _, p in timeline):
-                steps = range(WALK_FRAMES) if (pose in ("walk", "write", "eat") and not aiset) else (0,)
+                if aiset:  # nhân vật AI: khung 0 = ảnh gốc, khung 1 = ảnh hành động thứ 2 (nếu có)
+                    has_b = (f"{pose}_b" in aiset) or (pose == "stand" and actor["speaking"] and "talk_b" in aiset)
+                    steps = (0, 1) if has_b else (0,)
+                else:
+                    steps = range(WALK_FRAMES) if pose in ("walk", "write", "eat") else (0,)
                 mouths = (False, True) if actor["speaking"] else (False,)
                 gestures = (0, 1, 2, 3) if (actor["speaking"] and pose in ("stand", "sit") and not aiset
                                             and actor["emotion"] != "shock") else (0,)
@@ -1669,7 +1671,7 @@ class SceneRenderer:
                     d = ImageDraw.Draw(layer)
                     info = {}
                     if aiset:
-                        aimg = ai_pose_image(aiset, pose, actor["emotion"], mouth)
+                        aimg = ai_pose_image(aiset, pose, actor["emotion"], mouth, alt=st == 1)
                         if pose == "walk" and walk_flip:
                             aimg = aimg.transpose(Image.FLIP_LEFT_RIGHT)
                         ax0 = W // 2 - aimg.width // 2
@@ -1704,15 +1706,6 @@ class SceneRenderer:
                     if not aiset:  # nhân vật AI đã có viền đen dày, không thêm viền trắng
                         part, pad = sticker_outline(part, max(5, int(11 * k)))
                     sprites[(pose, mouth, blink, st, gs)] = (part, (px - pad, py - pad))
-                    if aiset and pose != "lie":  # nhân vật AI chỉ có 1 ảnh mỗi tư thế: nghiêng lắc quanh chân cho sống động
-                        for si_, ang in enumerate(AI_SWAY):
-                            if ang == 0:
-                                continue
-                            m_ = int(part.height * 0.06) + 8
-                            cv = Image.new("RGBA", (part.width + 2 * m_, part.height + m_), (0, 0, 0, 0))
-                            cv.paste(part, (m_, m_))
-                            cv = cv.rotate(ang, resample=Image.BICUBIC, center=(x - px + m_, part.height + m_))
-                            sprites[(pose, mouth, blink, AI_SWAY_KEY + si_, gs)] = (cv, (px - m_, py - m_))
             # Bóng đổ dưới chân cho nhân vật "đứng" trên sàn
             k = self.char_scale
             sw_, sh_ = int(300 * k), int(46 * k)
@@ -1966,19 +1959,17 @@ class SceneRenderer:
                 if a["speaking"] and pose in ("stand", "sit") and talking_g:
                     gs = GESTURE_SEQ[(int(t / 0.85) + self.idx) % len(GESTURE_SEQ)]
                     wx += int(round(6 * math.sin(2 * math.pi * t * 0.7)))  # lắc người nhẹ khi nói
-                if a.get("ai") and pose != "lie":  # lắc lư: đi thì lắc theo bước, nói/làm việc thì nhanh hơn
+                if a.get("ai") and pose != "lie":  # tay chân cử động: lật giữa 2 khung hành động
                     if walking:
-                        v = math.sin(2 * math.pi * (t * WALK_STEPS_PER_SEC / 2 + a["phase"]))
+                        st = int(t * WALK_STEPS_PER_SEC + a["phase"]) % 2
                     elif pose in ("type", "write", "eat", "phone"):
-                        v = 0.55 * math.sin(2 * math.pi * t * 2.2 + a["phase"])
-                    elif a["speaking"] and talking_g:
-                        v = 0.8 * math.sin(2 * math.pi * t * 1.3 + a["phase"])
+                        rate = {"type": 5.0, "write": 3.0, "eat": 0.9, "phone": 1.4}[pose]
+                        st = int(t * rate + a["phase"]) % 2
+                    elif pose == "stand" and a["speaking"] and talking_g:
+                        st = (int(t / 0.85) + self.idx) % 2  # nói: lúc tay giơ giải thích, lúc buông
                     else:
-                        v = 0.45 * math.sin(2 * math.pi * t * 0.6 + a["phase"])
-                    st = AI_SWAY_KEY + int(round((v + 1) / 2 * (len(AI_SWAY) - 1)))
+                        st = 0
                     bl = False  # ảnh AI không chớp mắt
-                    if pose in ("sit", "type", "write", "eat", "phone") and not walking:  # ngồi/làm việc: nhún nhẹ liên tục
-                        ab += int(round(5 * abs(math.sin(2 * math.pi * t * 1.1 + a["phase"]))))
                 sp = a["sprites"]
                 spr, (x, y) = sp.get((pose, m, bl, st, gs)) or sp.get((pose, m, bl, st, 0)) or sp[(pose, m, bl, 0, 0)]
                 world.paste(spr, (x + wx, y + ab), spr)
@@ -2915,8 +2906,23 @@ TP_POSES = {
     "lie": "lying on his or her back in a simple single bed seen from the side, head on a pillow on the left, "
            "blanket up to the chest, eyes open, the whole bed is visible",
 }
+# Khung hành động thứ 2 của mỗi tư thế: lật qua lại giữa ảnh gốc và ảnh này để tay chân cử động thật
+TP_MOTION = {
+    "walk": "the next step of the walk: now the OTHER leg is forward and the OTHER arm swings forward",
+    "type": "both hands are lifted a little above the keyboard in a different typing position, fingers spread, "
+            "head leaning slightly forward towards the screen",
+    "write": "the hand with the pen has moved further along the line of the notebook, head tilted a little",
+    "eat": "the chopsticks are lifted up to the open mouth with some rice, bowl held higher",
+    "phone": "the free hand is raised to chest height with the palm open, gesturing while talking, mouth open",
+    "talk": "one hand is raised to chest height with the palm open, explaining something, mouth open talking",
+}
+for _p, _d in TP_MOTION.items():
+    TP_POSES[f"{_p}_b"] = (f"exactly the same picture as reference image 2: same character, same framing, same size, "
+                           f"same furniture and objects, same facing direction; the only change: {_d}")
+MOTION_BASE = {f"{_p}_b": _p for _p in TP_MOTION}
 # Kích thước chuẩn (theo nhân vật tự vẽ): chiều cao khi đứng, khi ngồi; khi nằm thì theo chiều ngang
-TP_POSE_SIZE = {"sit": ("h", 820), "write": ("h", 820), "type": ("h", 820), "tired": ("h", 820), "eat": ("h", 760), "lie": ("w", 940)}
+TP_POSE_SIZE = {"sit": ("h", 820), "write": ("h", 820), "type": ("h", 820), "tired": ("h", 820), "type_b": ("h", 820),
+                "write_b": ("h", 820), "eat_b": ("h", 760), "eat": ("h", 760), "lie": ("w", 940)}
 TP_STAND_H = 990
 TP_SERVICE_MODEL = {"gemini": "gemini-3.1-flash-image", "chatgpt": "chatgpt-image-2"}
 
@@ -3223,7 +3229,7 @@ def make_char_sheet(folder: Path) -> bytes:
     """Ảnh xem trước các tư thế (JPEG nhỏ) để hiện trên giao diện."""
     import io
 
-    files = [folder / f"{p}.png" for p in TP_POSES if (folder / f"{p}.png").exists()]
+    files = [folder / f"{p}.png" for p in TP_POSES if p not in MOTION_BASE and (folder / f"{p}.png").exists()]
     tw, th = 150, 190
     cols = 4
     rows = max(1, (len(files) + cols - 1) // cols)
@@ -3287,7 +3293,8 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
         errors = []
         with ThreadPoolExecutor(max_workers=5) as ex:
             for pose, err in ex.map(lambda p: one(p, ref), [p for p in (poses_wanted or TP_POSES)
-                                                             if p not in ("stand", "tired") and p not in have]):
+                                                             if p not in ("stand", "tired") and p not in MOTION_BASE
+                                                             and p not in have]):
                 if err:
                     errors.append(f"{pose}: {err}")
         if ("tired" in (poses_wanted or TP_POSES) and "tired" not in have
@@ -3300,6 +3307,20 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
             pose, err = one("tired", ref + [b2.getvalue()])
             if err:
                 errors.append(f"{pose}: {err}")
+
+        def base_ref(bp):
+            im = Image.open(folder / f"{bp}.raw.png").convert("RGB")
+            k3 = 768 / max(im.size)
+            im = im.resize((int(im.width * k3), int(im.height * k3)), Image.LANCZOS)
+            b3 = io.BytesIO()
+            im.save(b3, "PNG")
+            return b3.getvalue()
+        todo = [p for p in MOTION_BASE if p in (poses_wanted or TP_POSES) and p not in have
+                and (folder / f"{MOTION_BASE[p]}.raw.png").exists()]
+        with ThreadPoolExecutor(max_workers=5) as ex:  # khung hành động thứ 2: dựa trên ảnh tư thế gốc
+            for pose, err in ex.map(lambda p: one(p, ref + [base_ref(MOTION_BASE[p])]), todo):
+                if err:
+                    errors.append(f"{pose}: {err}")
         poses = [p for p in TP_POSES if (folder / f"{p}.png").exists()]
         stand = Image.open(folder / "stand.png").convert("RGBA")
         if "talk" in poses:  # nhép miệng: ghép đầu miệng mở lên thân dáng đứng
@@ -3344,11 +3365,13 @@ def load_ai_char(cid: str):
     return out if "stand" in out else None
 
 
-def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool):
-    """Chọn ảnh cho tư thế + cảm xúc + khẩu hình."""
+def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool, alt: bool = False):
+    """Chọn ảnh cho tư thế + cảm xúc + khẩu hình; alt = khung hành động thứ 2 (tay chân ở vị trí khác)."""
     if pose == "stand":
         if emotion in ("angry", "shock", "sad") and emotion in aiset:
             return aiset[emotion]
+        if alt and "talk_b" in aiset:
+            return aiset["talk_b"]
         if mouth and "talk_merged" in aiset:
             return aiset["talk_merged"]
         return aiset["stand"]
@@ -3356,6 +3379,8 @@ def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool):
         return aiset[emotion]  # cảm xúc mạnh: dùng ảnh có nét mặt đúng thay vì ngồi cười
     if pose == "type" and emotion in ("sad", "tired") and "tired" in aiset:
         return aiset["tired"]
+    if alt and f"{pose}_b" in aiset:
+        return aiset[f"{pose}_b"]
     if pose in aiset:
         return aiset[pose]
     if pose == "type" and "write" in aiset:
@@ -4270,7 +4295,7 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         used = {n for sc in story["shots"] for n in sc.get("cast", [])}
         need = [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
         if need:
-            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (13 tư thế): " + ", ".join(c["name"] for c in need)
+            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (19 ảnh tư thế): " + ", ".join(c["name"] for c in need)
                             + " (lưu lại để lần sau dùng tiếp)...")
             from concurrent.futures import ThreadPoolExecutor
 
@@ -4421,7 +4446,7 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     </div>
     <label for="c_age">Tuổi</label><input id="c_age" inputmode="numeric" maxlength="3" placeholder="25">
     <label for="c_desc">Ngoại hình, quần áo</label><textarea id="c_desc" style="min-height:80px" maxlength="600" placeholder="VD: tóc đen ngắn, áo len xanh dương cổ chữ V, quần jean, đeo balo xanh lá"></textarea>
-    <button id="c_make" type="button" class="sec">Tạo nhân vật (13 tư thế, khoảng 3-5 phút)</button><div id="c_msg" class="hint"></div>
+    <button id="c_make" type="button" class="sec">Tạo nhân vật (19 ảnh tư thế, khoảng 4-6 phút)</button><div id="c_msg" class="hint"></div>
   </details>
 </details></div>
 <div class="card"><details id="cfg"><summary>Cài đặt API &amp; Telegram</summary>
