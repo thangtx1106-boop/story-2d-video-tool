@@ -294,10 +294,13 @@ def script_from_json(topic: str):
     return normalize_script(data)
 
 
-POSE_ALIASES = {"write": "write", "writing": "write", "viết": "write", "ghi": "write", "eat": "eat", "eating": "eat",
+POSE_ALIASES = {"type": "type", "typing": "type", "gõ": "type", "gõ máy": "type", "computer": "type", "laptop": "type",
+                "write": "write", "writing": "write", "viết": "write", "ghi": "write", "eat": "eat", "eating": "eat",
                 "ăn": "eat", "phone": "phone", "call": "phone", "gọi điện": "phone", "stand": "stand", "standing": "stand", "đứng": "stand", "sit": "sit", "sitting": "sit", "ngồi": "sit",
                 "lie": "lie", "lying": "lie", "nằm": "lie", "walk": "walk", "walking": "walk", "đi": "walk", "đi bộ": "walk"}
-POSE_WORDS = [("write", ("ghi chép", "ghi vào", "ghi lại", "ghi sổ", "cuốn sổ", "sổ tay", "viết", "chép lại", "ghi từng")),
+POSE_WORDS = [("type", ("gõ", "code", "bàn phím", "màn hình", "máy tính", "laptop", "editor", "lập trình", "sửa lỗi",
+                        "debug", "chạy thử", "dòng lệnh", "lục lại từng dòng")),
+              ("write", ("ghi chép", "ghi vào", "ghi lại", "ghi sổ", "cuốn sổ", "sổ tay", "viết", "chép lại", "ghi từng")),
               ("eat", ("ăn cơm", "đang ăn", "gắp", "bưng bát", "và cơm", "ăn tối", "ăn trưa")),
               ("phone", ("gọi điện", "nghe điện thoại", "cầm máy", "bắt máy", "đầu dây", "alo")),
               ("lie", ("nằm ", "nằm trên", "nằm vật", "trên giường", "ốm liệt", "trằn trọc", "mất ngủ")),
@@ -305,8 +308,8 @@ POSE_WORDS = [("write", ("ghi chép", "ghi vào", "ghi lại", "ghi sổ", "cu�
                         "chạy ", "rảo bước", "lững thững", "lê bước")),
               ("stand", ("đứng dậy", "đứng lên", "bật dậy", "đứng phắt")),
               ("sit", ("ngồi", "bữa cơm", "mâm cơm", "bàn làm việc", "máy may", "cuộc họp", "phòng họp"))]
-STRONG_POSES = ("write", "eat", "phone", "lie")
-POSE_NAMES = ("stand", "sit", "lie", "walk", "write", "eat", "phone")
+STRONG_POSES = ("type", "write", "eat", "phone", "lie")
+POSE_NAMES = ("stand", "sit", "lie", "walk", "type", "write", "eat", "phone")
 
 
 def pose_for(scene: dict, name: str, lead: bool) -> str:
@@ -358,15 +361,15 @@ def pose_timeline(scene: dict, name: str, lead: bool) -> list:
         return [(0, base)]
     tl = [(len(text[:pos].split()), pose) for pos, pose in marks]
     for i in range(1, len(tl)):  # đang ngồi mà gọi điện thì vẫn ngồi
-        if tl[i][1] == "phone" and tl[i - 1][1] in ("sit", "write", "eat", "phone_sit"):
+        if tl[i][1] == "phone" and tl[i - 1][1] in ("sit", "type", "write", "eat", "phone_sit"):
             tl[i] = (tl[i][0], "phone_sit")
     if tl[0][0] <= 1:  # hành động ngay đầu câu: làm luôn từ đầu cảnh
         tl[0] = (0, tl[0][1])
     else:
         first = tl[0][1]
         if base in STRONG_POSES or base == first:
-            base = "sit" if first in ("write", "eat") or scene.get("location") == "mam_com" else "stand"
-        if first in ("write", "eat") and base == "stand":
+            base = "sit" if first in ("type", "write", "eat") or scene.get("location") == "mam_com" else "stand"
+        if first in ("type", "write", "eat") and base == "stand":
             base = "sit"
         tl.insert(0, (0, base))
     return tl
@@ -1961,7 +1964,7 @@ class SceneRenderer:
                 if a.get("ai") and pose != "lie":  # lắc lư: đi thì lắc theo bước, nói/làm việc thì nhanh hơn
                     if walking:
                         v = math.sin(2 * math.pi * (t * WALK_STEPS_PER_SEC / 2 + a["phase"]))
-                    elif pose in ("write", "eat", "phone"):
+                    elif pose in ("type", "write", "eat", "phone"):
                         v = 0.55 * math.sin(2 * math.pi * t * 2.2 + a["phase"])
                     elif a["speaking"] and talking_g:
                         v = 0.8 * math.sin(2 * math.pi * t * 1.3 + a["phase"])
@@ -1969,7 +1972,7 @@ class SceneRenderer:
                         v = 0.45 * math.sin(2 * math.pi * t * 0.6 + a["phase"])
                     st = AI_SWAY_KEY + int(round((v + 1) / 2 * (len(AI_SWAY) - 1)))
                     bl = False  # ảnh AI không chớp mắt
-                    if pose in ("sit", "write", "eat", "phone") and not walking:  # ngồi/làm việc: nhún nhẹ liên tục
+                    if pose in ("sit", "type", "write", "eat", "phone") and not walking:  # ngồi/làm việc: nhún nhẹ liên tục
                         ab += int(round(5 * abs(math.sin(2 * math.pi * t * 1.1 + a["phase"]))))
                 sp = a["sprites"]
                 spr, (x, y) = sp.get((pose, m, bl, st, gs)) or sp.get((pose, m, bl, st, 0)) or sp[(pose, m, bl, 0, 0)]
@@ -2896,13 +2899,19 @@ TP_POSES = {
     "phone": "standing facing the viewer, holding a smartphone to the ear with one hand, talking on the phone",
     "write": "sitting on a chair at a small wooden desk facing the viewer, writing in a notebook with a pen, looking "
              "down at the notebook, the whole desk and chair are visible",
+    "type": "sitting on an office chair behind a desk, facing the viewer, typing on the keyboard of an open laptop "
+            "that stands on the desk with its back towards the viewer, eyes looking at the laptop screen, focused "
+            "expression, the whole desk is visible",
+    "tired": "exactly the same desk, laptop and chair as in reference image 2: sitting behind the desk facing the "
+             "viewer, exhausted and tired, rubbing the eyes with one hand, eyebrows slanted up, shoulders dropped, "
+             "small sweat drops",
     "eat": "sitting on a small stool at a low round table facing the viewer, holding a bowl of rice and chopsticks, "
            "eating",
     "lie": "lying on his or her back in a simple single bed seen from the side, head on a pillow on the left, "
            "blanket up to the chest, eyes open, the whole bed is visible",
 }
 # Kích thước chuẩn (theo nhân vật tự vẽ): chiều cao khi đứng, khi ngồi; khi nằm thì theo chiều ngang
-TP_POSE_SIZE = {"sit": ("h", 820), "write": ("h", 820), "eat": ("h", 760), "lie": ("w", 940)}
+TP_POSE_SIZE = {"sit": ("h", 820), "write": ("h", 820), "type": ("h", 820), "tired": ("h", 820), "eat": ("h", 760), "lie": ("w", 940)}
 TP_STAND_H = 990
 TP_SERVICE_MODEL = {"gemini": "gemini-3.1-flash-image", "chatgpt": "chatgpt-image-2"}
 
@@ -3273,9 +3282,19 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
         errors = []
         with ThreadPoolExecutor(max_workers=5) as ex:
             for pose, err in ex.map(lambda p: one(p, ref), [p for p in (poses_wanted or TP_POSES)
-                                                             if p != "stand" and p not in have]):
+                                                             if p not in ("stand", "tired") and p not in have]):
                 if err:
                     errors.append(f"{pose}: {err}")
+        if ("tired" in (poses_wanted or TP_POSES) and "tired" not in have
+                and (folder / "type.raw.png").exists()):  # mệt mỏi bên bàn: cùng bàn, cùng laptop với ảnh gõ máy
+            tr = Image.open(folder / "type.raw.png").convert("RGB")
+            k2 = 768 / max(tr.size)
+            tr = tr.resize((int(tr.width * k2), int(tr.height * k2)), Image.LANCZOS)
+            b2 = io.BytesIO()
+            tr.save(b2, "PNG")
+            pose, err = one("tired", ref + [b2.getvalue()])
+            if err:
+                errors.append(f"{pose}: {err}")
         poses = [p for p in TP_POSES if (folder / f"{p}.png").exists()]
         stand = Image.open(folder / "stand.png").convert("RGBA")
         if "talk" in poses:  # nhép miệng: ghép đầu miệng mở lên thân dáng đứng
@@ -3328,9 +3347,15 @@ def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool):
         if mouth and "talk_merged" in aiset:
             return aiset["talk_merged"]
         return aiset["stand"]
+    if pose == "sit" and emotion in ("angry", "shock", "sad") and emotion in aiset:
+        return aiset[emotion]  # cảm xúc mạnh: dùng ảnh có nét mặt đúng thay vì ngồi cười
+    if pose == "type" and emotion in ("sad", "tired") and "tired" in aiset:
+        return aiset["tired"]
     if pose in aiset:
         return aiset[pose]
-    if pose in ("write", "eat") and "sit" in aiset:
+    if pose == "type" and "write" in aiset:
+        return aiset["write"]
+    if pose in ("write", "eat", "type") and "sit" in aiset:
         return aiset["sit"]
     return aiset["stand"]
 
@@ -3453,7 +3478,7 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác:
       "cast": ["tên nhân vật có mặt trong khung hình (có thể rỗng)"],
       "kind": "scene | insert",
       "place": "chỉ với scene - IN ENGLISH: the empty place behind the characters, no people (e.g. 'office corridor on the 14th floor with an elevator door on the left and a glass office door on the right'). Same place = copy the exact same sentence",
-      "poses": {"tên nhân vật": "stand | sit | walk | phone | write | eat | lie"},
+      "poses": {"tên nhân vật": "stand | sit | walk | type | phone | write | eat | lie"},
       "image": "chỉ với insert - IN ENGLISH: exactly what this frame shows: shot type, objects, who, colors. One or two sentences.",
       "same_as": -1,
       "reuse": "",
@@ -3471,7 +3496,8 @@ Quy tắc:
 - "image"/"place" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Tranh insert có nhân vật (kể cả chỉ thấy bàn tay, cánh tay) thì ghi tên nhân vật đó vào "cast" để vẽ đúng quần áo. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
 - "same_as": nếu khung này gần như giống hệt một khung trước đó (cùng cảnh, chỉ đổi lời) thì ghi số thứ tự (bắt đầu từ 0) của khung đó để dùng lại tranh, không thì -1. Dùng lại khoảng 1/4 số khung để tiết kiệm.
 - "reuse": nếu có "Kho tranh đã vẽ" bên dưới và một tranh trong kho đúng với khung này (cùng nhân vật, cùng nơi, cùng hành động) thì ghi mã tranh đó để dùng lại, không phải vẽ mới (tiết kiệm tiền); không có thì chuỗi rỗng. Nên dùng lại tranh trong kho cho các cảnh quen thuộc (vào văn phòng, ngồi bàn làm việc, cận màn hình, chân dung nhân vật...).
-- emotion đúng giọng điệu từng câu. Không emoji."""
+- emotion đúng giọng điệu từng câu VÀ đúng nét mặt nhân vật: mệt, mỏi, buồn, chán, thất vọng = sad; hoảng, sợ, giật mình, khựng lại = shock; tức, bực = angry. Chỉ dùng normal khi nhân vật bình thường hoặc vui.
+- poses: "type" = ngồi gõ máy tính/laptop (code, sửa lỗi, nhìn màn hình); "sit" chỉ là ngồi ghế không làm gì. Không emoji."""
 
 
 def generate_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "") -> dict:
@@ -3517,6 +3543,12 @@ def normalize_story(data) -> dict:
                         if str(v).strip().lower() in POSE_ALIASES}, "actions": [],
               "events": [e for e in (s.get("events") or []) if isinstance(e, dict)],
               "speaker": s.get("speaker"), "cast": s.get("cast") or []}
+        if sc["emotion"] == "normal":  # AI hay để normal (mặt cười) cho câu mệt mỏi/hoảng sợ
+            low = f" {text.lower()} "
+            if any(w in low for w in EMO_WORDS["sad"]):
+                sc["emotion"] = "sad"
+            elif any(w in low for w in EMO_WORDS["shock"]):
+                sc["emotion"] = "shock"
         normalize_cast(sc, chars)
         if not (s.get("cast") or []) and sc["speaker"] == "narrator":
             sc["cast"] = []  # khung chỉ có đồ vật
@@ -3533,6 +3565,8 @@ def normalize_story(data) -> dict:
 
 
 MAX_INSERT_SHARE = 0.35
+EMO_WORDS = {"sad": ("mệt", "mỏi", "kiệt sức", "uể oải", "buồn", "chán", "thất vọng", "thở dài", "rã rời", "bơ phờ"),
+             "shock": ("hoảng", "giật mình", "khựng", "sững", "toát mồ hôi", "lạnh sống lưng", "tái mặt", "run ")}
 
 
 def balance_shots(shots: list):
@@ -3906,9 +3940,13 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
         speaking = sc.get("speaker") == nm
         lead = sc.get("speaker") == "narrator" and nm == names[0]
         emo = sc["emotion"] if (speaking or lead) else "normal"
+        ai = ai_sets.get(c.get("ai_id"))
+        pose, tl = pose_for(sc, nm, speaking or lead), pose_timeline(sc, nm, speaking or lead)
+        if not ai:  # nhân vật tự vẽ không có dáng gõ máy: dùng dáng ngồi bàn viết
+            pose = "write" if pose == "type" else pose
+            tl = [(w, "write" if p == "type" else p) for w, p in tl]
         out.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
-                    "pose": pose_for(sc, nm, speaking or lead), "timeline": pose_timeline(sc, nm, speaking or lead),
-                    "ai": ai_sets.get(c.get("ai_id"))})
+                    "pose": pose, "timeline": tl, "ai": ai})
     return out
 
 
@@ -4224,7 +4262,7 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         used = {n for sc in story["shots"] for n in sc.get("cast", [])}
         need = [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
         if need:
-            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (11 tư thế): " + ", ".join(c["name"] for c in need)
+            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (13 tư thế): " + ", ".join(c["name"] for c in need)
                             + " (lưu lại để lần sau dùng tiếp)...")
             from concurrent.futures import ThreadPoolExecutor
 
@@ -4375,7 +4413,7 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     </div>
     <label for="c_age">Tuổi</label><input id="c_age" inputmode="numeric" maxlength="3" placeholder="25">
     <label for="c_desc">Ngoại hình, quần áo</label><textarea id="c_desc" style="min-height:80px" maxlength="600" placeholder="VD: tóc đen ngắn, áo len xanh dương cổ chữ V, quần jean, đeo balo xanh lá"></textarea>
-    <button id="c_make" type="button" class="sec">Tạo nhân vật (11 tư thế, khoảng 3-5 phút)</button><div id="c_msg" class="hint"></div>
+    <button id="c_make" type="button" class="sec">Tạo nhân vật (13 tư thế, khoảng 3-5 phút)</button><div id="c_msg" class="hint"></div>
   </details>
 </details></div>
 <div class="card"><details id="cfg"><summary>Cài đặt API &amp; Telegram</summary>

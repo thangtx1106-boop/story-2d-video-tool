@@ -132,7 +132,43 @@ def build_job() -> dict:
     }
 
 
+def add_preview():
+    """PREVIEW=yes: in ảnh ghép vài khung của video vào log (để kiểm tra từ xa)."""
+    if (os.environ.get("PREVIEW") or "").lower() not in ("yes", "1", "true"):
+        return
+    import base64
+    import subprocess
+    send = app.tg_send_video
+
+    def wrapped(token, chat_id, path, caption):
+        try:
+            dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                        "csv=p=0", path], capture_output=True, text=True).stdout or 0)
+            n = 12
+            ims = []
+            for i in range(n):
+                out = f"/tmp/pv_{i}.jpg"
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{dur * (i + 0.5) / n:.2f}", "-i", path,
+                                "-frames:v", "1", "-vf", "scale=240:-1", out], check=False)
+                if os.path.exists(out):
+                    ims.append(app.Image.open(out).convert("RGB"))
+            if ims:
+                w, h = ims[0].size
+                sheet = app.Image.new("RGB", (w * 6, h * ((len(ims) + 5) // 6)), (0, 0, 0))
+                for i, im in enumerate(ims):
+                    sheet.paste(im, ((i % 6) * w, (i // 6) * h))
+                sheet.save("/tmp/pv.jpg", quality=70)
+                print("IMG_BEGIN")
+                print(base64.b64encode(open("/tmp/pv.jpg", "rb").read()).decode())
+                print("IMG_END")
+        except Exception as e:
+            print("preview lỗi:", e)
+        return send(token, chat_id, path, caption)
+    app.tg_send_video = wrapped
+
+
 def main():
+    add_preview()
     job = build_job()
     if job["topic"] and job["telegram_bot_token"] and job["telegram_chat_id"]:
         app.tg_send_message(job["telegram_bot_token"], job["telegram_chat_id"],
