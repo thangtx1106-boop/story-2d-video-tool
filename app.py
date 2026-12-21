@@ -1593,6 +1593,7 @@ class SceneRenderer:
         fl = ImageDraw.Draw(self.insert_bg)
         fl.ellipse([W // 2 - 300, 1060, W // 2 + 300, 1150], fill=tuple(int(c * 0.85) for c in c1))
         self.sub_cache = {}
+        self.overlay = None  # kiểu tranh từng câu: lớp chữ riêng (phụ đề chạy chữ vàng, đồng hồ)
 
         base = fit_cover(photo.convert("RGB"), W, H) if photo is not None else bg.copy()
         if photo is not None:  # làm tối nhẹ trên/dưới để chữ dễ đọc
@@ -2021,6 +2022,8 @@ class SceneRenderer:
                 img = img.filter(ImageFilter.GaussianBlur(14 * (1 - dt / 0.12)))
             break
 
+        if self.overlay is not None:
+            return self.overlay(img, t)
         # UI
         if self.time_chip is not None:
             k = ease_out_back(min(1.0, t / 0.45))
@@ -3197,7 +3200,8 @@ def make_char_sheet(folder: Path) -> bytes:
     return b.getvalue()
 
 
-def build_character(meta: dict, key: str, service: str = "auto", log=print, poses_wanted=None) -> dict:
+def build_character(meta: dict, key: str, service: str = "auto", log=print, poses_wanted=None,
+                    keep_existing: bool = False) -> dict:
     """Tạo bộ tư thế cho một nhân vật, tách nền, lưu vào Volume. Ảnh lỗi thì thử lại 1 lần, vẫn lỗi thì bỏ qua."""
     import io
     from concurrent.futures import ThreadPoolExecutor
@@ -3205,8 +3209,10 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
     cid = meta["id"]
     folder = Path(ASSETS_DIR, AI_CHAR_DIR, cid)
     folder.mkdir(parents=True, exist_ok=True)
-    meta.update(status="working", error="", progress="đang vẽ dáng gốc", poses=[])
-    _save_meta(meta)
+    have = {p for p in TP_POSES if (folder / f"{p}.png").exists()} if keep_existing else set()
+    if not keep_existing:
+        meta.update(status="working", error="", progress="đang vẽ dáng gốc", poses=[])
+        _save_meta(meta)
 
     def one(pose, refs):
         err = None
@@ -3228,9 +3234,10 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
         return pose, f"{type(err).__name__}: {str(err)[:200]}"
 
     try:
-        pose, err = one("stand", None)
-        if err:
-            raise TopAPIError(f"Không vẽ được dáng gốc: {err}")
+        if "stand" not in have or not (folder / "stand.raw.png").exists():
+            pose, err = one("stand", None)
+            if err:
+                raise TopAPIError(f"Không vẽ được dáng gốc: {err}")
         master = Image.open(folder / "stand.raw.png").convert("RGB")
         k = 768 / max(master.size)
         master = master.resize((int(master.width * k), int(master.height * k)), Image.LANCZOS)
@@ -3241,7 +3248,8 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
         _save_meta(meta)
         errors = []
         with ThreadPoolExecutor(max_workers=5) as ex:
-            for pose, err in ex.map(lambda p: one(p, ref), [p for p in (poses_wanted or TP_POSES) if p != "stand"]):
+            for pose, err in ex.map(lambda p: one(p, ref), [p for p in (poses_wanted or TP_POSES)
+                                                             if p != "stand" and p not in have]):
                 if err:
                     errors.append(f"{pose}: {err}")
         poses = [p for p in TP_POSES if (folder / f"{p}.png").exists()]
@@ -3419,7 +3427,10 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác:
       "emotion": "normal | angry | shock | sad",
       "highlight": "MỘT từ nằm trong text để tô vàng (từ quan trọng nhất, ưu tiên con số)",
       "cast": ["tên nhân vật có mặt trong khung hình (có thể rỗng)"],
-      "image": "IN ENGLISH: exactly what this frame shows: shot type, who does what, where, key objects. One or two sentences.",
+      "kind": "scene | insert",
+      "place": "chỉ với scene - IN ENGLISH: the empty place behind the characters, no people (e.g. 'office corridor on the 14th floor with an elevator door on the left and a glass office door on the right'). Same place = copy the exact same sentence",
+      "poses": {"tên nhân vật": "stand | sit | walk | phone | write | eat | lie"},
+      "image": "chỉ với insert - IN ENGLISH: exactly what this frame shows: shot type, objects, who, colors. One or two sentences.",
       "same_as": -1,
       "reuse": "",
       "time_label": "chỉ khi câu nói tới giờ: ví dụ 08:58 SÁNG; không thì chuỗi rỗng",
@@ -3430,8 +3441,10 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác:
 Quy tắc:
 - 20 đến 32 shots, tổng khoảng 50-80 giây. Ngôi kể thứ hai ("bạn") như kể lại một ngày, giọng kể cuốn, chi tiết đời thường cụ thể (giờ giấc, con số, đồ vật), có cao trào và twist ở cuối, câu cuối kêu gọi theo dõi.
 - Một câu dài thì tách thành nhiều shot liên tiếp, mỗi shot một khung khác nhau.
-- Đổi kiểu khung liên tục như video kể chuyện chuyên nghiệp: toàn cảnh nơi chốn có nhân vật; trung cảnh nhân vật đang làm việc; cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nhân vật nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
-- "image" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
+- Hai loại khung, xen kẽ nhau:
+  * "scene" (khoảng 60% số khung): nhân vật CHUYỂN ĐỘNG trên nền một nơi chốn: đi vào, đứng nói, ngồi làm việc, gọi điện, ghi chép, ăn, nằm. Ghi "place" (nền trống, không người) và "poses" đúng hành động trong câu. Nhiều khung liên tiếp ở cùng nơi thì chép y nguyên "place".
+  * "insert" (khoảng 40%): tranh vẽ riêng: cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
+- "image"/"place" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
 - "same_as": nếu khung này gần như giống hệt một khung trước đó (cùng cảnh, chỉ đổi lời) thì ghi số thứ tự (bắt đầu từ 0) của khung đó để dùng lại tranh, không thì -1. Dùng lại khoảng 1/4 số khung để tiết kiệm.
 - "reuse": nếu có "Kho tranh đã vẽ" bên dưới và một tranh trong kho đúng với khung này (cùng nhân vật, cùng nơi, cùng hành động) thì ghi mã tranh đó để dùng lại, không phải vẽ mới (tiết kiệm tiền); không có thì chuỗi rỗng. Nên dùng lại tranh trong kho cho các cảnh quen thuộc (vào văn phòng, ngồi bàn làm việc, cận màn hình, chân dung nhân vật...).
 - emotion đúng giọng điệu từng câu. Không emoji."""
@@ -3473,6 +3486,12 @@ def normalize_story(data) -> dict:
               "same_as": same if 0 <= same < len(shots) else -1,
               "reuse": re.sub(r"[^0-9a-f]", "", str(s.get("reuse") or "").lower())[:16],
               "time_label": str(s.get("time_label") or "").strip()[:30], "sign": str(s.get("sign") or "").strip()[:24],
+              "kind": "scene" if str(s.get("kind") or "").strip().lower() == "scene" and str(s.get("place") or "").strip()
+              else "insert", "place": str(s.get("place") or "").strip()[:300],
+              "poses": {str(k).strip(): POSE_ALIASES[str(v).strip().lower()] for k, v in (
+                  s.get("poses").items() if isinstance(s.get("poses"), dict) else [])
+                        if str(v).strip().lower() in POSE_ALIASES}, "actions": [],
+              "events": [e for e in (s.get("events") or []) if isinstance(e, dict)],
               "speaker": s.get("speaker"), "cast": s.get("cast") or []}
         normalize_cast(sc, chars)
         if not (s.get("cast") or []) and sc["speaker"] == "narrator":
@@ -3499,7 +3518,8 @@ TP_SHOT_STYLE = ("flat 2D vector cartoon illustration, a frame from a TikTok sto
 
 def shot_prompt(story: dict, sc: dict, ref_names: list) -> str:
     chars = {c["name"]: c for c in story["characters"]}
-    parts = [f"Frame: {sc['image'] or sc['voice_text']}"]
+    what = sc["image"] or (f"{sc['place']}. {sc['voice_text']}" if sc.get("place") else sc["voice_text"])
+    parts = [f"Frame: {what}"]
     who = []
     for i, n in enumerate(ref_names):
         c = chars.get(n, {})
@@ -3523,7 +3543,8 @@ def gen_story_images(story: dict, key: str, service: str, workdir: str, refs: di
     """Vẽ song song các khung (bỏ qua khung dùng lại). refs: {tên nhân vật: bytes ảnh gốc}. Trả về {i: path}."""
     from concurrent.futures import ThreadPoolExecutor
 
-    todo = [i for i, sc in enumerate(story["shots"]) if sc["same_as"] < 0 and not sc.get("reuse")]
+    todo = [i for i, sc in enumerate(story["shots"]) if sc["same_as"] < 0 and not sc.get("reuse")
+            and (sc.get("kind") != "scene" or sc.get("needs_image"))]
 
     def work(i):
         sc = story["shots"][i]
@@ -3553,7 +3574,7 @@ def gen_story_images(story: dict, key: str, service: str, workdir: str, refs: di
 
     out, errors = {}, []
     for i, sc in enumerate(story["shots"]):  # tranh lấy từ kho
-        if sc.get("reuse") and sc["same_as"] < 0:
+        if sc.get("reuse") and sc["same_as"] < 0 and sc.get("kind") != "scene":
             f = Path(ASSETS_DIR, SHOT_DIR, f"{sc['reuse']}.jpg")
             if f.exists():
                 out[i] = str(f)
@@ -3561,7 +3582,7 @@ def gen_story_images(story: dict, key: str, service: str, workdir: str, refs: di
                 todo.append(i)
                 sc["reuse"] = ""
     todo.sort()
-    if len(todo) < len([s for s in story["shots"] if s["same_as"] < 0]):
+    if any(s_.get("reuse") for s_ in story["shots"]):
         log(f"Dùng lại {len([s for s in story['shots'] if s.get('reuse')])} tranh trong kho, vẽ mới {len(todo)} tranh")
     with ThreadPoolExecutor(max_workers=6) as ex:
         for i, path, err in ex.map(work, todo):
@@ -3571,7 +3592,7 @@ def gen_story_images(story: dict, key: str, service: str, workdir: str, refs: di
                 errors.append(f"khung {i + 1}: {type(err).__name__}: {str(err)[:160]}")
     if errors:
         log(f"Vẽ lỗi {len(errors)}/{len(todo)} khung (dùng lại khung trước): " + errors[0])
-    if not out:
+    if not out and todo:
         raise TopAPIError("Không vẽ được khung nào. " + (errors[0] if errors else ""))
     try:
         assets_volume.commit()
@@ -3636,54 +3657,73 @@ def library_hint(char_ids: list, limit: int = 60) -> tuple:
 SUB_BOTTOM_Y = 1590  # tâm phụ đề (khoảng 83% chiều cao, như video mẫu)
 
 
-def story_subtitle(text: str, highlight: str):
-    """Phụ đề 2 dòng chữ trắng viền đen dày, một từ tô vàng."""
-    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    words = text.split()
-    hl = _norm(highlight) if highlight else ""
-    if not hl:  # không có: ưu tiên con số, không thì từ dài nhất
-        nums = [w for w in words if any(ch.isdigit() for ch in w)]
-        hl = _norm(nums[0] if nums else max(words, key=len))
-    hl_words = set(hl.split())
-    for size in (78, 70, 62, 56, 50):
-        font = load_font(size)
-        space = probe.textlength(" ", font=font)
-        lines, cur, cur_w = [], [], 0.0
-        for w in words:
-            ww = probe.textlength(w, font=font)
-            if cur and cur_w + space + ww > W - 150:
+class StorySubtitle:
+    """Phụ đề 2 dòng chữ trắng viền đen dày; chữ đang đọc tô vàng (chạy theo giọng)."""
+
+    def __init__(self, text: str, words: list):
+        probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+        self.toks = text.split()
+        for size in (78, 70, 62, 56, 50):
+            font = load_font(size)
+            space = probe.textlength(" ", font=font)
+            lines, cur, cur_w = [], [], 0.0
+            for j, w in enumerate(self.toks):
+                ww = probe.textlength(w, font=font)
+                if cur and cur_w + space + ww > W - 150:
+                    lines.append(cur)
+                    cur, cur_w = [], 0.0
+                cur.append((j, w, ww))
+                cur_w += (space if len(cur) > 1 else 0) + ww
+            if cur:
                 lines.append(cur)
-                cur, cur_w = [], 0.0
-            cur.append((w, ww))
-            cur_w += (space if len(cur) > 1 else 0) + ww
-        if cur:
-            lines.append(cur)
-        if len(lines) <= 2:
-            break
-    lh = int(size * 1.22)
-    img = Image.new("RGBA", (W, lh * len(lines) + 40), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    y = 20 + lh // 2
-    for line in lines:
-        x = (W - (sum(ww for _, ww in line) + space * (len(line) - 1))) / 2
-        for w, ww in line:
-            col = (255, 214, 40) if _norm(w) in hl_words else (255, 255, 255)
-            d.text((x + 3, y + 5), w, font=font, fill=(0, 0, 0, 120), stroke_width=11, stroke_fill=(0, 0, 0, 120),
-                   anchor="lm")
-            d.text((x, y), w, font=font, fill=col, stroke_width=11, stroke_fill=(18, 16, 20), anchor="lm")
-            x += ww + space
-        y += lh
-    return img
+            if len(lines) <= 2:
+                break
+        self.font, self.space, self.lines, self.size = font, space, lines, size
+        # thời điểm bắt đầu từng chữ trong text (theo mốc giọng đọc nếu có)
+        n = len(self.toks)
+        if words and len(words) == n:
+            self.starts = [w["start"] for w in words]
+        elif words:
+            self.starts = [words[min(len(words) - 1, int(j * len(words) / n))]["start"] for j in range(n)]
+        else:
+            self.starts = None
+        self.cache = {}
+
+    def current(self, t: float, dur: float) -> int:
+        if self.starts is None:
+            return min(len(self.toks) - 1, int(t / max(0.1, dur - 0.3) * len(self.toks)))
+        wi = 0
+        for j, st in enumerate(self.starts):
+            if t >= st - 0.03:
+                wi = j
+        return wi
+
+    def image(self, wi: int):
+        if wi in self.cache:
+            return self.cache[wi]
+        lh = int(self.size * 1.22)
+        img = Image.new("RGBA", (W, lh * len(self.lines) + 40), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        y = 20 + lh // 2
+        for line in self.lines:
+            x = (W - (sum(ww for _, _, ww in line) + self.space * (len(line) - 1))) / 2
+            for j, w, ww in line:
+                col = (255, 214, 40) if j == wi else (255, 255, 255)
+                d.text((x + 3, y + 5), w, font=self.font, fill=(0, 0, 0, 120), stroke_width=11,
+                       stroke_fill=(0, 0, 0, 120), anchor="lm")
+                d.text((x, y), w, font=self.font, fill=col, stroke_width=11, stroke_fill=(18, 16, 20), anchor="lm")
+                x += ww + self.space
+            y += lh
+        self.cache[wi] = img
+        return img
 
 
-class ShotRenderer:
-    """Một khung tranh tĩnh: đẩy máy nhẹ, phụ đề, đồng hồ / biển nếu có."""
+class StoryOverlay:
+    """Lớp chữ chung cho mọi khung: đồng hồ / biển + phụ đề chạy chữ vàng."""
 
-    def __init__(self, img, sc: dict, dur: float, idx: int):
+    def __init__(self, sc: dict, words: list, dur: float):
         self.dur = dur
-        self.idx = idx
-        self.img = img
-        self.sub = story_subtitle(sc["voice_text"], sc.get("highlight", ""))
+        self.sub = StorySubtitle(sc["voice_text"], words)
         self.chip = self.clock = None
         if sc.get("time_label") or sc.get("sign"):
             chip, clock = make_time_chip(sc.get("time_label") or sc.get("sign"))
@@ -3691,71 +3731,181 @@ class ShotRenderer:
                 k = (W - 80) / chip.width
                 chip = chip.resize((W - 80, int(chip.height * k)), Image.LANCZOS)
             self.chip, self.clock = chip, clock
+        self.anim_chip = not sc.get("chip_static")
+
+    def __call__(self, img, t):
+        if self.chip is not None:
+            k = ease_out_back(min(1.0, t / 0.35)) if self.anim_chip else 1.0
+            c = self.chip
+            if self.clock:
+                img.paste(c, (W // 2 - c.width // 2, int(-c.height + (120 + c.height) * k)), c)
+            else:
+                img.paste(c, (int(-c.width + (50 + c.width) * k), 330), c)
+        s = self.sub.image(self.sub.current(t, self.dur))
+        img.paste(s, (W // 2 - s.width // 2, SUB_BOTTOM_Y - s.height // 2), s)
+        return img
+
+
+class ShotRenderer:
+    """Khung tranh vẽ sẵn (cận đồ vật, chân dung...): máy đẩy nhẹ, rung khi sốc, nhún nhẹ như đang thở."""
+
+    def __init__(self, img, sc: dict, dur: float, idx: int, overlay):
+        self.dur = dur
+        self.img = img
+        self.overlay = overlay
         self.zoom_in = idx % 3 != 2
         self.shake = sc["emotion"] in ("shock", "angry")
         self.rng = random.Random(idx)
 
     def frame(self, t):
         p = ease_in_out(min(1.0, t / max(0.5, self.dur)))
-        z = 1.0 + 0.045 * (p if self.zoom_in else 1 - p)
+        z = 1.0 + 0.06 * (p if self.zoom_in else 1 - p)
         if t < 0.18:  # nảy nhẹ lúc vào khung
-            z += 0.03 * (1 - t / 0.18) ** 2
+            z += 0.035 * (1 - t / 0.18) ** 2
+        z = max(1.0, z + 0.006 * math.sin(2 * math.pi * t * 0.9))  # nhịp thở
         cw, ch = W / z, H / z
         sx = sy = 0.0
-        if self.shake and t < 0.45:
-            a = 10 * (1 - t / 0.45)
+        if self.shake and t < 0.5:
+            a = 12 * (1 - t / 0.5)
             sx, sy = self.rng.uniform(-a, a), self.rng.uniform(-a, a)
         x0 = min(max(0.0, (W - cw) / 2 + sx), W - cw)
         y0 = min(max(0.0, (H - ch) * 0.45 + sy), H - ch)
         img = self.img.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
-        if self.chip is not None:
-            k = ease_out_back(min(1.0, t / 0.35))
-            c = self.chip
-            if self.clock:
-                img.paste(c, (W // 2 - c.width // 2, int(-c.height + (120 + c.height) * k)), c)
-            else:
-                img.paste(c, (int(-c.width + (50 + c.width) * k), 330), c)
-        s = self.sub
-        k = min(1.0, t / 0.12)
-        if k < 1:
-            sc_ = 0.9 + 0.1 * ease_out_back(k)
-            s = s.resize((max(1, int(s.width * sc_)), max(1, int(s.height * sc_))), Image.BILINEAR)
-        img.paste(s, (W // 2 - s.width // 2, SUB_BOTTOM_Y - s.height // 2), s)
-        return img
+        return self.overlay(img, t)
+
+
+def place_key(place: str) -> str:
+    import hashlib
+
+    return "place_" + hashlib.md5(re.sub(r"\s+", " ", place.strip().lower()).encode()).hexdigest()[:12]
+
+
+def place_backgrounds(story: dict, key: str, service: str, log=print) -> dict:
+    """Nền (không người) cho các khung cảnh rộng, lưu /assets/bg_tp/place_<mã>.png để video sau dùng lại."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    folder = Path(ASSETS_DIR, TP_BG_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    places = {}
+    for sc in story["shots"]:
+        if sc.get("kind") == "scene" and sc.get("place"):
+            places.setdefault(place_key(sc["place"]), sc["place"])
+    todo = [(k, p) for k, p in places.items() if not (folder / f"{k}.png").exists()]
+
+    def work(item):
+        k, p = item
+        try:
+            import io
+
+            raw = topapi_image(key, f"{p}. {TP_BG_STYLE}", aspect="9:16", service=service, log=log)
+            fit_cover(Image.open(io.BytesIO(raw)).convert("RGB"), W, H).save(folder / f"{k}.png")
+            try:
+                shots_store[k] = {"id": k, "place": p, "created": time.time()}
+            except Exception:
+                pass
+            return k, None
+        except Exception as e:
+            return k, f"{type(e).__name__}: {str(e)[:160]}"
+    if todo:
+        log(f"Vẽ {len(todo)} nền mới, dùng lại {len(places) - len(todo)} nền đã lưu")
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for k, err in ex.map(work, todo):
+                if err:
+                    log(f"Nền lỗi: {err}")
+    out = {}
+    for k in places:
+        f = folder / f"{k}.png"
+        if f.exists():
+            out[k] = Image.open(f).convert("RGB")
+    return out
+
+
+def places_hint(limit: int = 30) -> str:
+    items = []
+    try:
+        for k in shots_store.keys():
+            if str(k).startswith("place_"):
+                m = shots_store.get(k)
+                if isinstance(m, dict) and m.get("place"):
+                    items.append(m)
+    except Exception:
+        return ""
+    items = sorted(items, key=lambda m: -m.get("created", 0))[:limit]
+    if not items:
+        return ""
+    return ("Nơi đã vẽ nền (cảnh ở nơi giống vậy thì chép y nguyên câu mô tả vào place để dùng lại nền, khỏi vẽ mới):\n"
+            + "\n".join(f"- {m['place']}" for m in items))
+
+
+def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
+    chars = {c["name"]: c for c in story["characters"]}
+    out = []
+    names = [n for n in sc.get("cast", []) if n in chars][:3]
+    for nm in names:
+        c = chars[nm]
+        speaking = sc.get("speaker") == nm
+        lead = sc.get("speaker") == "narrator" and nm == names[0]
+        emo = sc["emotion"] if (speaking or lead) else "normal"
+        out.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
+                    "pose": pose_for(sc, nm, speaking or lead), "timeline": pose_timeline(sc, nm, speaking or lead),
+                    "ai": ai_sets.get(c.get("ai_id"))})
+    return out
 
 
 def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
-                 music_on: bool = True) -> str:
+                 music_on: bool = True, places: dict = None, ai_sets: dict = None) -> str:
     shots = story["shots"]
+    places = places or {}
+    ai_sets = ai_sets or {}
     clips, emos, sfx = [], [], []
     last = None
+    prev_chip = None
     for i, sc in enumerate(shots):
-        src = images.get(sc["same_as"] if sc["same_as"] >= 0 else i) or images.get(i)
-        if src is None:
-            src = last
-        if src is None:  # khung đầu lỗi: lấy khung vẽ được đầu tiên
-            src = images[min(images)]
-        last = src
-        img = Image.open(src).convert("RGB")
-        if img.size != (W, H):
-            img = fit_cover(img, W, H)
         sdir = os.path.join(workdir, f"shot_{i:02d}")
         os.makedirs(sdir, exist_ok=True)
         audio = os.path.join(sdir, "voice.mp3")
         if tts is synth_voice:
             v, shift = speaker_voice(story, sc, voice)
-            synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift)
+            raw_words = synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift) or []
         else:
-            tts(sc["voice_text"], voice, audio, sc["emotion"])
-        dur = media_duration(audio) + 0.25
+            raw_words = tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
+        adur = media_duration(audio)
+        dur = adur + 0.25
+        env = audio_envelope(audio)
+        words = pick_words(sc["voice_text"], raw_words, env, adur)
         sc["event_marks"] = detect_events(sc)
-        n_words = max(1, len(sc["voice_text"].split()))
-        sfx.append([(dur * wi / n_words, kind) for wi, kind in sc["event_marks"]])
+        chip = sc.get("time_label") or sc.get("sign")
+        sc["chip_static"] = bool(chip) and chip == prev_chip  # cùng đồng hồ với khung trước: không trượt vào lại
+        prev_chip = chip
+        overlay = StoryOverlay(sc, words, dur)
+        bg = places.get(place_key(sc["place"])) if sc.get("kind") == "scene" and sc.get("place") else None
+        cast = story_cast(story, sc, ai_sets) if bg is not None else []
+        if bg is not None and cast and all(a["ai"] for a in cast):
+            scn = {**sc, "overlay_text": "", "time_label": "", "location": "", "dark": False}
+            r = SceneRenderer(bg, "van_phong", scn, i, len(shots), cast[0]["tag"], words, dur, None, env, None, cast)
+            r.overlay = overlay
+            sfx.append([(te, kind) for te, kind, _, _ in r.events])
+        else:
+            src = images.get(sc["same_as"] if sc["same_as"] >= 0 else i) or images.get(i)
+            if src is None and bg is not None:
+                img = bg
+            else:
+                src = src or last or (images[min(images)] if images else None)
+                if src is None:
+                    raise TopAPIError("Không có tranh nào để dựng khung")
+                last = src
+                img = Image.open(src).convert("RGB")
+                if img.size != (W, H):
+                    img = fit_cover(img, W, H)
+            r = ShotRenderer(img, sc, dur, i, overlay)
+            n_words = max(1, len(sc["voice_text"].split()))
+            sfx.append([(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, kind)
+                        for wi, kind in sc["event_marks"]])
         clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(ShotRenderer(img, sc, dur, i), audio, clip, dur)
+        build_scene_video(r, audio, clip, dur)
         clips.append(clip)
         emos.append(sc["emotion"])
-        log(f"Khung {i + 1}/{len(shots)}: {dur:.1f}s")
+        log(f"Khung {i + 1}/{len(shots)} ({'cảnh động' if isinstance(r, SceneRenderer) else 'tranh'}): {dur:.1f}s")
     final = os.path.join(workdir, "final.mp4")
     concat_videos(clips, final, workdir, emos, music_on=music_on, genre=story.get("genre") or "", log=log,
                   scene_sfx=sfx, xfade=0.06)
@@ -3911,12 +4061,61 @@ def make_video(job: dict):
         raise
 
 
+def ensure_poses(story: dict, key: str, service: str, log=print):
+    """Nhân vật đã lưu nhưng còn thiếu tư thế (tạo kiểu cũ): vẽ thêm phần thiếu, giữ nguyên dáng gốc."""
+    for c in story["characters"]:
+        m = _char_meta(c.get("ai_id")) if c.get("ai_id") else None
+        if m and len(m.get("poses") or []) < len(TP_POSES):
+            try:
+                build_character(m, key, service, keep_existing=True)
+            except Exception as e:
+                log(f"Không vẽ thêm được tư thế cho {c['name']}: {str(e)[:150]}")
+
+
+def prepare_story_actors(story: dict) -> dict:
+    """Ảnh tư thế của nhân vật đã lưu; khung "scene" thiếu nhân vật AI thì đánh dấu để vẽ thành tranh."""
+    ai_sets = {}
+    for c in story["characters"]:
+        if c.get("ai_id"):
+            s_ = load_ai_char(c["ai_id"])
+            if s_:
+                ai_sets[c["ai_id"]] = s_
+    chars = {c["name"]: c for c in story["characters"]}
+    for sc in story["shots"]:
+        if sc.get("kind") == "scene":
+            sc["needs_image"] = any(ai_sets.get(chars.get(n, {}).get("ai_id")) is None for n in sc.get("cast", []))
+    return ai_sets
+
+
+def draw_story_assets(story: dict, key: str, service: str, wd: str, refs: dict, log=print):
+    """Vẽ tranh các khung "insert" và nền các nơi chốn cùng lúc."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_img = ex.submit(gen_story_images, story, key, service, wd, refs, log)
+        f_bg = ex.submit(place_backgrounds, story, key, service, log)
+        places = f_bg.result()
+        images = f_img.result()
+    for sc in story["shots"]:  # nền lỗi: khung đó vẽ thành tranh luôn
+        if sc.get("kind") == "scene" and place_key(sc["place"]) not in places and not sc.get("needs_image"):
+            sc["needs_image"] = True
+            try:
+                images.update(gen_story_images({**story, "shots": [dict(x, same_as=-1, reuse="") if x is sc else
+                                                                     dict(x, kind="scene", needs_image=False)
+                                                                     for x in story["shots"]]}, key, service, wd, refs,
+                                               log))
+            except Exception as e:
+                log(f"Không vẽ được khung thay nền: {str(e)[:150]}")
+    return images, places
+
+
 def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started: float) -> dict:
     """Video kiểu tranh minh hoạ từng câu (giống video mẫu)."""
     token, chat_id = job.get("telegram_bot_token", ""), job.get("telegram_chat_id", "")
     setting = job.get("setting", "van_phong")
     voice = job.get("voice", "vi-VN-HoaiMyNeural")
     lib_text, _ = library_hint([m["id"] for m in picked])
+    lib_text = "\n".join(x for x in (lib_text, places_hint()) if x)
     t = job["topic"].strip()
     if t.startswith(("{", "[")):
         story = normalize_story(parse_json_loose(t))
@@ -3931,14 +4130,14 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         used = {n for sc in story["shots"] for n in sc.get("cast", [])}
         need = [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
         if need:
-            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới: " + ", ".join(c["name"] for c in need)
+            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (11 tư thế): " + ", ".join(c["name"] for c in need)
                             + " (lưu lại để lần sau dùng tiếp)...")
             from concurrent.futures import ThreadPoolExecutor
 
             def mk(c):
                 meta = new_char_meta(c["name"], c.get("gender", ""), c.get("age", ""), c.get("desc", ""), auto=True)
                 try:
-                    build_character(meta, tp_key, tp_service, poses_wanted=["stand"])
+                    build_character(meta, tp_key, tp_service)
                     return c, meta, None
                 except Exception as e:
                     return c, meta, e
@@ -3948,12 +4147,15 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
                         c["ai_id"] = meta["id"]
                     else:
                         notes.append(f"Không vẽ được nhân vật {c['name']}: {str(err)[:200]}")
+    ensure_poses(story, tp_key, tp_service, notes.append)
     refs = story_refs(story)
-    n_new = len([s_ for s_ in story["shots"] if s_["same_as"] < 0 and not s_.get("reuse")])
-    tg_send_message(token, chat_id, f"Kịch bản xong ({len(story['shots'])} câu). Đang vẽ {n_new} tranh bằng TopAPI...")
+    ai_sets = prepare_story_actors(story)
+    n_new = len([s_ for s_ in story["shots"] if s_["same_as"] < 0 and not s_.get("reuse")
+                 and (s_.get("kind") != "scene" or s_.get("needs_image"))])
+    tg_send_message(token, chat_id, f"Kịch bản xong ({len(story['shots'])} câu). Đang vẽ {n_new} tranh và nền bằng TopAPI...")
     with tempfile.TemporaryDirectory() as wd:
         logs = []
-        images = gen_story_images(story, tp_key, tp_service, wd, refs, log=logs.append)
+        images, places = draw_story_assets(story, tp_key, tp_service, wd, refs, log=logs.append)
         notes += logs
         tts_log = []
         if job.get("tts_provider") == "omnivoice":
@@ -3961,13 +4163,15 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         else:
             tts = make_tts(job, log=tts_log.append)
         try:
-            final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off")
+            final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
+                                 places=places, ai_sets=ai_sets)
         except EdgeTTSError as e:
             notes.append(f"Giọng Edge lỗi nên dùng OmniVoice: {str(e)[:200]}")
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
             if tts is synth_voice:
                 raise
-            final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off")
+            final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
+                                 places=places, ai_sets=ai_sets)
         notes += tts_log
         size_mb = os.path.getsize(final) / 1024 / 1024
         dur = media_duration(final)
@@ -4297,35 +4501,32 @@ DEMO_STORY = {
         {"name": "Hùng", "gender": "male", "age": 35,
          "look": "round glasses, short messy black hair, mustard yellow sweater, big red over-ear headphones"}],
     "shots": [
-        {"text": "08 giờ 58 phút sáng.", "speaker": "narrator", "highlight": "58", "cast": ["Minh"],
-         "time_label": "08:58 SÁNG", "image": "Wide shot of an office corridor: elevator door on the left, glass "
-         "office door on the right, a card reader on the wall, potted plant. Minh steps out of the elevator holding his "
-         "staff card toward the reader."},
+        {"text": "08 giờ 58 phút sáng.", "speaker": "narrator", "highlight": "58", "cast": ["Minh"], "kind": "scene",
+         "time_label": "08:58 SÁNG", "place": "office corridor on the 14th floor: a dark elevator door on the left, a glass office door on the right, a card reader on the wall, a potted plant", "poses": {"Minh": "walk"}},
         {"text": "Bạn quẹt thẻ nhân viên, bước vào văn phòng.", "speaker": "narrator", "highlight": "vào",
-         "cast": ["Minh"], "same_as": 0, "time_label": "08:58 SÁNG"},
+         "cast": ["Minh"], "kind": "scene", "time_label": "08:58 SÁNG", "place": "office corridor on the 14th floor: a dark elevator door on the left, a glass office door on the right, a card reader on the wall, a potted plant", "poses": {"Minh": "stand"}},
         {"text": "Máy chấm công kêu một tiếng bíp ngắn.", "speaker": "narrator", "highlight": "bíp", "cast": [],
-         "image": "Close-up: a hand in a blue sleeve holds a staff ID card against a dark card reader on a light grey "
-                  "wall, the reader glows green with a check mark icon and sound waves."},
+         "kind": "insert", "image": "Close-up: a hand in a blue sleeve holds a staff ID card against a dark card reader "
+                                    "on a light grey wall, the reader glows green with a check mark icon and sound waves."},
         {"text": "Bạn ngồi xuống ghế, bật hai màn hình máy tính.", "speaker": "narrator", "highlight": "hai",
-         "cast": ["Minh"], "image": "Medium shot: Minh sits at a wooden office desk with two computer monitors, a "
-                                    "window with a city view behind, warm beige wall."},
+         "cast": ["Minh"], "kind": "scene", "place": "small IT office: two wooden desks side by side with computer monitors and office chairs, a low partition between them, a window with a city view and a round wall clock behind", "poses": {"Minh": "sit"}},
         {"text": "Và đặt ly cà phê nâu giá 36.000 đồng.", "speaker": "narrator", "highlight": "36.000",
-         "cast": [], "image": "Close-up: a hand puts a plastic cup of iced brown coffee with a straw on the desk "
-                              "next to a keyboard, a monitor behind."},
+         "cast": [], "kind": "insert", "image": "Close-up: a hand puts a plastic cup of iced brown coffee with a straw on "
+                                                "a wooden desk next to a keyboard, a monitor behind."},
         {"text": "Chỉ mất đúng 14 phút, bạn đã sửa xong việc.", "speaker": "narrator", "highlight": "14",
-         "cast": [], "image": "A big computer monitor on a desk showing a dark code editor with colored lines, a "
-                              "round stopwatch icon floating at the top right."},
+         "cast": [], "kind": "insert", "image": "A big computer monitor on a desk showing a dark code editor with colored "
+                                                "lines, a round stopwatch icon floating at the top right."},
         {"text": "Hùng, người ngồi bàn bên cạnh, gõ cộc cộc.", "speaker": "narrator", "highlight": "Hùng",
-         "cast": ["Minh", "Hùng"], "image": "Wide shot of two desks side by side: Minh works on the left, Hùng on "
-                                            "the right knocks on the low partition between them."},
+         "cast": ["Minh", "Hùng"], "kind": "scene", "place": "small IT office: two wooden desks side by side with computer monitors and office chairs, a low partition between them, a window with a city view and a round wall clock behind", "poses": {"Minh": "sit", "Hùng": "sit"},
+         "events": [{"at": "cộc cộc", "type": "knock"}]},
         {"text": "Mới hơn 9 giờ, mày bấm gửi đi làm gì?", "speaker": "Hùng", "emotion": "angry",
-         "highlight": "9", "cast": ["Hùng"], "image": "Close-up portrait of Hùng inside a big yellow circle on a "
-                                                      "plain beige background, mouth open, pointing forward."},
+         "highlight": "9", "cast": ["Hùng"], "kind": "insert", "image": "Close-up portrait of Hùng inside a big yellow "
+                                                                        "circle on a plain beige background, mouth open, pointing forward."},
         {"text": "Bạn quay sang, không hiểu chuyện gì.", "speaker": "narrator", "emotion": "shock",
-         "highlight": "quay", "cast": ["Minh"], "image": "Close-up portrait of Minh inside a big light blue circle, "
-                                                          "surprised face, scratching his head."},
+         "highlight": "quay", "cast": ["Minh", "Hùng"], "kind": "scene", "place": "small IT office: two wooden desks side by side with computer monitors and office chairs, a low partition between them, a window with a city view and a round wall clock behind",
+         "poses": {"Minh": "stand", "Hùng": "sit"}},
         {"text": "Theo dõi để xem phần tiếp theo nhé!", "speaker": "narrator", "highlight": "Theo",
-         "cast": ["Minh", "Hùng"], "same_as": 6},
+         "cast": ["Minh", "Hùng"], "kind": "scene", "place": "small IT office: two wooden desks side by side with computer monitors and office chairs, a low partition between them, a window with a city view and a round wall clock behind", "poses": {"Minh": "phone", "Hùng": "sit"}},
     ],
 }
 
@@ -4349,21 +4550,24 @@ def tp_demo_run():
         if c["name"] in have:
             return c, have[c["name"]]
         meta = new_char_meta(c["name"], c["gender"], c["age"], c.get("desc", ""))
-        build_character(meta, key, "auto", log=log.append, poses_wanted=["stand"])
+        build_character(meta, key, "auto", log=log.append)
         return c, meta
     metas = {}
     with ThreadPoolExecutor(max_workers=2) as ex:
         for c, meta in ex.map(mk, story["characters"]):
             c["ai_id"] = meta["id"]
             metas[c["name"]] = meta
+    ensure_poses(story, key, "auto", log.append)
+    ai_sets = prepare_story_actors(story)
     with tempfile.TemporaryDirectory() as wd:
-        images = gen_story_images(story, key, "auto", wd, story_refs(story), log=log.append)
+        images, places = draw_story_assets(story, key, "auto", wd, story_refs(story), log=log.append)
         try:
-            final = render_story(story, "vi-VN-HoaiMyNeural", wd, images, log=log.append)
+            final = render_story(story, "vi-VN-HoaiMyNeural", wd, images, log=log.append, places=places,
+                                 ai_sets=ai_sets)
         except EdgeTTSError as e:
             log.append(f"Edge lỗi, dùng OmniVoice: {e}")
-            final = render_story(story, "vi-VN-HoaiMyNeural", wd, images, log=log.append,
-                                 tts=make_omnivoice_tts({"scenes": story["shots"]}, "vi-VN-HoaiMyNeural", log=log.append))
+            final = render_story(story, "vi-VN-HoaiMyNeural", wd, images, log=log.append, places=places,
+                                 ai_sets=ai_sets, tts=make_omnivoice_tts({"scenes": story["shots"]}, "vi-VN-HoaiMyNeural", log=log.append))
         frames = []
         dur = media_duration(final)
         for k in range(8):
