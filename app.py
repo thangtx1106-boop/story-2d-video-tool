@@ -367,7 +367,12 @@ def pose_timeline(scene: dict, name: str, lead: bool) -> list:
         tl[0] = (0, tl[0][1])
     else:
         first = tl[0][1]
-        if base in STRONG_POSES or base == first:
+        if base == first or (first == "walk" and any(w in low for w in ("bước vào", "đi vào", "bước tới", "đi tới",
+                                                                        "bước đến", "đi đến", "đi về phía"))):
+            # kịch bản đã cho đúng tư thế, hoặc "bước vào": làm luôn từ đầu cảnh (đi vào rồi dừng lại)
+            tl[0] = (0, first)
+            return tl
+        if base in STRONG_POSES:
             base = "sit" if first in ("type", "write", "eat") or scene.get("location") == "mam_com" else "stand"
         if first in ("type", "write", "eat") and base == "stand":
             base = "sit"
@@ -3935,10 +3940,13 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
     chars = {c["name"]: c for c in story["characters"]}
     out = []
     names = [n for n in sc.get("cast", []) if n in chars][:3]
+    low = sc.get("voice_text", "").lower()
+    named = [n for n in names if n.lower() in low]  # lời kể nhắc tên ai thì người đó làm hành động trong câu
+    subject = min(named, key=lambda n: low.find(n.lower())) if named else (names[0] if names else None)
     for nm in names:
         c = chars[nm]
         speaking = sc.get("speaker") == nm
-        lead = sc.get("speaker") == "narrator" and nm == names[0]
+        lead = sc.get("speaker") == "narrator" and nm == subject
         emo = sc["emotion"] if (speaking or lead) else "normal"
         ai = ai_sets.get(c.get("ai_id"))
         pose, tl = pose_for(sc, nm, speaking or lead), pose_timeline(sc, nm, speaking or lead)
