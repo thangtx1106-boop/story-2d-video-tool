@@ -3444,7 +3444,7 @@ Quy tắc:
 - Hai loại khung, xen kẽ nhau:
   * "scene" (khoảng 60% số khung): nhân vật CHUYỂN ĐỘNG trên nền một nơi chốn: đi vào, đứng nói, ngồi làm việc, gọi điện, ghi chép, ăn, nằm. Ghi "place" (nền trống, không người) và "poses" đúng hành động trong câu. Nhiều khung liên tiếp ở cùng nơi thì chép y nguyên "place".
   * "insert" (khoảng 40%): tranh vẽ riêng: cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
-- "image"/"place" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
+- "image"/"place" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Tranh insert có nhân vật (kể cả chỉ thấy bàn tay, cánh tay) thì ghi tên nhân vật đó vào "cast" để vẽ đúng quần áo. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
 - "same_as": nếu khung này gần như giống hệt một khung trước đó (cùng cảnh, chỉ đổi lời) thì ghi số thứ tự (bắt đầu từ 0) của khung đó để dùng lại tranh, không thì -1. Dùng lại khoảng 1/4 số khung để tiết kiệm.
 - "reuse": nếu có "Kho tranh đã vẽ" bên dưới và một tranh trong kho đúng với khung này (cùng nhân vật, cùng nơi, cùng hành động) thì ghi mã tranh đó để dùng lại, không phải vẽ mới (tiết kiệm tiền); không có thì chuỗi rỗng. Nên dùng lại tranh trong kho cho các cảnh quen thuộc (vào văn phòng, ngồi bàn làm việc, cận màn hình, chân dung nhân vật...).
 - emotion đúng giọng điệu từng câu. Không emoji."""
