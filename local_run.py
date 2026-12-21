@@ -1,0 +1,128 @@
+"""Chạy tạo video ngay trên máy GitHub Actions (hoặc bất kỳ máy Linux nào), không cần Modal.
+
+Dùng khi Modal hết hạn mức. Workflow "Tạo video (chạy tạm)" gọi file này.
+- Key lấy từ biến môi trường (repo secrets); ô nào trống thì thử đọc key đã lưu trên Modal.
+- Nhân vật, nền, tranh đã vẽ được giữ trong thư mục ASSETS (workflow lưu lại bằng cache) để lần sau dùng lại.
+"""
+import os
+import pickle
+import sys
+import time
+from pathlib import Path
+
+import app
+
+ASSETS = os.environ.get("ASSETS", str(Path("assets").resolve()))
+Path(ASSETS).mkdir(parents=True, exist_ok=True)
+
+
+class FileDict(dict):
+    """Thay cho modal.Dict: lưu vào file pickle trong thư mục ASSETS."""
+
+    def __init__(self, path):
+        super().__init__()
+        self.path = Path(path)
+        if self.path.exists():
+            try:
+                self.update(pickle.loads(self.path.read_bytes()))
+            except Exception:
+                pass
+
+    def save(self):
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_bytes(pickle.dumps(dict(self)))
+        tmp.replace(self.path)
+
+    def __setitem__(self, k, v):
+        super().__setitem__(k, v)
+        self.save()
+
+    def pop(self, *a):
+        r = super().pop(*a)
+        self.save()
+        return r
+
+    def keys(self):
+        return list(super().keys())
+
+
+def modal_dict(name):
+    """Đọc Dict trên Modal (nếu Modal còn cho đọc); lỗi thì trả {}."""
+    if not os.environ.get("MODAL_TOKEN_ID"):
+        return {}
+    try:
+        import concurrent.futures as cf
+        import modal
+        d = modal.Dict.from_name(name)
+        ex = cf.ThreadPoolExecutor(1)
+        r = ex.submit(lambda: {k: v for k, v in d.items()}).result(timeout=60)
+        ex.shutdown(wait=False)
+        return r
+    except Exception as e:
+        print(f"Không đọc được {name} trên Modal: {str(e)[:150]}")
+        return {}
+
+
+def setup():
+    chars = FileDict(Path(ASSETS, "_chars.pkl"))
+    shots = FileDict(Path(ASSETS, "_shots.pkl"))
+    if not chars:
+        for k, v in modal_dict("story-2d-chars").items():
+            dict.__setitem__(chars, k, v)
+        chars.save()
+    if not shots:
+        for k, v in modal_dict("story-2d-shots").items():
+            dict.__setitem__(shots, k, v)
+        shots.save()
+    app.ASSETS_DIR = ASSETS
+    app.chars_store = chars
+    app.shots_store = shots
+    app.assets_volume = type("V", (), {"reload": lambda s: None, "commit": lambda s: None})()
+    print(f"Kho: {len(chars)} nhân vật, {len(shots)} tranh/nền đã lưu")
+
+
+def build_job() -> dict:
+    env = os.environ.get
+    saved = modal_dict("story-2d-keys").get("main", {}) if not (env("LLM_API_KEY") and env("TOPAPI_KEY")) else {}
+    pick = lambda e, f, d="": (env(e) or "").strip() or saved.get(f) or d  # noqa: E731
+    voice = (env("VOICE") or "").strip().lower()
+    return {
+        "topic": (env("IDEA") or "").strip(),
+        "setting": "van_phong",
+        "voice": "vi-VN-NamMinhNeural" if voice in ("nam", "male", "vi-vn-namminhneural") else "vi-VN-HoaiMyNeural",
+        "api_key": pick("LLM_API_KEY", "api_key"),
+        "base_url": pick("LLM_BASE_URL", "base_url", app.KEY_DEFAULTS["base_url"]),
+        "model": pick("LLM_MODEL", "model", app.KEY_DEFAULTS["model"]),
+        "telegram_bot_token": pick("TELEGRAM_BOT_TOKEN", "telegram_bot_token"),
+        "telegram_chat_id": pick("TELEGRAM_CHAT_ID", "telegram_chat_id"),
+        "topapi_key": pick("TOPAPI_KEY", "topapi_key"),
+        "tp_service": "auto", "char_ids": [], "auto_chars": True, "video_style": "story",
+        "tts_provider": "edge", "bg_mode": "topapi", "music": "on",
+        "img_api_key": "", "img_style": "cartoon",
+    }
+
+
+def main():
+    setup()
+    job = build_job()
+    missing = [n for n, f in (("LLM_API_KEY", "api_key"), ("TOPAPI_KEY", "topapi_key"),
+                              ("TELEGRAM_BOT_TOKEN", "telegram_bot_token"), ("TELEGRAM_CHAT_ID", "telegram_chat_id"))
+               if not job[f]]
+    print("Thiếu key:", ", ".join(missing) if missing else "không")
+    if not job["topic"]:
+        print("Không có ý tưởng: chỉ kiểm tra key và kho, không tạo video.")
+        return 0
+    if missing:
+        print("Hãy thêm các key còn thiếu vào Settings > Secrets and variables > Actions của repo.")
+        return 1
+    t0 = time.time()
+    try:
+        r = app.make_video.local(job)
+    except Exception as e:  # make_video đã gửi lỗi qua Telegram
+        r = {"ok": False, "error": str(e)}
+    print("Kết quả:", r, f"sau {time.time() - t0:.0f}s")
+    return 0 if isinstance(r, dict) and r.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
