@@ -36,7 +36,8 @@ image = (
 
 assets_volume = modal.Volume.from_name("story-2d-assets", create_if_missing=True)
 keys_store = modal.Dict.from_name("story-2d-keys", create_if_missing=True)  # key đã lưu trên máy chủ (không gửi lại trình duyệt)
-SAVED_FIELDS = {"api_key": True, "base_url": False, "model": False, "telegram_bot_token": True, "telegram_chat_id": False}
+SAVED_FIELDS = {"api_key": True, "base_url": False, "model": False, "telegram_bot_token": True, "telegram_chat_id": False,
+                "topapi_key": True}
 KEY_DEFAULTS = {"base_url": "https://api.deepseek.com", "model": "deepseek-flash"}
 
 
@@ -121,15 +122,15 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác, th
   "title": "tiêu đề ngắn gọn, gây tò mò",
   "genre": "hien_dai | co_trang | kinh_di (thể loại câu chuyện)",
   "characters": [
-    {"name": "tên nhân vật chính, ví dụ Lan", "gender": "male | female", "age": 22},
-    {"name": "nhân vật phụ, ví dụ Tổ trưởng", "gender": "male | female", "age": 45}
+    {"name": "tên nhân vật chính, ví dụ Lan", "gender": "male | female", "age": 22, "look": "IN ENGLISH: hair, clothes and colors, e.g. short black hair, blue shirt, dark jeans, green backpack"},
+    {"name": "nhân vật phụ, ví dụ Tổ trưởng", "gender": "male | female", "age": 45, "look": "IN ENGLISH: hair, clothes and colors"}
   ],
   "character_desc": "IN ENGLISH: fixed visual description of the main character for an image generator (gender, age, hair, glasses, clothes, colors), 1 sentence",
   "setting_desc": "IN ENGLISH: short visual description of the main location",
   "scenes": [
     {
       "overlay_text": "chữ nổi bật bật lên màn hình, 1-4 từ, viết HOA, ví dụ: LƯƠNG 40TR, BỊ ĐUỔI VIỆC, 3 THÁNG SAU",
-      "time_label": "nhãn thời gian/địa điểm ngắn nếu cần, ví dụ: HAI THÁNG TRƯỚC, 16:30 CHIỀU THỨ SÁU (để chuỗi rỗng nếu không cần)",
+      "time_label": "nhãn thời gian/địa điểm ngắn nếu cần, ví dụ giờ: 08:58 SÁNG, 23:15 ĐÊM (hiện như đồng hồ), hoặc nơi/lúc: TẦNG 14, HAI THÁNG SAU (để chuỗi rỗng nếu không cần)",
       "emotion": "normal | angry | shock | sad",
       "speaker": "narrator (người dẫn chuyện) hoặc đúng tên một nhân vật nếu đây là câu thoại của nhân vật đó",
       "cast": ["tên các nhân vật xuất hiện trong cảnh, tối đa 3"],
@@ -157,14 +158,15 @@ Quy tắc:
 - Không dùng emoji, không dùng ký tự đặc biệt lạ."""
 
 
-def generate_script(topic: str, setting_name: str, api_key: str, base_url: str, model: str) -> dict:
+def generate_script(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "") -> dict:
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, base_url=base_url or None, timeout=120)
     user_prompt = (
         f"Bối cảnh câu chuyện: {setting_name}.\n"
         f"Chủ đề / nội dung: {topic}\n"
-        "Hãy viết kịch bản JSON theo đúng cấu trúc đã yêu cầu."
+        + (hint + "\n" if hint else "")
+        + "Hãy viết kịch bản JSON theo đúng cấu trúc đã yêu cầu."
     )
     resp = client.chat.completions.create(
         model=model,
@@ -225,7 +227,7 @@ def normalize_characters(data) -> list:
         gender = str(c.get("gender") or "").strip().lower()
         gender = "female" if gender in ("female", "nữ", "nu", "f", "woman") else ("male" if gender else "")
         age = str(c.get("age") or "").strip()[:3]
-        chars.append({"name": name, "gender": gender, "age": age,
+        chars.append({"name": name, "gender": gender, "age": age, "desc": str(c.get("look") or "").strip()[:300],
                       "tag": f"{name} ({age}t)" if age.isdigit() else name,
                       "look": make_look(name, gender or "male", age, i)})
     if not chars:
@@ -1623,7 +1625,8 @@ class SceneRenderer:
             for wi, p in actor.get("timeline") or [(0, actor.get("pose") or "stand")]:
                 tt = 0.0 if wi <= 0 else (self.words[min(wi, len(self.words) - 1)]["start"] - 0.1 if self.words
                                           else duration * wi / max(1, len(scene.get("voice_text", "").split())))
-                if (char_png is not None and ai == 0) or (p == "walk" and actor["emotion"] in ("shock", "angry")):
+                if (char_png is not None and ai == 0 and not actor.get("ai")) or (
+                        p == "walk" and actor["emotion"] in ("shock", "angry")):
                     p = "stand"  # đang sốc/tức thì đứng lại, không vừa đi vừa ôm mặt
                 if timeline and timeline[-1][1] == p:
                     continue
@@ -1633,17 +1636,36 @@ class SceneRenderer:
                         continue
                 timeline.append((max(0.0, tt) if timeline else 0.0, p))
             sprites, ht, hx = {}, 500, x
+            aiset = actor.get("ai")
+            walk_dir = (1 if x < W // 2 else -1) if len(cast) > 1 else (1 if idx % 2 == 0 else -1)
+            # nhân vật AI nhìn sang phải khi đi: lật ảnh nếu đi sang trái
+            walk_flip = (walk_dir < 0) if timeline[0][1] == "walk" else (x < W // 2)
             for pose in dict.fromkeys(p for _, p in timeline):
-                steps = range(WALK_FRAMES) if pose in ("walk", "write", "eat") else (0,)
+                steps = range(WALK_FRAMES) if (pose in ("walk", "write", "eat") and not aiset) else (0,)
                 mouths = (False, True) if actor["speaking"] else (False,)
-                gestures = (0, 1, 2, 3) if (actor["speaking"] and pose in ("stand", "sit")
+                gestures = (0, 1, 2, 3) if (actor["speaking"] and pose in ("stand", "sit") and not aiset
                                             and actor["emotion"] != "shock") else (0,)
                 for mouth, blink, st, gs in ((m, b, st, g) for m in (mouths if photo is None else ())
                                              for b in (False, True) for st in steps for g in gestures):
+                    if aiset and blink:  # ảnh AI không chớp mắt: dùng lại sprite vừa dựng
+                        sprites[(pose, mouth, blink, st, gs)] = sprites[(pose, mouth, False, st, gs)]
+                        continue
                     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                     d = ImageDraw.Draw(layer)
                     info = {}
-                    if char_png is not None and ai == 0:
+                    if aiset:
+                        aimg = ai_pose_image(aiset, pose, actor["emotion"], mouth)
+                        if pose == "walk" and walk_flip:
+                            aimg = aimg.transpose(Image.FLIP_LEFT_RIGHT)
+                        ax0 = W // 2 - aimg.width // 2
+                        layer.paste(aimg, (ax0, self.base_y - aimg.height), aimg)
+                        head_top = self.base_y - aimg.height - (120 if pose == "lie" else 0)
+                        hbox = aimg.getchannel("A").crop((0, 0, aimg.width, max(1, aimg.height // 8))).getbbox()
+                        if hbox and pose != "lie":
+                            info["head_x"] = ax0 + (hbox[0] + hbox[2]) // 2
+                        elif pose == "lie":  # nằm: lấy cả giường làm tâm khung hình
+                            info["head_x"] = W // 2
+                    elif char_png is not None and ai == 0:
                         ch = char_png.copy()
                         sc_ = min(820 / ch.height, 760 / ch.width)
                         ch = ch.resize((int(ch.width * sc_), int(ch.height * sc_)), Image.LANCZOS)
@@ -1663,15 +1685,17 @@ class SceneRenderer:
                     p_hx = int(x + (info.get("head_x", W // 2) - W // 2) * k)
                     if pose == timeline[0][1]:
                         ht, hx = p_ht, p_hx
-                    part, pad = sticker_outline(part, max(5, int(11 * k)))
+                    pad = 0
+                    if not aiset:  # nhân vật AI đã có viền đen dày, không thêm viền trắng
+                        part, pad = sticker_outline(part, max(5, int(11 * k)))
                     sprites[(pose, mouth, blink, st, gs)] = (part, (px - pad, py - pad))
-            walk_dir = (1 if x < W // 2 else -1) if len(cast) > 1 else (1 if idx % 2 == 0 else -1)
             # Bóng đổ dưới chân cho nhân vật "đứng" trên sàn
             k = self.char_scale
             sw_, sh_ = int(300 * k), int(46 * k)
             shadow = Image.new("RGBA", (sw_ * 2 + 40, sh_ * 2 + 40), (0, 0, 0, 0))
             sd = ImageDraw.Draw(shadow)
-            sd.ellipse([0, 0, sw_ * 2 + 39, sh_ * 2 + 39], fill=(255, 248, 225, 120))  # vệt sáng dưới chân
+            if not aiset:
+                sd.ellipse([0, 0, sw_ * 2 + 39, sh_ * 2 + 39], fill=(255, 248, 225, 120))  # vệt sáng dưới chân
             sd.ellipse([sw_ * 0.45 + 20, sh_ * 0.7 + 20, sw_ * 1.55 + 20, sh_ * 1.5 + 20], fill=(0, 0, 0, 70))
             shadow = shadow.filter(ImageFilter.GaussianBlur(max(2, sh_ // 3)))
             self.actors.append({**actor, "pose": timeline[0][1], "timeline": timeline, "x": x, "hx": hx,
@@ -1701,16 +1725,12 @@ class SceneRenderer:
         # Không có nhãn địa điểm / số cảnh / cảm xúc: người xem tự cảm nhận qua hình và giọng
         self.ui_static = None
         self.time_chip = None
+        self.time_clock = False
         if scene.get("time_label"):
-            tf = load_font(36)
-            txt = scene["time_label"].upper()
-            tw = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(txt, font=tf))
-            chip = Image.new("RGBA", (tw + 60, 66), (0, 0, 0, 0))
-            cd = ImageDraw.Draw(chip)
-            cd.rounded_rectangle([0, 0, tw + 59, 65], 18, fill=(255, 255, 255, 235))
-            cd.rectangle([0, 0, 10, 65], fill=(255, 60, 90, 255))
-            cd.text((35, 33), txt, font=tf, fill=(20, 20, 30), anchor="lm")
-            self.time_chip = chip
+            self.time_chip, self.time_clock = make_time_chip(scene["time_label"])
+            if self.time_chip.width > W - 80:
+                k_ = (W - 80) / self.time_chip.width
+                self.time_chip = self.time_chip.resize((W - 80, int(self.time_chip.height * k_)), Image.LANCZOS)
 
         # Chữ nổi bật (sticker) nảy lên
         self.sticker = None
@@ -2000,7 +2020,11 @@ class SceneRenderer:
         # UI
         if self.time_chip is not None:
             k = ease_out_back(min(1.0, t / 0.45))
-            img.paste(self.time_chip, (int(-self.time_chip.width + (40 + self.time_chip.width) * k), 90), self.time_chip)
+            tc = self.time_chip
+            if self.time_clock:  # đồng hồ ở giữa phía trên, rơi xuống
+                img.paste(tc, (W // 2 - tc.width // 2, int(-tc.height + (150 + tc.height) * k)), tc)
+            else:  # biển ở góc trái
+                img.paste(tc, (int(-tc.width + (40 + tc.width) * k), 300), tc)
         if False and self.sticker is not None and t > self.sticker_t:  # video mẫu không có chữ to phía trên
             k = min(1.0, (t - self.sticker_t) / 0.4)
             sc = max(0.05, ease_out_back(k))
@@ -2017,6 +2041,45 @@ class SceneRenderer:
             sub = sub.resize((int(sub.width * sc_), int(sub.height * sc_)), Image.BILINEAR)
         img.paste(sub, (W // 2 - sub.width // 2, (SUB_Y0 + SUB_Y1) // 2 - sub.height // 2), sub)
         return img
+
+
+def make_time_chip(label: str):
+    """Nhãn thời gian/địa điểm kiểu video mẫu: đồng hồ số vàng trên nền xanh đen + nhãn đỏ, hoặc biển xanh."""
+    txt = re.sub(r"\s+", " ", str(label).upper()).strip()
+    ol = (20, 20, 28)
+    m = re.search(r"(\d{1,2})\s*[:hH]\s*(\d{2})", txt)
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    if m:
+        clock = f"{int(m.group(1)):02d}:{m.group(2)}"
+        rest = (txt[:m.start()] + " " + txt[m.end():]).strip(" ,-")
+        fc, fl = load_font(150), load_font(52)
+        cw = int(probe.textlength(clock, font=fc)) + 110
+        lw = int(probe.textlength(rest, font=fl)) + 90 if rest else 0
+        w_ = max(cw, lw) + 20
+        h_ = 210 + (86 if rest else 0)
+        im = Image.new("RGBA", (w_, h_), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        x0 = (w_ - cw) // 2
+        d.rounded_rectangle([x0, 0, x0 + cw - 1, 196], 34, fill=(32, 36, 54), outline=ol, width=9)
+        d.text((w_ // 2, 100), clock, font=fc, fill=(255, 214, 40), anchor="mm")
+        if rest:
+            lx = (w_ - lw) // 2
+            d.rounded_rectangle([lx, 176, lx + lw - 1, h_ - 1], 22, fill=(232, 52, 52), outline=ol, width=7)
+            d.text((w_ // 2, 176 + (h_ - 176) // 2), rest, font=fl, fill=(255, 255, 255), anchor="mm")
+        return im, True
+    words = txt.split()
+    big = words[-1] if len(words) >= 2 and words[-1].isdigit() else ""
+    small = " ".join(words[:-1]) if big else txt
+    fs, fb = load_font(58), load_font(120)
+    w_ = max(int(probe.textlength(small, font=fs)), int(probe.textlength(big, font=fb)) if big else 0) + 90
+    h_ = 110 + (120 if big else 0)
+    im = Image.new("RGBA", (w_, h_), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, w_ - 1, h_ - 1], 30, fill=(40, 88, 190), outline=ol, width=9)
+    d.text((w_ // 2, 60), small, font=fs, fill=(255, 255, 255), anchor="mm")
+    if big:
+        d.text((w_ // 2, 165), big, font=fb, fill=(255, 214, 40), anchor="mm")
+    return im, False
 
 
 def sticker_outline(part, r: int = 9, shadow: bool = True):
@@ -2372,8 +2435,11 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
 
 
 def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth_voice, log=print,
-                 images: dict = None, bg_mode: str = "drawn", music_on: bool = True) -> str:
+                 images: dict = None, bg_mode: str = "drawn", music_on: bool = True, bg_images: dict = None,
+                 ai_sets: dict = None) -> str:
     images = images or {}
+    bg_images = bg_images or {}
+    ai_sets = ai_sets or {}
     bg_cache = {}
     _ai_bg_budget[0] = 2
     scenes = script["scenes"]
@@ -2408,6 +2474,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
         sc["event_marks"] = detect_events(sc)
         place = (sc.get("background") or "").strip()
         key = place or loc
+        if key not in bg_cache and i in bg_images:
+            bg_cache[key] = bg_images[i]
         if key not in bg_cache:
             custom = any(Path(ASSETS_DIR, "bg", f"{loc}.{e}").exists() for e in ("png", "jpg", "jpeg"))
             bg_cache[key] = None
@@ -2420,6 +2488,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
                 bg_cache[key] = bg_cache.get(loc) or load_background(loc)
                 bg_cache.setdefault(loc, bg_cache[key])
         bg = bg_cache[key]
+        if i in bg_images:  # nền 2D phẳng TopAPI (nét, không làm mờ)
+            bg = bg_images[i]
         chars = {c["name"]: c for c in script.get("characters", [])}
         main = script.get("characters", [{}])[0].get("name")
         cast = []
@@ -2432,7 +2502,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
             emo = sc["emotion"] if (speaking or lead) else "normal"
             cast.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
                          "pose": pose_for(sc, nm, speaking or lead),
-                         "timeline": pose_timeline(sc, nm, speaking or lead)})
+                         "timeline": pose_timeline(sc, nm, speaking or lead), "ai": ai_sets.get(c.get("ai_id"))})
         r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo,
                           cast or None)
         scene_sfx.append([(te, kind) for te, kind, _, _ in r.events])
@@ -2752,6 +2822,578 @@ def tg_send_video(token: str, chat_id: str, path: str, caption: str):
 
 
 # ---------------------------------------------------------------------------
+# TopAPI (topapi.tech): nhân vật AI lưu lại để dùng nhiều video + ảnh nền 2D phẳng
+# ---------------------------------------------------------------------------
+
+TOPAPI_BASE = "https://topapi.tech"
+chars_store = modal.Dict.from_name("story-2d-chars", create_if_missing=True)  # thông tin nhân vật đã lưu
+AI_CHAR_DIR = "ai_chars"  # /assets/ai_chars/<id>/<tư thế>.png (đã tách nền)
+TP_BG_DIR = "bg_tp"  # /assets/bg_tp/<địa điểm>_<mã>.png
+TP_BG_MAX_PER_LOC = 6  # mỗi địa điểm lưu tối đa 6 nền, đủ rồi thì chỉ dùng lại
+TP_BG_NEW_PER_VIDEO = 4  # mỗi video tạo mới tối đa 4 nền
+
+# Phong cách giống kênh kể chuyện "Dev ở Topapi.tech": hoạt hình 2D phẳng, viền đen dày, màu trơn
+TP_CHAR_STYLE = ("flat 2D vector cartoon character for a TikTok storytelling animation, thick bold black outlines, "
+                 "flat solid colors with no shading and no gradients, simple clean shapes, big round head, round "
+                 "beige face with small round ears, small solid black dot eyes, short thick black eyebrows, small "
+                 "simple mouth, simple hair shape, simple body with slightly short legs, full body visible from the top "
+                 "of the head to the shoes, centered, alone, on a plain solid flat pure magenta background (#FF00FF), "
+                 "nothing else in the image, no floor, no shadow, no text, no letters, no watermark")
+TP_BG_STYLE = ("flat 2D vector cartoon background for a TikTok storytelling animation, thick bold dark outlines, flat "
+               "solid colors with no gradients and no textures, simple clean geometric shapes, few props, soft muted "
+               "palette (warm beige walls, light blue, grey, a few bright accents), straight-on eye-level front view, "
+               "the floor starts at 65% of the image height and fills the bottom part, plenty of empty floor space in "
+               "the middle for characters, empty scene with no people and no characters, absolutely no text, no "
+               "letters, no numbers, no writing on signs, no logos, no watermark")
+
+# Tư thế cần tạo cho mỗi nhân vật. Ảnh đầu (stand) làm ảnh gốc, các ảnh sau giữ cùng khuôn mặt nhờ ảnh tham chiếu.
+TP_POSES = {
+    "stand": "standing straight facing the viewer, arms relaxed down at the sides, calm neutral expression, mouth closed",
+    "talk": "exactly the same picture: same pose, same framing, same size, standing straight facing the viewer, arms "
+            "relaxed down at the sides; the only change is the mouth is open as if talking",
+    "angry": "standing facing the viewer, angry furious expression, frowning eyebrows slanted down, mouth open "
+             "shouting, clenched fists",
+    "shock": "standing facing the viewer, shocked surprised expression, wide open eyes, round open mouth, both hands "
+             "raised near the face",
+    "sad": "standing facing the viewer, sad expression, eyebrows slanted up, tears, looking down, shoulders dropped",
+    "sit": "sitting on a simple wooden chair facing the viewer, hands on the knees, calm expression, the whole chair "
+           "is visible",
+    "walk": "walking to the right, side view facing right, one leg forward and one leg back, arms swinging, calm "
+            "expression",
+    "phone": "standing facing the viewer, holding a smartphone to the ear with one hand, talking on the phone",
+    "write": "sitting on a chair at a small wooden desk facing the viewer, writing in a notebook with a pen, looking "
+             "down at the notebook, the whole desk and chair are visible",
+    "eat": "sitting on a small stool at a low round table facing the viewer, holding a bowl of rice and chopsticks, "
+           "eating",
+    "lie": "lying on his or her back in a simple single bed seen from the side, head on a pillow on the left, "
+           "blanket up to the chest, eyes open, the whole bed is visible",
+}
+# Kích thước chuẩn (theo nhân vật tự vẽ): chiều cao khi đứng, khi ngồi; khi nằm thì theo chiều ngang
+TP_POSE_SIZE = {"sit": ("h", 820), "write": ("h", 820), "eat": ("h", 760), "lie": ("w", 940)}
+TP_STAND_H = 990
+TP_SERVICE_MODEL = {"gemini": "gemini-3.1-flash-image", "chatgpt": "chatgpt-image-2"}
+
+
+class TopAPIError(RuntimeError):
+    pass
+
+
+_tp_catalog = [0.0, None]
+
+
+def topapi_service(pref: str = "auto") -> tuple:
+    """Chọn dịch vụ ảnh đang mở: Banana 2 (gemini) nếu có, không thì ChatGPT Image 2.6, rồi Grok."""
+    if time.time() - _tp_catalog[0] > 600 or _tp_catalog[1] is None:
+        try:
+            r = requests.get(f"{TOPAPI_BASE}/public/v1/models", timeout=30)
+            _tp_catalog[1] = r.json().get("availability", {}).get("image", {}).get("services", {})
+            _tp_catalog[0] = time.time()
+        except Exception:
+            _tp_catalog[1] = _tp_catalog[1] or {}
+    open_ = _tp_catalog[1] or {}
+    order = ["gemini", "chatgpt", "grok"]
+    if pref in order:
+        order.remove(pref)
+        order.insert(0, pref)
+    for s in order:
+        if open_.get(s, not open_):  # không đọc được danh mục thì cứ thử theo thứ tự
+            return s
+    return order[0]
+
+
+def _tp_body(service: str, prompt: str, refs, aspect: str) -> dict:
+    body = {"prompt": prompt, "service": service, "aspectRatio": aspect}
+    if service == "gemini":
+        body["imageModel"] = TP_SERVICE_MODEL["gemini"]
+    elif service == "chatgpt":
+        body["quality"] = "medium"
+    elif service == "grok":
+        body["imageQuality"] = "medium"
+    if refs:
+        body["images"] = list(refs)
+    return body
+
+
+def _find_image_url(obj):
+    """Tìm link ảnh trong kết quả job (result.imageUrl / urls / images...)."""
+    if isinstance(obj, str):
+        return obj if obj.startswith(("http://", "https://", "data:image")) else None
+    if isinstance(obj, dict):
+        for k in ("imageUrl", "image_url", "url", "urls", "images", "image", "output", "data"):
+            if k in obj:
+                u = _find_image_url(obj[k])
+                if u:
+                    return u
+        for v in obj.values():
+            u = _find_image_url(v)
+            if u:
+                return u
+    if isinstance(obj, list):
+        for v in obj:
+            u = _find_image_url(v)
+            if u:
+                return u
+    return None
+
+
+def topapi_image(key: str, prompt: str, refs=None, aspect: str = "9:16", service: str = "auto", log=print,
+                 timeout: float = 420) -> bytes:
+    """Tạo 1 ảnh qua TopAPI, chờ job xong rồi tải ảnh về (bytes)."""
+    import base64
+    import uuid
+
+    if not key:
+        raise TopAPIError("Chưa có key TopAPI")
+    svc = topapi_service(service)
+    ref_data = []
+    for rb in refs or []:  # ảnh tham chiếu gửi dạng base64
+        ref_data.append("data:image/png;base64," + base64.b64encode(rb).decode())
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    tried = set()
+    while True:
+        tried.add(svc)
+        headers["Idempotency-Key"] = "s2d-" + uuid.uuid4().hex
+        r = None
+        for attempt in range(4):
+            r = requests.post(f"{TOPAPI_BASE}/public/v1/image/generate", headers=headers,
+                              json=_tp_body(svc, prompt, ref_data, aspect), timeout=120)
+            if r.status_code in (429, 502, 503, 504):
+                time.sleep(min(30, float(r.headers.get("Retry-After") or 5) * (attempt + 1)))
+                continue
+            break
+        try:
+            j = r.json()
+        except Exception:
+            j = {"message": r.text[:300]}
+        code = str(j.get("code") or j.get("error") or "")
+        if r.status_code in (400, 403, 410) and ("SERVICE" in code.upper() or "model" in code.lower()):
+            nxt = next((s for s in ("chatgpt", "grok", "gemini") if s not in tried), None)
+            if nxt:  # dịch vụ này đang đóng: thử dịch vụ khác
+                log(f"TopAPI: {svc} không dùng được ({code}), chuyển sang {nxt}")
+                if isinstance(_tp_catalog[1], dict):  # nhớ lại để các ảnh sau khỏi thử dịch vụ đang đóng
+                    _tp_catalog[1][svc] = False
+                svc = nxt
+                continue
+        if r.status_code == 401:
+            raise TopAPIError("Key TopAPI sai hoặc đã hết hạn (401)")
+        if r.status_code == 402 or "CREDIT" in code.upper():
+            raise TopAPIError("Tài khoản TopAPI hết credits")
+        if not r.ok:
+            raise TopAPIError(f"TopAPI lỗi {r.status_code}: {j.get('message') or j.get('error') or j}"[:400])
+        break
+    job_id = j.get("job_id") or j.get("jobId") or j.get("id")
+    status_url = j.get("status_url") or (f"/public/v1/jobs/{job_id}" if job_id else None)
+    res = j
+    if status_url and (j.get("status") or "queued") not in ("completed", "succeeded", "success"):
+        if status_url.startswith("/"):
+            status_url = TOPAPI_BASE + status_url
+        t0 = time.time()
+        while True:
+            if time.time() - t0 > timeout:
+                raise TopAPIError("TopAPI tạo ảnh quá lâu (hết thời gian chờ)")
+            g = requests.get(status_url, headers={"Authorization": f"Bearer {key}"}, timeout=60)
+            if g.status_code in (429, 502, 503, 504):
+                time.sleep(5)
+                continue
+            res = g.json()
+            st = str(res.get("status") or "").lower()
+            if st in ("completed", "succeeded", "success", "done"):
+                break
+            if st in ("failed", "timeout", "error", "cancelled", "canceled"):
+                rr = res.get("result") or {}
+                raise TopAPIError(f"TopAPI tạo ảnh thất bại: {rr.get('error') or rr.get('code') or res.get('error') or st}"[:400])
+            wait = float(res.get("poll_after_ms") or 3000) / 1000
+            time.sleep(min(10.0, max(2.0, wait)))
+    url = _find_image_url(res.get("result") if isinstance(res.get("result"), (dict, list, str)) else res) \
+        or _find_image_url(res)
+    if not url:
+        raise TopAPIError(f"TopAPI không trả về link ảnh: {str(res)[:300]}")
+    if url.startswith("data:image"):
+        return base64.b64decode(url.split(",", 1)[1])
+    d = requests.get(url, timeout=120)
+    if not d.ok:
+        raise TopAPIError(f"Không tải được ảnh TopAPI ({d.status_code})")
+    return d.content
+
+
+def topapi_check_key(key: str) -> dict:
+    """Kiểm tra key: hỏi một job không tồn tại -> 404 là key đúng, 401 là sai."""
+    try:
+        r = requests.get(f"{TOPAPI_BASE}/public/v1/jobs/kiem-tra-key", headers={"Authorization": f"Bearer {key}"},
+                         timeout=30)
+    except Exception as e:
+        return {"ok": False, "error": f"Không kết nối được TopAPI: {e}"}
+    if r.status_code == 401:
+        return {"ok": False, "error": "Key TopAPI sai (401). Key đúng có dạng pk_..."}
+    svc = topapi_service("auto")
+    names = {"gemini": "Banana 2", "chatgpt": "ChatGPT Image 2.6", "grok": "Grok Imagine"}
+    return {"ok": True, "service": svc, "service_name": names.get(svc, svc)}
+
+
+def cutout_bg(data: bytes):
+    """Tách nhân vật khỏi nền trơn (hồng sen hoặc trắng) -> ảnh RGBA đã cắt sát."""
+    import io
+
+    import numpy as np
+
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    if max(im.size) > 1400:
+        k = 1400 / max(im.size)
+        im = im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
+    a = np.asarray(im).astype(np.int32)
+    border = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    bg = np.median(border, axis=0)
+    dist = np.sqrt(((a - bg) ** 2).sum(-1))
+    chroma = bg.max() - bg.min() > 110
+    if chroma:  # nền màu rực: xoá mọi chỗ cùng màu (kể cả khe giữa tay và người)
+        near = dist < 95
+        alpha = np.clip((dist - 70) / 70.0, 0, 1)
+    else:  # nền trắng/xám: chỉ xoá vùng nền nối liền mép ảnh (giữ áo trắng, mắt trắng)
+        near = dist < 40
+        alpha = np.ones(dist.shape)
+    lab = Image.fromarray((near * 255).astype(np.uint8), "L")
+    h, w = near.shape
+    seeds = [(x, y) for x in range(0, w, 16) for y in (0, h - 1)] + [(x, y) for y in range(0, h, 16) for x in (0, w - 1)]
+    for s in seeds:
+        if lab.getpixel(s) == 255:
+            ImageDraw.floodfill(lab, s, 128)
+    outside = np.asarray(lab) == 128
+    if chroma:
+        alpha = np.where(near, 0.0, alpha)
+    alpha = np.where(outside, 0.0, alpha)
+    rgb = a.astype(np.float64)
+    edge = (alpha > 0) & (alpha < 1)
+    rgb[edge] = rgb[edge] * 0.25 + np.array([30, 25, 25]) * 0.75  # mép lẫn màu nền -> viền tối
+    out = np.dstack([np.clip(rgb, 0, 255), alpha * 255]).astype(np.uint8)
+    img = Image.fromarray(out, "RGBA")
+    am = img.getchannel("A").filter(ImageFilter.MinFilter(3))
+    img.putalpha(am)
+    # bỏ chấm lẻ: chỉ giữ phần chính
+    box = am.point(lambda v: 255 if v > 40 else 0).getbbox()
+    if not box:
+        raise TopAPIError("Ảnh nhân vật không tách được nền")
+    return img.crop(box)
+
+
+def normalize_pose(img, pose: str):
+    """Đưa ảnh tư thế về cùng cỡ với nhân vật tự vẽ (đứng cao ~990px)."""
+    mode, size = TP_POSE_SIZE.get(pose, ("h", TP_STAND_H))
+    k = size / (img.height if mode == "h" else img.width)
+    k = min(k, 1000 / img.width) if mode == "h" else k
+    return img.resize((max(1, int(img.width * k)), max(1, int(img.height * k))), Image.LANCZOS)
+
+
+def merge_talk_head(stand, talk):
+    """Ghép phần đầu (miệng mở) của ảnh talk lên ảnh stand để nhép miệng mà thân không bị giật."""
+    import numpy as np
+
+    if talk is None:
+        return None
+    # phần đầu: tới cổ (hàng hẹp nhất trong khoảng 18-50% chiều cao), cộng thêm một chút
+    al = np.asarray(stand.getchannel("A"), dtype=np.uint8) > 100
+    widths = al.sum(1).astype(np.float32)
+    r0, r1 = int(stand.height * 0.18), int(stand.height * 0.5)
+    neck = r0 + int(np.argmin(widths[r0:r1])) if r1 > r0 else int(stand.height * 0.32)
+    hb = min(int(stand.height * 0.55), neck + int(stand.height * 0.03))
+    sa = np.asarray(stand.getchannel("A").resize((stand.width // 4, stand.height // 4)), dtype=np.float32) / 255
+    best = None
+    for sc in (0.94, 0.97, 1.0, 1.03, 1.06):
+        t2 = talk.resize((max(1, int(talk.width * stand.height / talk.height * sc)),
+                          max(1, int(stand.height * sc))), Image.LANCZOS)
+        ta = np.asarray(t2.getchannel("A").resize((max(1, t2.width // 4), max(1, t2.height // 4))),
+                        dtype=np.float32) / 255
+        for dy in range(-10, 11, 1):
+            for dx in range(-12, 13, 1):
+                # dịch ảnh talk (căn giữa theo trục x) rồi so phần đầu
+                ox = (sa.shape[1] - ta.shape[1]) // 2 + dx
+                hh = hb // 4
+                ys0, ys1 = max(0, dy), hh
+                if ys1 - ys0 < 10:
+                    continue
+                canvas = np.zeros((hh, sa.shape[1]), np.float32)
+                src = ta[ys0 - dy: ys1 - dy]
+                x0, x1 = max(0, ox), min(sa.shape[1], ox + ta.shape[1])
+                if x1 <= x0:
+                    continue
+                canvas[ys0:ys0 + src.shape[0], x0:x1] = src[:, x0 - ox: x1 - ox]
+                err = float(np.abs(canvas - sa[:hh]).mean())
+                if best is None or err < best[0]:
+                    best = (err, sc, dx * 4, dy * 4, t2)
+    if best is None or best[0] > 0.12:  # đầu hai ảnh lệch nhiều quá: không nhép miệng bằng ảnh
+        return None
+    _, sc, dx, dy, t2 = best
+    layer = Image.new("RGBA", stand.size, (0, 0, 0, 0))
+    layer.paste(t2, ((stand.width - t2.width) // 2 + dx, dy), t2)
+    mask = Image.new("L", stand.size, 0)
+    md = ImageDraw.Draw(mask)
+    fe = int(stand.height * 0.04)
+    for y in range(hb):
+        md.line([(0, y), (stand.width, y)], fill=255 if y < hb - fe else int(255 * (hb - y) / fe))
+    out = stand.copy()
+    head = Image.composite(layer, stand, mask)
+    out.paste(head, (0, 0))
+    return out
+
+
+def _char_meta(cid: str):
+    try:
+        return chars_store.get(cid)
+    except Exception:
+        return None
+
+
+def _save_meta(meta: dict):
+    try:
+        chars_store[meta["id"]] = meta
+    except Exception:
+        pass
+
+
+def list_chars() -> list:
+    out = []
+    try:
+        for k in chars_store.keys():
+            m = chars_store.get(k)
+            if isinstance(m, dict):
+                out.append(m)
+    except Exception:
+        pass
+    return sorted(out, key=lambda m: -m.get("created", 0))
+
+
+def char_prompt(meta: dict, pose: str) -> str:
+    who = "man" if meta.get("gender") == "male" else ("woman" if meta.get("gender") == "female" else "person")
+    age = str(meta.get("age") or "").strip()
+    desc = (meta.get("desc") or "").strip()
+    base = f"A Vietnamese {who}" + (f", about {age} years old" if age.isdigit() else "") + (f": {desc}" if desc else "")
+    if pose == "stand":
+        return f"{TP_CHAR_STYLE}. Character: {base}. Pose: {TP_POSES['stand']}."
+    return (f"Use the character in the reference image: keep exactly the same face, hairstyle, clothes, colors and "
+            f"drawing style. {TP_CHAR_STYLE}. Pose: {TP_POSES[pose]}.")
+
+
+def make_char_sheet(folder: Path) -> bytes:
+    """Ảnh xem trước các tư thế (JPEG nhỏ) để hiện trên giao diện."""
+    import io
+
+    files = [folder / f"{p}.png" for p in TP_POSES if (folder / f"{p}.png").exists()]
+    tw, th = 150, 190
+    cols = 4
+    rows = max(1, (len(files) + cols - 1) // cols)
+    sheet = Image.new("RGB", (cols * tw, rows * th), (236, 228, 214))
+    for i, f in enumerate(files):
+        im = Image.open(f).convert("RGBA")
+        k = min((tw - 12) / im.width, (th - 12) / im.height)
+        im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+        sheet.paste(im, ((i % cols) * tw + (tw - im.width) // 2, (i // cols) * th + (th - im.height) // 2), im)
+    b = io.BytesIO()
+    sheet.save(b, "JPEG", quality=82)
+    return b.getvalue()
+
+
+def build_character(meta: dict, key: str, service: str = "auto", log=print) -> dict:
+    """Tạo bộ tư thế cho một nhân vật, tách nền, lưu vào Volume. Ảnh lỗi thì thử lại 1 lần, vẫn lỗi thì bỏ qua."""
+    import io
+    from concurrent.futures import ThreadPoolExecutor
+
+    cid = meta["id"]
+    folder = Path(ASSETS_DIR, AI_CHAR_DIR, cid)
+    folder.mkdir(parents=True, exist_ok=True)
+    meta.update(status="working", error="", progress="đang vẽ dáng gốc", poses=[])
+    _save_meta(meta)
+
+    def one(pose, refs):
+        err = None
+        for attempt in range(2):
+            try:
+                raw = topapi_image(key, char_prompt(meta, pose), refs=refs, aspect="9:16" if pose != "lie" else "4:3",
+                                   service=service, log=log)
+                (folder / f"{pose}.raw.png").write_bytes(raw)
+                cut = normalize_pose(cutout_bg(raw), pose)
+                cut.save(folder / f"{pose}.png")
+                return pose, None
+            except TopAPIError as e:
+                err = e
+                if "401" in str(e) or "credits" in str(e):
+                    break
+            except Exception as e:
+                err = e
+            time.sleep(3)
+        return pose, f"{type(err).__name__}: {str(err)[:200]}"
+
+    try:
+        pose, err = one("stand", None)
+        if err:
+            raise TopAPIError(f"Không vẽ được dáng gốc: {err}")
+        master = Image.open(folder / "stand.raw.png").convert("RGB")
+        k = 768 / max(master.size)
+        master = master.resize((int(master.width * k), int(master.height * k)), Image.LANCZOS)
+        b = io.BytesIO()
+        master.save(b, "PNG")
+        ref = [b.getvalue()]
+        meta["progress"] = "đang vẽ các tư thế"
+        _save_meta(meta)
+        errors = []
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            for pose, err in ex.map(lambda p: one(p, ref), [p for p in TP_POSES if p != "stand"]):
+                if err:
+                    errors.append(f"{pose}: {err}")
+        poses = [p for p in TP_POSES if (folder / f"{p}.png").exists()]
+        stand = Image.open(folder / "stand.png").convert("RGBA")
+        if "talk" in poses:  # nhép miệng: ghép đầu miệng mở lên thân dáng đứng
+            merged = merge_talk_head(stand, Image.open(folder / "talk.png").convert("RGBA"))
+            if merged is not None:
+                merged.save(folder / "talk_merged.png")
+        sheet = make_char_sheet(folder)
+        try:
+            assets_volume.commit()
+        except Exception:
+            pass
+        meta.update(status="ready", poses=poses, progress="", sheet=sheet,
+                    error=("Một số tư thế lỗi (dùng dáng đứng thay): " + " | ".join(errors))[:600] if errors else "")
+        _save_meta(meta)
+        log(f"Đã tạo nhân vật {meta['name']}: {len(poses)}/{len(TP_POSES)} tư thế")
+    except Exception as e:
+        meta.update(status="failed", progress="", error=f"{type(e).__name__}: {str(e)[:400]}")
+        _save_meta(meta)
+        raise
+    return meta
+
+
+def new_char_meta(name: str, gender: str, age: str, desc: str, auto: bool = False) -> dict:
+    import uuid
+
+    return {"id": uuid.uuid4().hex[:10], "name": (name or "Nhân vật").strip()[:24], "gender": gender,
+            "age": str(age or "").strip()[:3], "desc": (desc or "").strip()[:600], "status": "queued",
+            "created": time.time(), "auto": auto, "poses": [], "error": "", "progress": "đang chờ"}
+
+
+def load_ai_char(cid: str):
+    """Ảnh các tư thế của nhân vật đã lưu: {tư thế: RGBA}."""
+    folder = Path(ASSETS_DIR, AI_CHAR_DIR, cid)
+    out = {}
+    for p in list(TP_POSES) + ["talk_merged"]:
+        f = folder / f"{p}.png"
+        if f.exists():
+            try:
+                out[p] = Image.open(f).convert("RGBA")
+            except Exception:
+                pass
+    return out if "stand" in out else None
+
+
+def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool):
+    """Chọn ảnh cho tư thế + cảm xúc + khẩu hình."""
+    if pose == "stand":
+        if emotion in ("angry", "shock", "sad") and emotion in aiset:
+            return aiset[emotion]
+        if mouth and "talk_merged" in aiset:
+            return aiset["talk_merged"]
+        return aiset["stand"]
+    if pose in aiset:
+        return aiset[pose]
+    if pose in ("write", "eat") and "sit" in aiset:
+        return aiset["sit"]
+    return aiset["stand"]
+
+
+def assign_ai_chars(script: dict, metas: list) -> None:
+    """Gắn nhân vật đã lưu vào nhân vật của kịch bản: trùng tên trước, rồi theo thứ tự (ưu tiên cùng giới tính)."""
+    chars = script.get("characters", [])
+    free = list(metas)
+    for c in chars:
+        m = next((m for m in free if m["name"].strip().lower() == c["name"].strip().lower()), None)
+        if m:
+            c["ai_id"] = m["id"]
+            free.remove(m)
+    for c in chars:
+        if c.get("ai_id") or not free:
+            continue
+        m = next((m for m in free if not c.get("gender") or m.get("gender") == c.get("gender")), free[0])
+        c["ai_id"] = m["id"]
+        free.remove(m)
+
+
+def cast_hint(metas: list) -> str:
+    if not metas:
+        return ""
+    parts = []
+    for m in metas:
+        g = {"male": "nam", "female": "nữ"}.get(m.get("gender"), "")
+        parts.append(f"{m['name']}" + (f" ({g}" + (f", {m['age']} tuổi" if m.get('age') else "") + ")" if g else ""))
+    return ("Bắt buộc dùng đúng các nhân vật sau, giữ nguyên tên (nhân vật đầu là nhân vật chính): "
+            + "; ".join(parts) + ". Có thể thêm tối đa 1 nhân vật phụ nếu thật cần.")
+
+
+def prepare_tp_backgrounds(script: dict, setting: str, key: str, service: str, log=print) -> dict:
+    """Nền 2D phẳng cho từng cảnh qua TopAPI. Lưu trong /assets/bg_tp, mỗi địa điểm tối đa 6 nền rồi dùng lại."""
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+
+    folder = Path(ASSETS_DIR, TP_BG_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    plan, todo, budget = {}, {}, TP_BG_NEW_PER_VIDEO
+    used = set()
+    for i, sc in enumerate(script["scenes"]):
+        loc = detect_location(sc, SETTING_DEFAULT_LOC.get(setting, setting))
+        place = (sc.get("background") or "").strip()
+        have = sorted(folder.glob(f"{loc}_*.png"))
+        key_ = f"{loc}_" + hashlib.md5((place or loc).lower().encode()).hexdigest()[:10]
+        if (folder / f"{key_}.png").exists():
+            plan[i] = folder / f"{key_}.png"
+        elif key_ in todo:
+            plan[i] = todo[key_][0]
+        elif len(have) + sum(1 for k in todo if k.startswith(loc + "_")) < TP_BG_MAX_PER_LOC and budget > 0:
+            budget -= 1
+            path = folder / f"{key_}.png"
+            todo[key_] = (path, f"{place or AI_BG_PLACES.get(loc, loc)}. {TP_BG_STYLE}")
+            plan[i] = path
+        elif have:
+            fresh = [h for h in have if h not in used] or have
+            plan[i] = random.choice(fresh)
+        else:
+            plan[i] = None
+        if plan[i] is not None:
+            used.add(plan[i])
+
+    def work(item):
+        k, (path, prompt) = item
+        try:
+            raw = topapi_image(key, prompt, aspect="9:16", service=service, log=log)
+            import io
+
+            im = Image.open(io.BytesIO(raw)).convert("RGB")
+            fit_cover(im, W, H).save(path)
+            return k, None
+        except Exception as e:
+            return k, f"{type(e).__name__}: {str(e)[:200]}"
+
+    errors = []
+    if todo:
+        log(f"TopAPI: tạo {len(todo)} nền mới")
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for k, err in ex.map(work, list(todo.items())):
+                if err:
+                    errors.append(err)
+        try:
+            assets_volume.commit()
+        except Exception:
+            pass
+    out = {}
+    for i, p in plan.items():
+        if p is not None and Path(p).exists():
+            out[i] = Image.open(p).convert("RGB")
+        else:
+            loc = detect_location(script["scenes"][i], SETTING_DEFAULT_LOC.get(setting, setting))
+            have = sorted(folder.glob(f"{loc}_*.png"))
+            if have:
+                out[i] = Image.open(random.choice(have)).convert("RGB")
+    if errors:
+        log("Nền TopAPI lỗi: " + errors[0])
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Modal: worker chạy ngầm
 # ---------------------------------------------------------------------------
 
@@ -2765,12 +3407,63 @@ def make_video(job: dict):
         assets_volume.reload()
         tg_send_message(token, chat_id, f"Đã nhận yêu cầu, đang tạo video...\nBối cảnh: {SETTINGS.get(setting, setting)}\n"
                                         f"Chủ đề: {job['topic'][:300]}")
+        tp_key = (job.get("topapi_key") or "").strip()
+        tp_service = job.get("tp_service") or "auto"
+        picked = []
+        for cid in (job.get("char_ids") or [])[:3]:
+            m = _char_meta(cid)
+            if m and m.get("status") == "ready":
+                picked.append(m)
         script = script_from_json(job["topic"])
         if script is None:
             script = generate_script(job["topic"], SETTINGS.get(setting, setting), job["api_key"],
-                                     job.get("base_url") or "https://api.deepseek.com", job.get("model") or "deepseek-flash")
+                                     job.get("base_url") or "https://api.deepseek.com", job.get("model") or "deepseek-flash",
+                                     hint=cast_hint(picked))
         print("Kịch bản:", json.dumps(script, ensure_ascii=False))
         notes = []
+        ai_sets, bg_images = {}, {}
+        if picked or (tp_key and job.get("auto_chars", True)):
+            assign_ai_chars(script, picked)
+            if tp_key and job.get("auto_chars", True):  # nhân vật chưa có: tạo bằng TopAPI rồi lưu lại
+                need = []
+                used_names = {n for sc in script["scenes"] for n in sc.get("cast", [])}
+                for c in script.get("characters", []):
+                    if not c.get("ai_id") and c["name"] in used_names and len(need) < 3:
+                        need.append(c)
+                if need:
+                    tg_send_message(token, chat_id, "Đang tạo nhân vật mới bằng TopAPI: " + ", ".join(c["name"] for c in need)
+                                    + " (lưu lại để dùng cho video sau, mất vài phút)...")
+                    from concurrent.futures import ThreadPoolExecutor
+
+                    def mk(c):
+                        meta = new_char_meta(c["name"], c.get("gender", ""), c.get("age", ""),
+                                             c.get("desc") or (script.get("character_desc") if c is script["characters"][0]
+                                                               else ""), auto=True)
+                        try:
+                            build_character(meta, tp_key, tp_service)
+                            return c, meta, None
+                        except Exception as e:
+                            return c, meta, e
+                    with ThreadPoolExecutor(max_workers=3) as ex:
+                        for c, meta, err in ex.map(mk, need):
+                            if err is None:
+                                c["ai_id"] = meta["id"]
+                            else:
+                                notes.append(f"Không tạo được nhân vật {c['name']} (dùng nhân vật tự vẽ): {str(err)[:200]}")
+            for c in script.get("characters", []):
+                if c.get("ai_id"):
+                    s_ = load_ai_char(c["ai_id"])
+                    if s_:
+                        ai_sets[c["ai_id"]] = s_
+            print("Nhân vật AI:", {c["name"]: c.get("ai_id") for c in script.get("characters", [])})
+        if tp_key and job.get("bg_mode", "ai_free") == "topapi":
+            tg_send_message(token, chat_id, "Đang lấy ảnh nền 2D (TopAPI)...")
+            bg_logs = []
+            try:
+                bg_images = prepare_tp_backgrounds(script, setting, tp_key, tp_service, log=bg_logs.append)
+            except Exception as e:
+                bg_logs.append(f"Nền TopAPI lỗi: {type(e).__name__}: {str(e)[:200]}")
+            notes += [m for m in bg_logs if "lỗi" in m]
         with tempfile.TemporaryDirectory() as wd:
             images = {}
             if job.get("img_api_key"):
@@ -2782,6 +3475,7 @@ def make_video(job: dict):
                                  + res["errors"][0])
             tts_log = []
             render_notes = []
+            render_bg = "ai_free" if job.get("bg_mode") == "topapi" else job.get("bg_mode", "ai_free")
 
             def render_log(m):
                 print(m)
@@ -2793,8 +3487,8 @@ def make_video(job: dict):
                 tts = make_tts(job, log=tts_log.append)
             try:
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log,
-                                     music_on=job.get("music", "on") != "off")
+                                     bg_mode=render_bg, log=render_log,
+                                     music_on=job.get("music", "on") != "off", bg_images=bg_images, ai_sets=ai_sets)
             except EdgeTTSError as e:
                 if job.get("tts_provider") == "omnivoice":
                     raise RuntimeError(f"Cả OmniVoice và Edge đều lỗi. {' | '.join(tts_log)} | {e}")
@@ -2805,8 +3499,8 @@ def make_video(job: dict):
                 if tts is synth_voice:
                     raise RuntimeError(f"Edge lỗi và OmniVoice cũng lỗi. {' | '.join(tts_log)} | {e}")
                 final = render_video(script, setting, job.get("voice", "vi-VN-HoaiMyNeural"), wd, tts=tts, images=images,
-                                     bg_mode=job.get("bg_mode", "ai_free"), log=render_log,
-                                     music_on=job.get("music", "on") != "off")
+                                     bg_mode=render_bg, log=render_log,
+                                     music_on=job.get("music", "on") != "off", bg_images=bg_images, ai_sets=ai_sets)
             notes += tts_log + [m for m in render_notes if "lỗi" in m]
             size_mb = os.path.getsize(final) / 1024 / 1024
             dur = media_duration(final)
@@ -2823,6 +3517,14 @@ def make_video(job: dict):
         print(tb)
         tg_send_message(token, chat_id, f"LỖI khi tạo video: {type(e).__name__}: {e}\n\n{tb[-1500:]}")
         raise
+
+
+@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=1800)
+def create_character(meta: dict, key: str, service: str = "auto"):
+    """Tạo nhân vật (chạy ngầm khi bấm "Tạo nhân vật" trên giao diện)."""
+    assets_volume.reload()
+    build_character(meta, key, service)
+    return {"ok": True, "id": meta["id"]}
 
 
 # ---------------------------------------------------------------------------
@@ -2845,7 +3547,11 @@ textarea{min-height:130px;resize:vertical}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.seg.two{grid-template-columns:1fr 1fr}
 .seg input{display:none}.seg span{display:block;text-align:center;padding:11px 6px;border:1px solid var(--line);border-radius:12px;font-size:14px;background:#11141a}
 .seg input:checked+span{border-color:var(--acc);background:#2a1620;color:#fff;font-weight:600}
-details summary{cursor:pointer;font-weight:600;list-style:none}details summary::after{content:" ▾";color:var(--mut)}
+details summary{cursor:pointer;font-weight:600;list-style:none}details.inner{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.chars{display:grid;gap:10px}.ch{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;background:#11141a}
+.ch.on{border-color:var(--acc);background:#2a1620}.ch img{width:96px;height:auto;border-radius:8px;flex:none;background:#ece4d6}.ch .i{flex:1;min-width:0;font-size:14px}
+.ch .i b{display:block}.ch .i small{color:var(--mut);display:block}.ch .b{display:flex;flex-direction:column;gap:6px}.ch .b button{padding:7px 10px;font-size:13px;margin:0;width:auto}
+label.chk{display:flex;gap:8px;align-items:center;color:var(--txt);font-size:14px}label.chk input{width:auto}details summary::after{content:" ▾";color:var(--mut)}
 .hint{font-size:12px;color:var(--mut);margin-top:8px}
 button{width:100%;padding:16px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:17px;font-weight:700}
 button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#2b303b;font-size:15px}#tmsg{margin-top:8px;font-size:13px;white-space:pre-wrap;word-break:break-word}#msg{margin-top:12px;font-size:14px;white-space:pre-wrap}.ok{color:#5be39a}.err{color:#ff7b7b}
@@ -2872,6 +3578,31 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
     <label><input type="radio" name="voice" value="vi-VN-HoaiMyNeural" checked><span>Hoài My (nữ)</span></label>
   </div>
 </div>
+<div class="card"><details id="tp"><summary>Nhân vật &amp; nền AI (TopAPI)</summary>
+  <div class="hint">Vẽ nhân vật và ảnh nền kiểu hoạt hình 2D phẳng, viền đen dày (giống video mẫu) bằng TopAPI. Nhân vật tạo một lần rồi lưu lại, chọn lại cho các video sau, không phải tạo lại. Đồng hồ, biển tên, phụ đề do tool tự chèn.</div>
+  <label for="tp_key">Key TopAPI (pk_...)</label><input id="tp_key" type="password" autocomplete="off" placeholder="pk_...">
+  <button id="tp_test" type="button" class="sec">Kiểm tra key TopAPI</button><div id="tp_msg" class="hint"></div>
+  <label>Model vẽ ảnh</label>
+  <div class="seg">
+    <label><input type="radio" name="tp_service" value="auto" checked><span>Tự chọn</span></label>
+    <label><input type="radio" name="tp_service" value="gemini"><span>Banana 2</span></label>
+    <label><input type="radio" name="tp_service" value="chatgpt"><span>ChatGPT Image</span></label>
+  </div>
+  <div class="hint">"Tự chọn": dùng Banana 2 khi TopAPI đang mở, không thì ChatGPT Image 2.6.</div>
+  <label>Nhân vật đã lưu (chọn tối đa 3, chọn trước = nhân vật chính)</label>
+  <div id="chars" class="chars"><div class="hint">Đang tải...</div></div>
+  <label class="chk"><input type="checkbox" id="auto_chars" checked> Tự tạo nhân vật còn thiếu bằng TopAPI và lưu lại</label>
+  <details id="newc" class="inner"><summary>+ Tạo nhân vật mới</summary>
+    <label for="c_name">Tên</label><input id="c_name" maxlength="24" placeholder="VD: Minh">
+    <div class="seg two" style="margin-top:8px">
+      <label><input type="radio" name="c_gender" value="male" checked><span>Nam</span></label>
+      <label><input type="radio" name="c_gender" value="female"><span>Nữ</span></label>
+    </div>
+    <label for="c_age">Tuổi</label><input id="c_age" inputmode="numeric" maxlength="3" placeholder="25">
+    <label for="c_desc">Ngoại hình, quần áo</label><textarea id="c_desc" style="min-height:80px" maxlength="600" placeholder="VD: tóc đen ngắn, áo len xanh dương cổ chữ V, quần jean, đeo balo xanh lá"></textarea>
+    <button id="c_make" type="button" class="sec">Tạo nhân vật (11 tư thế, khoảng 3-5 phút)</button><div id="c_msg" class="hint"></div>
+  </details>
+</details></div>
 <div class="card"><details id="cfg"><summary>Cài đặt API &amp; Telegram</summary>
   <label for="api_key">DEEPSEEK_API_KEY</label><input id="api_key" type="password" autocomplete="off" placeholder="sk-...">
   <label for="base_url">Base URL</label><input id="base_url" type="url" placeholder="https://api.deepseek.com">
@@ -2896,11 +3627,12 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   </div>
   <label>Ảnh nền (khi không dùng ảnh AI trả phí)</label>
   <div class="seg">
-    <label><input type="radio" name="bg_mode" value="ai_free" checked><span>AI hoạt hình 2D</span></label>
+    <label><input type="radio" name="bg_mode" value="topapi" checked><span>2D phẳng (TopAPI)</span></label>
+    <label><input type="radio" name="bg_mode" value="ai_free"><span>AI miễn phí</span></label>
     <label><input type="radio" name="bg_mode" value="ai_photo"><span>AI ảnh thật</span></label>
     <label><input type="radio" name="bg_mode" value="drawn"><span>Tự vẽ (nhanh)</span></label>
   </div>
-  <div class="hint">Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI hoạt hình 2D" (mặc định) cùng phong cách với nhân vật, tool đã tạo sẵn nhiều nền cho mỗi địa điểm. Mỗi video tự tạo thêm tối đa 2 nền mới (khoảng 45 giây mỗi nền), còn lại dùng bộ nền 2D đã tạo sẵn.</div>
+  <div class="hint">"2D phẳng (TopAPI)": nền giống video mẫu, cần key TopAPI. Nền được lưu lại, mỗi địa điểm tối đa 6 nền rồi dùng lại nên không tốn thêm. Chưa có key thì tự dùng nền AI miễn phí. Nền AI miễn phí (Pollinations, không cần key): mỗi cảnh một ảnh nền riêng. "AI hoạt hình 2D" (mặc định) cùng phong cách với nhân vật, tool đã tạo sẵn nhiều nền cho mỗi địa điểm. Mỗi video tự tạo thêm tối đa 2 nền mới (khoảng 45 giây mỗi nền), còn lại dùng bộ nền 2D đã tạo sẵn.</div>
   <label>Nhạc nền</label>
   <div class="seg two">
     <label><input type="radio" name="music" value="on" checked><span>Tự thêm nhạc</span></label>
@@ -2946,14 +3678,14 @@ async function upBg(del){
 document.getElementById("up_btn").onclick=()=>upBg(false);
 document.getElementById("up_del").onclick=()=>upBg(true);
 const KEYS={api_key:"DEEPSEEK_API_KEY",base_url:"BASE_URL",model:"MODEL_NAME",tg_token:"TELEGRAM_BOT_TOKEN",tg_chat:"TELEGRAM_CHAT_ID",
-  img_key:"IMG_API_KEY",img_base:"IMG_BASE_URL",img_model:"IMG_MODEL",tts_key:"TTS_API_KEY",tts_base:"TTS_BASE_URL",tts_model:"TTS_MODEL",tts_voice:"TTS_VOICE"};
+  tp_key:"TOPAPI_KEY",img_key:"IMG_API_KEY",img_base:"IMG_BASE_URL",img_model:"IMG_MODEL",tts_key:"TTS_API_KEY",tts_base:"TTS_BASE_URL",tts_model:"TTS_MODEL",tts_voice:"TTS_VOICE"};
 const DEF={base_url:"https://api.deepseek.com",model:"deepseek-flash",img_base:"https://api.openai.com/v1",img_model:"gpt-image-1"};
 const $=id=>document.getElementById(id);
 for(const [id,k] of Object.entries(KEYS)){ $(id).value=localStorage.getItem(k)??DEF[id]??""; $(id).addEventListener("input",()=>localStorage.setItem(k,$(id).value.trim())); }
-if(!localStorage.getItem("UI_bg_v2")){localStorage.removeItem("UI_bg_mode");localStorage.setItem("UI_bg_v2","1");}
-for(const n of ["setting","voice","img_style","tts_provider","bg_mode","music"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
+if(!localStorage.getItem("UI_bg_v3")){localStorage.removeItem("UI_bg_mode");localStorage.setItem("UI_bg_v3","1");}
+for(const n of ["setting","voice","img_style","tts_provider","bg_mode","music","tp_service"]){ const v=localStorage.getItem("UI_"+n); if(v){const el=document.querySelector(`input[name=${n}][value="${v}"]`); if(el) el.checked=true;}
   document.querySelectorAll(`input[name=${n}]`).forEach(el=>el.addEventListener("change",()=>localStorage.setItem("UI_"+n,el.value))); }
-const SRV={}; const FMAP={api_key:"api_key",base_url:"base_url",model:"model",tg_token:"telegram_bot_token",tg_chat:"telegram_chat_id"};
+const SRV={}; const FMAP={api_key:"api_key",base_url:"base_url",model:"model",tg_token:"telegram_bot_token",tg_chat:"telegram_chat_id",tp_key:"topapi_key"};
 const needCfg=()=>["api_key","tg_token","tg_chat"].some(id=>!$(id).value&&!SRV[id]);
 fetch("saved-keys").then(r=>r.json()).then(j=>{
   for(const [id,f] of Object.entries(FMAP)){ const s=j[f]; if(!s) continue; SRV[id]=true;
@@ -2961,11 +3693,62 @@ fetch("saved-keys").then(r=>r.json()).then(j=>{
     if(!s.value) $(id).placeholder="Đã lưu trên máy chủ (…"+s.tail+"). Để trống là dùng key này";
   }
   $("cfg").open=needCfg();
+  if(!SRV.tp_key&&!$("tp_key").value) $("tp").open=true;
 }).catch(()=>{ if(needCfg()) $("cfg").open=true; });
 if(needCfg()) $("cfg").open=true;
 $("forget").onclick=async()=>{ if(!confirm("Xoá key đã lưu trên máy chủ và trên máy này?")) return;
   await fetch("forget-keys",{method:"POST"}); for(const [id,k] of Object.entries(KEYS)){ if(FMAP[id]) {localStorage.removeItem(k); $(id).value=""; SRV[id]=false;} }
-  $("api_key").placeholder="sk-..."; $("tg_token").placeholder="123456:ABC..."; $("tmsg").className="ok"; $("tmsg").textContent="Đã xoá key đã lưu."; };
+  $("api_key").placeholder="sk-..."; $("tg_token").placeholder="123456:ABC..."; $("tp_key").placeholder="pk_..."; $("tmsg").className="ok"; $("tmsg").textContent="Đã xoá key đã lưu."; };
+const radio=n=>document.querySelector(`input[name=${n}]:checked`).value;
+let SEL=JSON.parse(localStorage.getItem("UI_chars")||"[]"); let CH=[]; let pollT=null;
+const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function drawChars(){
+  const box=$("chars"); SEL=SEL.filter(id=>CH.some(c=>c.id===id&&c.status==="ready"));
+  localStorage.setItem("UI_chars",JSON.stringify(SEL));
+  if(!CH.length){box.innerHTML='<div class="hint">Chưa có nhân vật nào. Tạo nhân vật mới ở dưới, hoặc để tool tự tạo khi làm video.</div>';return;}
+  box.innerHTML=CH.map(c=>{const n=SEL.indexOf(c.id); const g=c.gender==="female"?"nữ":(c.gender==="male"?"nam":"");
+    const st=c.status==="ready"?(n>=0?(n===0?"Đang chọn: nhân vật chính":"Đang chọn: nhân vật "+(n+1)):"Bấm để chọn")
+      :(c.status==="failed"?"Lỗi: "+esc(c.error):"Đang tạo... "+esc(c.progress||""));
+    return `<div class="ch${n>=0?" on":""}" data-id="${c.id}">${c.status==="ready"?`<img src="char-sheet/${c.id}?v=${Math.round(c.created)}" alt="">`:""}
+      <div class="i"><b>${esc(c.name)}${g?" ("+g+(c.age?", "+esc(c.age)+"t":"")+")":""}${c.auto?" · tự tạo":""}</b><small>${st}</small>${c.status==="ready"&&c.error?`<small>${esc(c.error).slice(0,160)}</small>`:""}</div>
+      <div class="b"><button class="sec" data-act="redo">Vẽ lại</button><button class="sec" data-act="del">Xoá</button></div></div>`}).join("");
+}
+async function loadChars(){
+  try{ CH=await (await fetch("chars")).json(); }catch(e){ return; }
+  drawChars(); clearTimeout(pollT);
+  if(CH.some(c=>c.status==="queued"||c.status==="working")) pollT=setTimeout(loadChars,5000);
+}
+$("chars").onclick=async e=>{
+  const row=e.target.closest(".ch"); if(!row) return; const id=row.dataset.id; const act=e.target.dataset.act;
+  if(act==="del"){ if(!confirm("Xoá nhân vật này?")) return; await fetch(`chars/${id}/delete`,{method:"POST"}); SEL=SEL.filter(x=>x!==id); return loadChars(); }
+  if(act==="redo"){ if(!confirm("Vẽ lại toàn bộ tư thế của nhân vật này (tốn credits TopAPI)?")) return;
+    const r=await fetch(`chars/${id}/redo`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topapi_key:$("tp_key").value.trim()})});
+    if(!r.ok){ alert("Lỗi: "+((await r.json()).detail||r.status)); } return loadChars(); }
+  const c=CH.find(x=>x.id===id); if(!c||c.status!=="ready") return;
+  if(SEL.includes(id)) SEL=SEL.filter(x=>x!==id); else { if(SEL.length>=3) SEL.shift(); SEL.push(id); }
+  drawChars();
+};
+$("c_make").onclick=async()=>{
+  const m=$("c_msg"), name=$("c_name").value.trim();
+  if(!name){m.textContent="Nhập tên nhân vật trước đã";return;}
+  if(!$("tp_key").value.trim()&&!SRV.tp_key){m.textContent="Nhập key TopAPI ở trên trước đã";return;}
+  $("c_make").disabled=true; m.textContent="Đang gửi...";
+  try{ const r=await fetch("chars",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,
+      gender:radio("c_gender"),age:$("c_age").value.trim(),desc:$("c_desc").value.trim(),topapi_key:$("tp_key").value.trim(),tp_service:radio("tp_service")})});
+    const j=await r.json(); if(!r.ok) throw new Error(j.detail||r.status);
+    if($("tp_key").value.trim()) SRV.tp_key=true;
+    m.textContent="Đã bắt đầu tạo. Khoảng 3-5 phút, danh sách ở trên tự cập nhật (có thể đóng trang)."; $("c_name").value=""; $("c_desc").value=""; loadChars();
+  }catch(e){ m.textContent="Lỗi: "+e.message; } finally{ $("c_make").disabled=false; }
+};
+$("tp_test").onclick=async()=>{
+  const m=$("tp_msg"); m.className="hint"; m.textContent="Đang kiểm tra...";
+  try{ const r=await fetch("test-topapi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topapi_key:$("tp_key").value.trim()})});
+    const j=await r.json(); m.className=j.ok?"hint ok":"hint err";
+    m.textContent=j.ok?("OK: key dùng được, đã lưu. Model vẽ ảnh đang dùng: "+j.service_name):("LỖI: "+j.error);
+    if(j.ok) SRV.tp_key=true;
+  }catch(e){ m.className="hint err"; m.textContent="Lỗi: "+e.message; }
+};
+loadChars();
 const show=(t,c)=>{$("msg").className=c;$("msg").textContent=t};
 $("test").onclick=async()=>{
   const body={api_key:$("api_key").value.trim(),base_url:$("base_url").value.trim(),model:$("model").value.trim()};
@@ -2987,7 +3770,8 @@ $("go").onclick=async()=>{
     tts_provider:document.querySelector("input[name=tts_provider]:checked").value,tts_api_key:$("tts_key").value.trim(),
     tts_base_url:$("tts_base").value.trim(),tts_model:$("tts_model").value.trim(),tts_voice:$("tts_voice").value.trim(),
     bg_mode:document.querySelector("input[name=bg_mode]:checked").value,
-    music:document.querySelector("input[name=music]:checked").value};
+    music:document.querySelector("input[name=music]:checked").value,
+    topapi_key:$("tp_key").value.trim(),tp_service:radio("tp_service"),char_ids:SEL,auto_chars:$("auto_chars").checked};
   if(!body.topic) return show("Hãy nhập chủ đề câu chuyện.","err");
   const isJson=/^[\[{]/.test(body.topic);
   if((!isJson&&!body.api_key&&!SRV.api_key)||(!body.telegram_bot_token&&!SRV.tg_token)||(!body.telegram_chat_id&&!SRV.tg_chat)){$("cfg").open=true;return show("Thiếu API key hoặc thông tin Telegram.","err");}
@@ -3035,6 +3819,107 @@ def prewarm_backgrounds(per_place: int = AI_BG_VARIANTS):
     return {"report": report, "sheet": sheet}
 
 
+DEMO_SCRIPT = {
+    "title": "Một ngày đi làm của dev",
+    "characters": [{"name": "Minh", "gender": "male", "age": 25}, {"name": "Sếp", "gender": "male", "age": 45,
+                                                                    "look": "short grey hair, glasses, white shirt, black tie"}],
+    "scenes": [
+        {"time_label": "08:58 SÁNG", "emotion": "normal", "speaker": "narrator", "cast": ["Minh"], "location": "van_phong",
+         "poses": {"Minh": "walk"}, "voice_text": "Bạn quẹt thẻ nhân viên, bước vào văn phòng đúng giờ.",
+         "background": "office building corridor on the 14th floor with an elevator door and a glass office door, potted plant"},
+        {"time_label": "TẦNG 14", "emotion": "normal", "speaker": "Minh", "cast": ["Minh"], "location": "van_phong",
+         "poses": {"Minh": "stand"}, "voice_text": "Chào buổi sáng mọi người, hôm nay em có tin vui muốn kể.",
+         "background": "open plan IT office with desks and computer monitors"},
+        {"emotion": "shock", "speaker": "narrator", "cast": ["Minh", "Sếp"], "location": "van_phong",
+         "voice_text": "Nhưng sếp gọi bạn vào phòng... và đưa ra một quyết định bất ngờ.",
+         "background": "boss private office with a big desk, bookshelf and window"},
+        {"emotion": "normal", "speaker": "Sếp", "cast": ["Minh", "Sếp"], "location": "van_phong",
+         "poses": {"Sếp": "sit"}, "voice_text": "Từ tháng sau, cậu lên làm trưởng nhóm nhé.",
+         "background": "boss private office with a big desk, bookshelf and window"},
+        {"time_label": "23:15 ĐÊM", "emotion": "sad", "speaker": "narrator", "cast": ["Minh"], "location": "phong_tro",
+         "poses": {"Minh": "lie"}, "voice_text": "Tối đó bạn nằm trên giường, vui tới mức không ngủ được.",
+         "background": "small cozy rented bedroom at night with a single bed and a window"},
+    ],
+}
+
+
+@app.function(volumes={ASSETS_DIR: assets_volume}, timeout=2400, cpu=4.0, memory=4096)
+def tp_demo_run():
+    """Chạy thử TopAPI bằng key đã lưu: tạo nhân vật mẫu (lưu lại), nền, dựng video ngắn gửi Telegram."""
+    import io
+
+    assets_volume.reload()
+    keys = merge_saved_keys({})
+    key = keys.get("topapi_key")
+    if not key:
+        return {"error": "Chưa lưu key TopAPI"}
+    log = []
+    script = normalize_script(json.loads(json.dumps(DEMO_SCRIPT)))
+    script["characters"][1]["desc"] = DEMO_SCRIPT["characters"][1]["look"]
+    old = next((m for m in list_chars() if m.get("name") == "Minh" and m.get("status") == "ready"), None)
+    metas = {}
+    if old:
+        metas["Minh"] = old
+    from concurrent.futures import ThreadPoolExecutor
+
+    todo = [("Minh", "male", "25", "short black hair, blue sweater with a red V-neck collar, dark blue jeans, "
+                                    "dark shoes, olive green backpack on the back")] if not old else []
+    todo.append(("Sếp", "male", "45", DEMO_SCRIPT["characters"][1]["look"]))
+
+    def mk(t):
+        meta = new_char_meta(*t, auto=t[0] != "Minh")
+        build_character(meta, key, "auto", log=log.append)
+        return t[0], meta
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        for name, meta in ex.map(mk, todo):
+            metas[name] = meta
+    for c in script["characters"]:
+        c["ai_id"] = metas[c["name"]]["id"]
+    ai_sets = {m["id"]: load_ai_char(m["id"]) for m in metas.values()}
+    bgs = prepare_tp_backgrounds(script, "van_phong", key, "auto", log=log.append)
+    with tempfile.TemporaryDirectory() as wd:
+        try:
+            final = render_video(script, "van_phong", "vi-VN-HoaiMyNeural", wd, log=log.append, bg_mode="ai_free",
+                                 music_on=True, bg_images=bgs, ai_sets=ai_sets)
+        except EdgeTTSError as e:
+            log.append(f"Edge lỗi, dùng OmniVoice: {e}")
+            final = render_video(script, "van_phong", "vi-VN-HoaiMyNeural", wd, log=log.append, bg_mode="ai_free",
+                                 music_on=True, bg_images=bgs, ai_sets=ai_sets,
+                                 tts=make_omnivoice_tts(script, "vi-VN-HoaiMyNeural", log=log.append))
+        frames = []
+        dur = media_duration(final)
+        for k in range(8):
+            fp = os.path.join(wd, f"f{k}.png")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{dur * (k + 0.5) / 8:.2f}", "-i", final,
+                            "-frames:v", "1", "-vf", "scale=270:480", fp], check=False)
+            if os.path.exists(fp):
+                frames.append(Image.open(fp).convert("RGB"))
+        sheet = Image.new("RGB", (270 * 4, 480 * 2))
+        for k, f in enumerate(frames):
+            sheet.paste(f, ((k % 4) * 270, (k // 4) * 480))
+        b = io.BytesIO()
+        sheet.save(b, "JPEG", quality=80)
+        tg_send_video(keys.get("telegram_bot_token", ""), keys.get("telegram_chat_id", ""), final,
+                      "Video thử: nhân vật + nền TopAPI (nhân vật Minh và Sếp đã được lưu để dùng lại)")
+        video = open(final, "rb").read()
+    return {"log": log, "frames": b.getvalue(), "chars": {n: m.get("sheet") for n, m in metas.items()},
+            "video": video}
+
+
+@app.local_entrypoint()
+def tp_demo():
+    r = tp_demo_run.remote()
+    if r.get("error"):
+        print("DEMO LỖI:", r["error"])
+        return
+    print("\n".join(r["log"]))
+    Path("demo-frames.jpg").write_bytes(r["frames"])
+    Path("demo.mp4").write_bytes(r["video"])
+    for n, sh in r["chars"].items():
+        if sh:
+            Path(f"char-{'minh' if n == 'Minh' else 'sep'}.jpg").write_bytes(sh)
+
+
 @app.local_entrypoint()
 def prewarm():
     r = prewarm_backgrounds.remote()
@@ -3071,8 +3956,12 @@ def web():
         tts_base_url: str = ""
         tts_model: str = ""
         tts_voice: str = ""
-        bg_mode: str = "ai_free"
+        bg_mode: str = "topapi"
         music: str = "on"
+        topapi_key: str = ""
+        tp_service: str = "auto"
+        char_ids: list = []
+        auto_chars: bool = True
 
     @api.get("/", response_class=HTMLResponse)
     def index():
@@ -3185,6 +4074,82 @@ def web():
             keys_store.pop("main", None)
         except Exception:
             pass
+        return {"ok": True}
+
+    class TopKeyReq(BaseModel):
+        topapi_key: str = ""
+
+    @api.post("/test-topapi")
+    def test_topapi(req: TopKeyReq):
+        key = merge_saved_keys({"topapi_key": req.topapi_key.strip()})["topapi_key"]
+        if not key:
+            return {"ok": False, "error": "Chưa nhập key TopAPI."}
+        return topapi_check_key(key)
+
+    @api.get("/chars")
+    def chars_list():
+        out = []
+        for m in list_chars():
+            if m.get("status") in ("queued", "working") and time.time() - m.get("created", 0) > 3600:
+                m["status"], m["error"] = "failed", "Quá lâu không xong, hãy tạo lại"
+            out.append({k: m.get(k) for k in ("id", "name", "gender", "age", "desc", "status", "progress", "error",
+                                              "auto", "poses", "created")})
+        return out
+
+    @api.get("/char-sheet/{cid}")
+    def char_sheet(cid: str):
+        from fastapi.responses import Response
+
+        m = _char_meta(cid)
+        if not m or not m.get("sheet"):
+            raise HTTPException(404, "Chưa có ảnh")
+        return Response(m["sheet"], media_type="image/jpeg", headers={"Cache-Control": "max-age=60"})
+
+    class CharReq(BaseModel):
+        name: str = Field(min_length=1, max_length=24)
+        gender: str = ""
+        age: str = ""
+        desc: str = Field(default="", max_length=600)
+        topapi_key: str = ""
+        tp_service: str = "auto"
+
+    @api.post("/chars")
+    def char_create(req: CharReq):
+        key = merge_saved_keys({"topapi_key": req.topapi_key.strip()})["topapi_key"]
+        if not key:
+            raise HTTPException(400, "Chưa nhập key TopAPI")
+        meta = new_char_meta(req.name, req.gender if req.gender in ("male", "female") else "", req.age, req.desc)
+        _save_meta(meta)
+        create_character.spawn(meta, key, req.tp_service)
+        return {"ok": True, "id": meta["id"]}
+
+    @api.post("/chars/{cid}/redo")
+    def char_redo(cid: str, req: TopKeyReq):
+        m = _char_meta(cid)
+        if not m:
+            raise HTTPException(404, "Không có nhân vật này")
+        key = merge_saved_keys({"topapi_key": req.topapi_key.strip()})["topapi_key"]
+        if not key:
+            raise HTTPException(400, "Chưa nhập key TopAPI")
+        m.update(status="queued", progress="đang chờ", error="", created=time.time())
+        _save_meta(m)
+        create_character.spawn(m, key, "auto")
+        return {"ok": True}
+
+    @api.post("/chars/{cid}/delete")
+    def char_delete(cid: str):
+        import shutil
+
+        try:
+            chars_store.pop(cid, None)
+        except Exception:
+            pass
+        if re.fullmatch(r"[0-9a-f]{6,20}", cid):
+            shutil.rmtree(Path(ASSETS_DIR, AI_CHAR_DIR, cid), ignore_errors=True)
+            try:
+                assets_volume.commit()
+            except Exception:
+                pass
         return {"ok": True}
 
     @api.get("/health")

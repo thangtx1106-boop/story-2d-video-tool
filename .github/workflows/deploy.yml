@@ -11,6 +11,9 @@ on:
       token_secret:
         description: "Token Secret as-... (để trống nếu đã dán nguyên lệnh ở ô trên)"
         required: false
+      demo:
+        description: "Chạy thử TopAPI (tạo nhân vật mẫu + video ngắn gửi Telegram): gõ yes"
+        required: false
 
 jobs:
   deploy:
@@ -55,8 +58,30 @@ jobs:
           URL=$(grep -oE 'https://[^ ]+\.modal\.run' deploy.log | head -1)
           echo "LINK WEB: $URL"
           echo "## Link web: $URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Chay thu TopAPI
+        if: env.skip != '1' && github.event.inputs.demo == 'yes'
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          modal run app.py::tp_demo
+          for f in demo-frames.jpg char-minh.jpg char-sep.jpg; do
+            [ -f "$f" ] && { echo "IMG_BEGIN $f"; base64 -w 0 "$f"; echo; echo "IMG_END $f"; }
+          done
+      - uses: actions/upload-artifact@v4
+        if: env.skip != '1' && github.event.inputs.demo == 'yes'
+        continue-on-error: true
+        with:
+          name: topapi-demo
+          path: |
+            demo.mp4
+            demo-frames.jpg
+            char-*.jpg
+          if-no-files-found: ignore
       - name: Tao san nen 2D
-        if: env.skip != '1'
+        if: env.skip != '1' && github.event.inputs.demo != 'yes'
         continue-on-error: true
         timeout-minutes: 40
         env:
