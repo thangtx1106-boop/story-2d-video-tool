@@ -1,0 +1,62 @@
+name: Tạo video (chạy tạm, không cần Modal)
+
+on:
+  push:
+    branches: ["claude/project-thread-onuyng"]
+    paths: ["local_run.py", ".github/workflows/make-video.yml"]
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "Ý tưởng video (để trống = chỉ kiểm tra key)"
+        required: false
+      voice:
+        description: "Giọng đọc: nu hoặc nam"
+        required: false
+        default: "nu"
+
+concurrency:
+  group: make-video
+  cancel-in-progress: false
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cài công cụ
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation >/dev/null
+          sudo mkdir -p /usr/share/fonts/truetype/bvp
+          sudo curl -sL -o /usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf \
+            https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf || true
+          pip install -q modal openai edge-tts pillow requests numpy "fastapi[standard]"
+      - name: Lấy kho nhân vật/nền đã lưu
+        uses: actions/cache/restore@v4
+        with:
+          path: assets
+          key: assets-${{ github.run_id }}
+          restore-keys: assets-
+      - name: Tạo video và gửi Telegram
+        env:
+          IDEA: ${{ inputs.idea }}
+          VOICE: ${{ inputs.voice }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          TOPAPI_KEY: ${{ secrets.TOPAPI_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          ASSETS: ${{ github.workspace }}/assets
+        run: python local_run.py
+      - name: Lưu kho cho lần sau
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: assets
+          key: assets-${{ github.run_id }}
