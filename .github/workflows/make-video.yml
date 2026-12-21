@@ -16,7 +16,7 @@ on:
       giong:
         description: "Kiểu giọng: that (TopAPI), tên giọng (vd cove), mau (gửi giọng mẫu), hoặc edge (miễn phí)"
         required: false
-        default: "that"
+        default: "edge"
       preview:
         description: "In ảnh xem trước vào log (yes/no)"
         required: false

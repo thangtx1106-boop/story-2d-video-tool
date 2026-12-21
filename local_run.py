@@ -128,7 +128,7 @@ def build_job() -> dict:
         "telegram_chat_id": pick("TELEGRAM_CHAT_ID", "telegram_chat_id"),
         "topapi_key": pick("TOPAPI_KEY", "topapi_key"),
         "tp_service": "auto", "char_ids": [], "auto_chars": True, "video_style": "story",
-        "tts_provider": "edge" if giong in ("edge", "mien phi", "miễn phí") else "topapi",
+        "tts_provider": "edge" if giong in ("", "edge", "mien phi", "miễn phí") else "topapi",
         "tp_tts_service": "voice" if giong in ("that2", "v2") else "chatgpt-tts",
         "tp_voice": "" if giong in ("", "that", "that2", "v2", "mau") else giong,
         "bg_mode": "topapi", "music": "on",
