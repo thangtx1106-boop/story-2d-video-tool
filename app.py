@@ -3375,8 +3375,6 @@ def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool, alt: bool =
         if mouth and "talk_merged" in aiset:
             return aiset["talk_merged"]
         return aiset["stand"]
-    if pose == "sit" and emotion in ("angry", "shock", "sad") and emotion in aiset:
-        return aiset[emotion]  # cảm xúc mạnh: dùng ảnh có nét mặt đúng thay vì ngồi cười
     if pose == "type" and emotion in ("sad", "tired") and "tired" in aiset:
         return aiset["tired"]
     if alt and f"{pose}_b" in aiset:
