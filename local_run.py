@@ -63,7 +63,37 @@ def modal_dict(name):
         return {}
 
 
+def pull_volume(dirs=("ai_chars", "bg_tp", "shots", "music", "voices")):
+    """Lần đầu: chép ảnh nhân vật/nền/tranh đã lưu trên Modal Volume về máy này (nếu Modal còn cho đọc)."""
+    if not os.environ.get("MODAL_TOKEN_ID") or Path(ASSETS, ".pulled").exists():
+        return
+    try:
+        import modal
+        from modal.volume import FileEntryType
+        vol = modal.Volume.from_name("story-2d-assets")
+        n = 0
+        for d in dirs:
+            try:
+                entries = vol.listdir(d, recursive=True)
+            except Exception:
+                continue
+            for e in entries:
+                if e.type != FileEntryType.FILE:
+                    continue
+                out = Path(ASSETS, e.path)
+                if out.exists():
+                    continue
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"".join(vol.read_file(e.path)))
+                n += 1
+        Path(ASSETS, ".pulled").write_text(str(n))
+        print(f"Đã chép {n} file từ kho Modal")
+    except Exception as e:
+        print(f"Không chép được kho Modal: {str(e)[:150]}")
+
+
 def setup():
+    pull_volume()
     chars = FileDict(Path(ASSETS, "_chars.pkl"))
     shots = FileDict(Path(ASSETS, "_shots.pkl"))
     if not chars:
