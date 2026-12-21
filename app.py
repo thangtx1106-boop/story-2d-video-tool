@@ -1527,6 +1527,8 @@ def sfx_for(kind: str, sr=None):
 
 
 WALK_FRAMES = 8
+AI_SWAY = (-3.5, -1.8, 0.0, 1.8, 3.5)  # góc nghiêng (độ) của nhân vật AI
+AI_SWAY_KEY = 100
 GESTURE_SEQ = (1, 0, 3, 2, 0, 1, 3)  # đổi cử chỉ tay mỗi ~0.85 giây khi đang nói
 WALK_STEPS_PER_SEC = 1.8
 WALK_DIST = 420  # quãng đường đi vào chỗ đứng (px)
@@ -1694,6 +1696,15 @@ class SceneRenderer:
                     if not aiset:  # nhân vật AI đã có viền đen dày, không thêm viền trắng
                         part, pad = sticker_outline(part, max(5, int(11 * k)))
                     sprites[(pose, mouth, blink, st, gs)] = (part, (px - pad, py - pad))
+                    if aiset and pose != "lie":  # nhân vật AI chỉ có 1 ảnh mỗi tư thế: nghiêng lắc quanh chân cho sống động
+                        for si_, ang in enumerate(AI_SWAY):
+                            if ang == 0:
+                                continue
+                            m_ = int(part.height * 0.06) + 8
+                            cv = Image.new("RGBA", (part.width + 2 * m_, part.height + m_), (0, 0, 0, 0))
+                            cv.paste(part, (m_, m_))
+                            cv = cv.rotate(ang, resample=Image.BICUBIC, center=(x - px + m_, part.height + m_))
+                            sprites[(pose, mouth, blink, AI_SWAY_KEY + si_, gs)] = (cv, (px - m_, py - m_))
             # Bóng đổ dưới chân cho nhân vật "đứng" trên sàn
             k = self.char_scale
             sw_, sh_ = int(300 * k), int(46 * k)
@@ -1947,6 +1958,19 @@ class SceneRenderer:
                 if a["speaking"] and pose in ("stand", "sit") and talking_g:
                     gs = GESTURE_SEQ[(int(t / 0.85) + self.idx) % len(GESTURE_SEQ)]
                     wx += int(round(6 * math.sin(2 * math.pi * t * 0.7)))  # lắc người nhẹ khi nói
+                if a.get("ai") and pose != "lie":  # lắc lư: đi thì lắc theo bước, nói/làm việc thì nhanh hơn
+                    if walking:
+                        v = math.sin(2 * math.pi * (t * WALK_STEPS_PER_SEC / 2 + a["phase"]))
+                    elif pose in ("write", "eat", "phone"):
+                        v = 0.55 * math.sin(2 * math.pi * t * 2.2 + a["phase"])
+                    elif a["speaking"] and talking_g:
+                        v = 0.8 * math.sin(2 * math.pi * t * 1.3 + a["phase"])
+                    else:
+                        v = 0.45 * math.sin(2 * math.pi * t * 0.6 + a["phase"])
+                    st = AI_SWAY_KEY + int(round((v + 1) / 2 * (len(AI_SWAY) - 1)))
+                    bl = False  # ảnh AI không chớp mắt
+                    if pose in ("sit", "write", "eat", "phone") and not walking:  # ngồi/làm việc: nhún nhẹ liên tục
+                        ab += int(round(5 * abs(math.sin(2 * math.pi * t * 1.1 + a["phase"]))))
                 sp = a["sprites"]
                 spr, (x, y) = sp.get((pose, m, bl, st, gs)) or sp.get((pose, m, bl, st, 0)) or sp[(pose, m, bl, 0, 0)]
                 world.paste(spr, (x + wx, y + ab), spr)
@@ -3442,8 +3466,8 @@ Quy tắc:
 - 20 đến 32 shots, tổng khoảng 50-80 giây. Ngôi kể thứ hai ("bạn") như kể lại một ngày, giọng kể cuốn, chi tiết đời thường cụ thể (giờ giấc, con số, đồ vật), có cao trào và twist ở cuối, câu cuối kêu gọi theo dõi.
 - Một câu dài thì tách thành nhiều shot liên tiếp, mỗi shot một khung khác nhau.
 - Hai loại khung, xen kẽ nhau:
-  * "scene" (khoảng 60% số khung): nhân vật CHUYỂN ĐỘNG trên nền một nơi chốn: đi vào, đứng nói, ngồi làm việc, gọi điện, ghi chép, ăn, nằm. Ghi "place" (nền trống, không người) và "poses" đúng hành động trong câu. Nhiều khung liên tiếp ở cùng nơi thì chép y nguyên "place".
-  * "insert" (khoảng 40%): tranh vẽ riêng: cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
+  * "scene" (ít nhất 70% số khung): nhân vật CHUYỂN ĐỘNG trên nền một nơi chốn: đi vào, đứng nói, ngồi làm việc, gọi điện, ghi chép, ăn, nằm. Ghi "place" (nền trống, không người) và "poses" đúng hành động trong câu. Nhiều khung liên tiếp ở cùng nơi thì chép y nguyên "place".
+  * "insert" (tối đa 30%): tranh vẽ riêng: cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
 - "image"/"place" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Tranh insert có nhân vật (kể cả chỉ thấy bàn tay, cánh tay) thì ghi tên nhân vật đó vào "cast" để vẽ đúng quần áo. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
 - "same_as": nếu khung này gần như giống hệt một khung trước đó (cùng cảnh, chỉ đổi lời) thì ghi số thứ tự (bắt đầu từ 0) của khung đó để dùng lại tranh, không thì -1. Dùng lại khoảng 1/4 số khung để tiết kiệm.
 - "reuse": nếu có "Kho tranh đã vẽ" bên dưới và một tranh trong kho đúng với khung này (cùng nhân vật, cùng nơi, cùng hành động) thì ghi mã tranh đó để dùng lại, không phải vẽ mới (tiết kiệm tiền); không có thì chuỗi rỗng. Nên dùng lại tranh trong kho cho các cảnh quen thuộc (vào văn phòng, ngồi bàn làm việc, cận màn hình, chân dung nhân vật...).
@@ -3502,9 +3526,44 @@ def normalize_story(data) -> dict:
     for i, sc in enumerate(shots):  # dùng lại tranh: trỏ về tranh gốc
         if sc["same_as"] >= 0 and shots[sc["same_as"]]["same_as"] >= 0:
             sc["same_as"] = shots[sc["same_as"]]["same_as"]
+    balance_shots(shots)
     genre = str(data.get("genre") or "").strip().lower()
     return {"title": str(data.get("title") or "").strip(), "genre": genre if genre in GENRES else "",
             "characters": chars, "char_tag": chars[0]["tag"], "shots": shots[:40], "story": True}
+
+
+MAX_INSERT_SHARE = 0.35
+
+
+def balance_shots(shots: list):
+    """AI hay cho quá nhiều tranh tĩnh: đổi bớt khung có nhân vật thành cảnh động (nhân vật cử động trên nền)."""
+    places = [sc["place"] if sc["kind"] == "scene" else "" for sc in shots]
+    if not any(places):
+        return
+    referenced = {sc["same_as"] for sc in shots if sc["same_as"] >= 0}
+    limit = int(len(shots) * MAX_INSERT_SHARE)
+    inserts = [i for i, sc in enumerate(shots) if sc["kind"] == "insert"]
+    extra = len(inserts) - limit
+    if extra <= 0:
+        return
+    def rank(i):  # chân dung nhân vật đổi trước, cận cảnh bàn tay/đồ vật đổi sau
+        img = shots[i]["image"].lower()
+        return (0 if "portrait" in img or "face" in img else 1 if not re.search(r"\bhand|screen|monitor|phone|cup", img)
+                else 2, i)
+    cands = sorted((i for i in inserts if shots[i]["cast"] and i not in referenced
+                    and shots[i]["same_as"] < 0 and not shots[i]["reuse"]), key=rank)
+    last_pose = {}
+    pose_at = []
+    for sc in shots:
+        if sc["kind"] == "scene":
+            last_pose.update(sc["poses"])
+        pose_at.append(dict(last_pose))
+    for i in cands[:extra]:
+        sc = shots[i]
+        prev = next((places[j] for j in range(i, -1, -1) if places[j]), "")
+        place = prev or next(p for p in places[i:] if p)
+        sc["kind"], sc["place"], sc["image"] = "scene", place, ""
+        sc["poses"] = {n: pose_at[i].get(n, "stand") for n in sc["cast"]}
 
 
 TP_SHOT_STYLE = ("flat 2D vector cartoon illustration, a frame from a TikTok storytelling animation, thick bold black "
