@@ -3584,7 +3584,7 @@ def gen_story_images(story: dict, key: str, service: str, workdir: str, refs: di
     todo.sort()
     if any(s_.get("reuse") for s_ in story["shots"]):
         log(f"Dùng lại {len([s for s in story['shots'] if s.get('reuse')])} tranh trong kho, vẽ mới {len(todo)} tranh")
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         for i, path, err in ex.map(work, todo):
             if path:
                 out[i] = path
@@ -3853,60 +3853,87 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
     return out
 
 
-def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
-                 music_on: bool = True, places: dict = None, ai_sets: dict = None) -> str:
-    shots = story["shots"]
-    places = places or {}
-    ai_sets = ai_sets or {}
-    clips, emos, sfx = [], [], []
-    last = None
-    prev_chip = None
-    for i, sc in enumerate(shots):
+def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers: int = 4) -> list:
+    """Đọc giọng cho mọi câu cùng lúc (chạy song song với lúc vẽ tranh). Trả về mốc chữ của từng câu."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(i):
+        sc = story["shots"][i]
         sdir = os.path.join(workdir, f"shot_{i:02d}")
         os.makedirs(sdir, exist_ok=True)
         audio = os.path.join(sdir, "voice.mp3")
         if tts is synth_voice:
             v, shift = speaker_voice(story, sc, voice)
-            raw_words = synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift) or []
-        else:
-            raw_words = tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
-        adur = media_duration(audio)
-        dur = adur + 0.25
-        env = audio_envelope(audio)
-        words = pick_words(sc["voice_text"], raw_words, env, adur)
-        sc["event_marks"] = detect_events(sc)
+            return synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift) or []
+        return tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(one, range(len(story["shots"]))))
+
+
+def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
+                 music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None) -> str:
+    from concurrent.futures import ThreadPoolExecutor
+
+    shots = story["shots"]
+    places = places or {}
+    ai_sets = ai_sets or {}
+    if voices is None:
+        voices = story_voices(story, voice, workdir, tts)
+    jobs, last, prev_chip = [], None, None
+    for i, sc in enumerate(shots):  # chọn tranh / cảnh cho từng câu (theo thứ tự)
         chip = sc.get("time_label") or sc.get("sign")
         sc["chip_static"] = bool(chip) and chip == prev_chip  # cùng đồng hồ với khung trước: không trượt vào lại
         prev_chip = chip
-        overlay = StoryOverlay(sc, words, dur)
+        sc["event_marks"] = detect_events(sc)
         bg = places.get(place_key(sc["place"])) if sc.get("kind") == "scene" and sc.get("place") else None
         cast = story_cast(story, sc, ai_sets) if bg is not None else []
         if bg is not None and cast and all(a["ai"] for a in cast):
+            jobs.append((i, "scene", bg, cast))
+            continue
+        src = images.get(sc["same_as"] if sc["same_as"] >= 0 else i) or images.get(i)
+        if src is None and bg is not None:
+            jobs.append((i, "still", bg, None))
+            continue
+        src = src or last or (images[min(images)] if images else None)
+        if src is None:
+            raise TopAPIError("Không có tranh nào để dựng khung")
+        last = src
+        jobs.append((i, "still", src, None))
+
+    def build(job):
+        i, kind, src, cast = job
+        sc = shots[i]
+        sdir = os.path.join(workdir, f"shot_{i:02d}")
+        audio = os.path.join(sdir, "voice.mp3")
+        adur = media_duration(audio)
+        dur = adur + 0.25
+        env = audio_envelope(audio)
+        words = pick_words(sc["voice_text"], voices[i], env, adur)
+        overlay = StoryOverlay(sc, words, dur)
+        if kind == "scene":
             scn = {**sc, "overlay_text": "", "time_label": "", "location": "", "dark": False}
-            r = SceneRenderer(bg, "van_phong", scn, i, len(shots), cast[0]["tag"], words, dur, None, env, None, cast)
+            r = SceneRenderer(src, "van_phong", scn, i, len(shots), cast[0]["tag"], words, dur, None, env, None, cast)
             r.overlay = overlay
-            sfx.append([(te, kind) for te, kind, _, _ in r.events])
+            sfx_ = [(te, k) for te, k, _, _ in r.events]
         else:
-            src = images.get(sc["same_as"] if sc["same_as"] >= 0 else i) or images.get(i)
-            if src is None and bg is not None:
-                img = bg
-            else:
-                src = src or last or (images[min(images)] if images else None)
-                if src is None:
-                    raise TopAPIError("Không có tranh nào để dựng khung")
-                last = src
-                img = Image.open(src).convert("RGB")
-                if img.size != (W, H):
-                    img = fit_cover(img, W, H)
+            img = src if not isinstance(src, (str, Path)) else Image.open(src).convert("RGB")
+            if img.size != (W, H):
+                img = fit_cover(img, W, H)
             r = ShotRenderer(img, sc, dur, i, overlay)
             n_words = max(1, len(sc["voice_text"].split()))
-            sfx.append([(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, kind)
-                        for wi, kind in sc["event_marks"]])
+            sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
+                    for wi, k in sc["event_marks"]]
         clip = os.path.join(sdir, "clip.mp4")
         build_scene_video(r, audio, clip, dur)
-        clips.append(clip)
-        emos.append(sc["emotion"])
-        log(f"Khung {i + 1}/{len(shots)} ({'cảnh động' if isinstance(r, SceneRenderer) else 'tranh'}): {dur:.1f}s")
+        return clip, sfx_, kind, dur
+
+    clips, emos, sfx = [], [], []
+    with ThreadPoolExecutor(max_workers=3) as ex:  # dựng nhiều câu cùng lúc
+        for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build, jobs)):
+            clips.append(clip)
+            sfx.append(sfx_)
+            emos.append(shots[i]["emotion"])
+            log(f"Khung {i + 1}/{len(shots)} ({'cảnh động' if kind == 'scene' else 'tranh'}): {dur:.1f}s")
     final = os.path.join(workdir, "final.mp4")
     concat_videos(clips, final, workdir, emos, music_on=music_on, genre=story.get("genre") or "", log=log,
                   scene_sfx=sfx, xfade=0.06)
@@ -4162,17 +4189,25 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
                  and (s_.get("kind") != "scene" or s_.get("needs_image"))])
     tg_send_message(token, chat_id, f"Kịch bản xong ({len(story['shots'])} câu). Đang vẽ {n_new} tranh và nền bằng TopAPI...")
     with tempfile.TemporaryDirectory() as wd:
+        from concurrent.futures import ThreadPoolExecutor
+
         logs = []
-        images, places = draw_story_assets(story, tp_key, tp_service, wd, refs, log=logs.append)
-        notes += logs
         tts_log = []
         if job.get("tts_provider") == "omnivoice":
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
         else:
             tts = make_tts(job, log=tts_log.append)
+        with ThreadPoolExecutor(max_workers=1) as ex:  # đọc giọng trong lúc chờ vẽ tranh
+            f_voice = ex.submit(story_voices, story, voice, wd, tts)
+            images, places = draw_story_assets(story, tp_key, tp_service, wd, refs, log=logs.append)
+            try:
+                voices = f_voice.result()
+            except EdgeTTSError:
+                voices = None
+        notes += logs
         try:
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
-                                 places=places, ai_sets=ai_sets)
+                                 places=places, ai_sets=ai_sets, voices=voices)
         except EdgeTTSError as e:
             notes.append(f"Giọng Edge lỗi nên dùng OmniVoice: {str(e)[:200]}")
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
