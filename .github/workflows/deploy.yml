@@ -67,7 +67,7 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
           modal run app.py::tp_demo
-          for f in demo-frames.jpg char-minh.jpg char-sep.jpg; do
+          for f in demo-frames.jpg char-minh.jpg char-hung.jpg; do
             [ -f "$f" ] && { echo "IMG_BEGIN $f"; base64 -w 0 "$f"; echo; echo "IMG_END $f"; }
           done
       - uses: actions/upload-artifact@v4
