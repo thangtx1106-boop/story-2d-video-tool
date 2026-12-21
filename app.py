@@ -3629,7 +3629,8 @@ def library_hint(char_ids: list, limit: int = 60) -> tuple:
     try:
         for k in shots_store.keys():
             m = shots_store.get(k)
-            if isinstance(m, dict) and set(m.get("cast") or []) <= ok:
+            if isinstance(m, dict) and m.get("desc") and not str(k).startswith("place_") \
+                    and set(m.get("cast") or []) <= ok:
                 items.append(m)
     except Exception:
         return "", {}
@@ -4126,6 +4127,13 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
     print("Kịch bản:", json.dumps(story, ensure_ascii=False))
     notes = []
     assign_ai_chars(story, picked)
+    saved = {}  # nhân vật trùng tên đã lưu từ trước: dùng lại, không vẽ mới
+    for m in list_chars():
+        if m.get("status") == "ready":
+            saved.setdefault(m.get("name", "").strip().lower(), m)
+    for c in story["characters"]:
+        if not c.get("ai_id") and saved.get(c["name"].strip().lower()):
+            c["ai_id"] = saved[c["name"].strip().lower()]["id"]
     if job.get("auto_chars", True):  # nhân vật chưa có: vẽ dáng gốc rồi lưu lại cho lần sau
         used = {n for sc in story["shots"] for n in sc.get("cast", [])}
         need = [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
