@@ -2691,6 +2691,105 @@ def tts_eleven(text, out_path, emotion, cfg):
     return words
 
 
+TP_TTS_SPEED = {"normal": 100, "angry": 110, "shock": 106, "sad": 90}
+_tp_voice_cache = {}
+
+
+def topapi_voices() -> dict:
+    """Giọng TopAPI theo giới tính: {"male": [id...], "female": [id...]} (giọng đa ngôn ngữ, đọc được tiếng Việt)."""
+    if not _tp_voice_cache:
+        r = requests.get(f"{TOPAPI_BASE}/public/v1/voices", timeout=30)
+        r.raise_for_status()
+        out = {"male": [], "female": []}
+        for v in (r.json().get("voice") or {}).get("voices") or []:
+            g = "female" if str(v.get("gender", "")).lower() in ("nữ", "nu", "female") else "male"
+            if v.get("id"):
+                out[g].append(v["id"])
+        _tp_voice_cache.update(out)
+    return _tp_voice_cache
+
+
+def tts_topapi(text: str, out_path: str, key: str, voice_id: str, speed: int = 100):
+    """Giọng đọc TopAPI (giống người thật, 45đ/phút): tạo job, chờ xong, tải file mp3."""
+    import uuid
+
+    h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())}
+    body = {"text": text, "service": "voice", "voice": voice_id, "speed": speed, "language": "vi"}
+    for attempt in range(4):
+        r = requests.post(f"{TOPAPI_BASE}/public/v1/tts/generate", headers=h, json=body, timeout=60)
+        if r.status_code in (429, 502, 503, 504):
+            time.sleep(float(r.headers.get("Retry-After") or 5))
+            continue
+        break
+    if r.status_code == 401:
+        raise TopAPIError("Key TopAPI sai hoặc đã hết hạn (401)")
+    if not r.ok:
+        raise TopAPIError(f"TopAPI giọng đọc lỗi {r.status_code}: {r.text[:300]}")
+    j = r.json()
+    res = j
+    status_url = j.get("status_url") or (f"/public/v1/jobs/{j.get('job_id')}" if j.get("job_id") else None)
+    if status_url and str(j.get("status") or "").lower() != "completed":
+        if status_url.startswith("/"):
+            status_url = TOPAPI_BASE + status_url
+        t0 = time.time()
+        while True:
+            if time.time() - t0 > 240:
+                raise TopAPIError("TopAPI đọc giọng quá lâu")
+            time.sleep(2.5)
+            g = requests.get(status_url, headers={"Authorization": f"Bearer {key}"}, timeout=60)
+            if g.status_code in (429, 502, 503, 504):
+                continue
+            res = g.json()
+            st = str(res.get("status") or "").lower()
+            if st in ("completed", "succeeded", "success", "done"):
+                break
+            if st in ("failed", "timeout", "error", "cancelled", "canceled"):
+                raise TopAPIError(f"TopAPI đọc giọng thất bại: {str(res.get('result') or res.get('error') or st)[:300]}")
+    rr = res.get("result") if isinstance(res.get("result"), dict) else res
+    url = rr.get("audio_url") or rr.get("audioUrl") or rr.get("url")
+    if not url:
+        raise TopAPIError(f"TopAPI không trả về file giọng: {str(res)[:300]}")
+    d = requests.get(url, timeout=120)
+    d.raise_for_status()
+    raw = out_path + ".src"
+    with open(raw, "wb") as f:
+        f.write(d.content)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-ar", "24000", "-ac", "1", out_path], check=True)
+    os.remove(raw)
+    return []
+
+
+def make_topapi_tts(story: dict, narrator_voice: str, key: str, log=print):
+    """Giọng TopAPI cho cả truyện: người dẫn chuyện theo giọng nam/nữ đã chọn, mỗi nhân vật một giọng riêng."""
+    vs = topapi_voices()
+    narr_g = "female" if "HoaiMy" in narrator_voice else "male"
+    pools = {g: list(v) for g, v in vs.items()}
+    narr = pools[narr_g][0] if pools[narr_g] else (pools["male"] + pools["female"])[0]
+    assigned = {}
+    for c in story.get("characters", []):
+        g = "female" if c.get("gender") == "female" else "male"
+        free = [v for v in pools[g] if v != narr and v not in assigned.values()] or [v for v in pools[g] if v != narr]
+        if free:
+            assigned[c["name"]] = free[0]
+    state = {"warned": False}
+
+    def tts(text, voice, out_path, emotion="normal", shot=None):
+        who = (shot or {}).get("speaker") or "narrator"
+        vid = assigned.get(who, narr)
+        try:
+            return tts_topapi(text, out_path, key, vid, TP_TTS_SPEED.get(emotion, 100))
+        except Exception as e:
+            if not state["warned"]:
+                log(f"Giọng TopAPI lỗi, dùng giọng Edge thay thế: {type(e).__name__}: {str(e)[:200]}")
+                state["warned"] = True
+            v, shift = speaker_voice(story, shot or {}, voice) if shot else (voice, 0)
+            return synth_voice(text, v, out_path, emotion, pitch_shift=shift)
+
+    tts.story_aware = True
+    tts.errors = state
+    return tts
+
+
 def make_tts(cfg: dict, log=print):
     """Trả về hàm tts(text, voice, out, emotion) theo nhà cung cấp; lỗi thì quay về edge-tts."""
     provider = (cfg.get("tts_provider") or "edge").lower()
@@ -3990,6 +4089,8 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers
         sdir = os.path.join(workdir, f"shot_{i:02d}")
         os.makedirs(sdir, exist_ok=True)
         audio = os.path.join(sdir, "voice.mp3")
+        if getattr(tts, "story_aware", False):
+            return tts(sc["voice_text"], voice, audio, sc["emotion"], shot=sc) or []
         if tts is synth_voice:
             v, shift = speaker_voice(story, sc, voice)
             return synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift) or []
@@ -4323,6 +4424,12 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         tts_log = []
         if job.get("tts_provider") == "omnivoice":
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
+        elif job.get("tts_provider") == "topapi":
+            try:
+                tts = make_topapi_tts(story, voice, tp_key, log=tts_log.append)
+            except Exception as e:
+                tts_log.append(f"Không lấy được danh sách giọng TopAPI, dùng giọng Edge: {str(e)[:150]}")
+                tts = synth_voice
         else:
             tts = make_tts(job, log=tts_log.append)
         with ThreadPoolExecutor(max_workers=1) as ex:  # đọc giọng trong lúc chờ vẽ tranh
@@ -4486,6 +4593,7 @@ button:disabled{opacity:.55}button.sec{margin-top:12px;padding:12px;background:#
   <label>Giọng AI</label>
   <div class="seg">
     <label><input type="radio" name="tts_provider" value="edge" checked><span>Edge (miễn phí)</span></label>
+    <label><input type="radio" name="tts_provider" value="topapi"><span>TopAPI (giống người thật, ~45đ/phút)</span></label>
     <label><input type="radio" name="tts_provider" value="elevenlabs"><span>ElevenLabs</span></label>
     <label><input type="radio" name="tts_provider" value="openai"><span>Chuẩn OpenAI</span></label>
   </div>

@@ -13,6 +13,10 @@ on:
         description: "Giọng đọc: nu hoặc nam"
         required: false
         default: "nu"
+      giong:
+        description: "Kiểu giọng: that (giống người thật, TopAPI ~45đ/phút) hoặc edge (miễn phí)"
+        required: false
+        default: "that"
       preview:
         description: "In ảnh xem trước vào log (yes/no)"
         required: false
@@ -49,6 +53,7 @@ jobs:
           IDEA: ${{ inputs.idea }}
           VOICE: ${{ inputs.voice }}
           PREVIEW: ${{ inputs.preview }}
+          GIONG: ${{ inputs.giong }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
