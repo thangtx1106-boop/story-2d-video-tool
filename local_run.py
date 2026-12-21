@@ -141,6 +141,12 @@ def main():
     print("Thiếu key:", ", ".join(missing) if missing else "không")
     if not job["topic"]:
         print("Không có ý tưởng: chỉ kiểm tra key và kho, không tạo video.")
+        try:
+            out = str(Path(ASSETS, "_tts_test.mp3"))
+            app.synth_voice("Xin chào, đây là giọng thử.", job["voice"], out)
+            print("Giọng đọc edge-tts: OK", Path(out).stat().st_size, "bytes")
+        except Exception as e:
+            print("Giọng đọc edge-tts LỖI:", str(e)[:200])
         return 0
     if missing:
         print("Hãy thêm các key còn thiếu vào Settings > Secrets and variables > Actions của repo.")
