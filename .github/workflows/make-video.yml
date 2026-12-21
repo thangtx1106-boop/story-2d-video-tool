@@ -1,6 +1,9 @@
 name: Tạo video (chạy tạm, không cần Modal)
 
 on:
+  push:
+    branches: ["claude/project-thread-onuyng"]
+    paths: ["local_run.py", ".github/workflows/make-video.yml"]
   workflow_dispatch:
     inputs:
       idea:
