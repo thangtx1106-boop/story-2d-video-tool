@@ -163,27 +163,74 @@ Quy tắc:
 - Không dùng emoji, không dùng ký tự đặc biệt lạ."""
 
 
-def generate_script(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "") -> dict:
-    from openai import OpenAI
+class LLMError(RuntimeError):
+    """AI viết không dùng được; nội dung lỗi viết cho người dùng đọc."""
 
-    client = OpenAI(api_key=api_key, base_url=base_url or None, timeout=120)
+
+LLM_DEADLINE = 240  # giây tối đa cho một lần hỏi
+
+
+def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, temperature: float = 0.9) -> dict:
+    """Hỏi AI viết, trả về một object JSON.
+
+    Nhận chữ dần (stream): câu trả lời dài mà chờ trọn gói thì nơi bán key hay cắt ngang rồi trả về rỗng.
+    Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì thử lại, lần cuối bỏ hết
+    tuỳ chọn riêng phòng khi nơi bán key không hỗ trợ.
+    """
+    import openai
+
+    client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "disabled"}}}
+    why = ""
+    for attempt, options in enumerate((full, full, {})):
+        t0, text, finish = time.time(), "", None
+        if attempt:
+            time.sleep(3)
+        try:
+            with client.chat.completions.create(model=model, messages=messages, temperature=temperature, stream=True,
+                                                **options) as chunks:
+                for ch in chunks:
+                    if time.time() - t0 > LLM_DEADLINE:
+                        raise TimeoutError
+                    for c in ch.choices or []:
+                        text += (c.delta and c.delta.content) or ""
+                        finish = c.finish_reason or finish
+            if not text.strip():
+                raise ValueError("trả lời rỗng")
+            data = parse_json_loose(text)
+            if not isinstance(data, dict):
+                raise ValueError("trả lời sai định dạng")
+            print(f"AI viết xong sau {time.time() - t0:.0f}s, {len(text)} chữ cái", flush=True)
+            return data
+        except (openai.AuthenticationError, openai.PermissionDeniedError):
+            raise LLMError("Key viết kịch bản sai hoặc đã hết hạn")
+        except (openai.APITimeoutError, TimeoutError):
+            why = "AI viết trả lời quá lâu"
+        except openai.APIStatusError as e:
+            if e.status_code == 402:
+                raise LLMError("Key viết kịch bản đã hết tiền")
+            why = f"nơi bán key báo lỗi {e.status_code}: {str(e.message)[:150]}"
+        except openai.APIError as e:
+            why = f"nơi bán key báo lỗi: {str(e.message)[:150]}"
+        except ValueError as e:
+            why = "AI viết bị cắt giữa chừng" if finish == "length" else (
+                "AI viết trả lời rỗng" if not text.strip() else f"AI viết trả lời sai định dạng ({str(e)[:80]})")
+        except Exception as e:  # đứt kết nối giữa lúc đang nhận chữ
+            why = f"mất kết nối tới AI viết ({type(e).__name__})"
+        print(f"AI viết lần {attempt + 1}: {why}, sau {time.time() - t0:.0f}s, nhận {len(text)} chữ cái, "
+              f"kết thúc: {finish}", flush=True)
+    raise LLMError(f"{why}, đã thử 3 lần")
+
+
+def generate_script(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "") -> dict:
     user_prompt = (
         f"Bối cảnh câu chuyện: {setting_name}.\n"
         f"Chủ đề / nội dung: {topic}\n"
         + (hint + "\n" if hint else "")
         + "Hãy viết kịch bản JSON theo đúng cấu trúc đã yêu cầu."
     )
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.9,
-    )
-    content = resp.choices[0].message.content or ""
-    return normalize_script(parse_json_loose(content))
+    return normalize_script(llm_json(SYSTEM_PROMPT, user_prompt, api_key, base_url, model))
 
 
 def parse_json_loose(text: str) -> dict:
@@ -3757,17 +3804,10 @@ STORY_MAX_SHOTS = 48
 
 def generate_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "",
                    length: str = "vua") -> dict:
-    from openai import OpenAI
-
-    client = OpenAI(api_key=api_key, base_url=base_url or None, timeout=180)
     system = STORY_PROMPT.replace(STORY_SIZE_LINE, STORY_LENGTHS.get(length, STORY_SIZE_LINE))
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "system", "content": system},
-                  {"role": "user", "content": f"Bối cảnh: {setting_name}.\nChủ đề / nội dung: {topic}\n"
-                                              + (hint + "\n" if hint else "") + "Viết JSON theo đúng cấu trúc."}],
-        response_format={"type": "json_object"}, temperature=0.9)
-    return normalize_story(parse_json_loose(resp.choices[0].message.content or ""))
+    user = f"Bối cảnh: {setting_name}.\nChủ đề / nội dung: {topic}\n" + (hint + "\n" if hint else "") \
+        + "Viết JSON theo đúng cấu trúc."
+    return normalize_story(llm_json(system, user, api_key, base_url, model))
 
 
 def normalize_story(data) -> dict:

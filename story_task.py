@@ -9,13 +9,14 @@ import json
 import os
 import re
 import sys
+import traceback
 from pathlib import Path
 
 import app
 import local_run
 
 IDEAS_PROMPT = """Bạn là người nghĩ ý tưởng cho một kênh TikTok kể chuyện hoạt hình 2D tiếng Việt có nhiều video triệu view.
-Hãy nghĩ thầm khoảng 15 ý tưởng, tự chấm độ cuốn, rồi chỉ đưa ra 5 ý tưởng cuốn nhất.
+Đưa ra 5 ý tưởng thật cuốn, đủ sức giữ người xem tới giây cuối.
 Chỉ trả về MỘT object JSON: {"ideas": [{"title": "tên gây tò mò, dưới 60 ký tự", "hook": "câu mở đầu đọc trong 3 giây đầu, dưới 15 chữ", "idea": "2-3 câu: nhân vật là ai, muốn gì, chuyện gì chặn lại, twist cuối là gì"}]}
 Một ý tưởng cuốn phải có đủ:
 - Hook gây sốc hoặc mở ra một câu hỏi mà người xem phải xem tiếp mới biết. Vào thẳng chuyện, không chào hỏi, không giới thiệu.
@@ -48,23 +49,8 @@ MAX_TAGS = 5  # TikTok chỉ nhận tối đa 5 hashtag mỗi bài
 
 
 def ask_json(system: str, user: str, temperature: float = 0.9) -> dict:
-    """Hỏi AI, nhận về một object JSON. Câu trả lời hỏng thì hỏi lại một lần."""
-    from openai import OpenAI
-
-    client = OpenAI(api_key=os.environ["LLM_API_KEY"], base_url=os.environ.get("LLM_BASE_URL") or None, timeout=240)
-    for last in (False, True):
-        resp = client.chat.completions.create(
-            model=os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], temperature=temperature,
-            response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
-        try:
-            data = app.parse_json_loose(resp.choices[0].message.content or "")
-            if isinstance(data, dict):
-                return data
-            raise ValueError("AI không trả về đúng định dạng")
-        except ValueError:
-            if last:
-                raise
+    return app.llm_json(system, user, os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
+                        os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], temperature)
 
 
 def saved_chars() -> list:
@@ -221,7 +207,10 @@ def main() -> int:
     try:
         local_run.use_store()
         res = {"ideas": ideas, "write": write, "edit": edit, "post": post}[task["task"]](task)
+    except app.LLMError as e:
+        res = {"ok": False, "error": str(e)}
     except Exception as e:
+        traceback.print_exc()
         res = {"ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
     Path(sys.argv[2]).write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
     return 0

@@ -232,6 +232,31 @@ def send_voice_samples(job):
     return 0 if n else 1
 
 
+def check_writer(job):
+    """Thử AI viết thật: gợi ý ý tưởng rồi viết và sửa một kịch bản, in thời gian. Không vẽ ảnh, không gửi Telegram."""
+    import story_task
+
+    os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
+    try:
+        t0 = time.time()
+        got = story_task.ideas({"topic": "công sở"})["ideas"]
+        print(f"Gợi ý ý tưởng: OK {time.time() - t0:.0f}s")
+        for x in got:
+            print(f"- {x['title']} | {x['hook']} | {x['idea']}")
+        t0 = time.time()
+        r = story_task.write({"topic": f"{got[0]['title']}. {got[0]['hook']} {got[0]['idea']}", "series": {"past": []}})
+        print(f"Viết kịch bản: OK {time.time() - t0:.0f}s, {len(r['script']['shots'])} câu, cần vẽ {r['new_images']} ảnh")
+        t0 = time.time()
+        r2 = story_task.edit({"script": r["script"], "request": "câu 2: Lời thử của câu hai.", "series": {"past": []}})
+        old, new = r["script"]["shots"], r2["script"]["shots"]
+        same = sum(a["text"] == b["text"] for a, b in zip(old, new))
+        print(f"Sửa kịch bản: OK {time.time() - t0:.0f}s, giữ nguyên {same}/{len(old)} câu, còn {len(new)} câu")
+        print("\n".join([r2["script"]["title"]] + [s_["text"] for s_ in new]))
+        print("Nội dung đăng:", story_task.post({"script": r2["script"], "series": {"past": []}}))
+    except Exception as e:
+        print("AI viết LỖI:", str(e)[:300])
+
+
 def main():
     add_preview()
     send_msg = app.tg_send_message
@@ -256,6 +281,8 @@ def main():
             print("Giọng đọc edge-tts: OK", Path(out).stat().st_size, "bytes")
         except Exception as e:
             print("Giọng đọc edge-tts LỖI:", str(e)[:200])
+        if job["api_key"]:
+            check_writer(job)
         if job["topapi_key"] and (os.environ.get("TEST_TP_VOICE") or "").lower() == "yes":
             try:
                 out = str(Path(ASSETS, "_tts_tp.mp3"))
