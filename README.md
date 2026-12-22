@@ -4,6 +4,22 @@ Tool tự động tạo video hoạt hình kể chuyện 2D dạng dọc **1080x
 
 Quy trình: LLM (chuẩn OpenAI SDK, mặc định DeepSeek) sinh 5–7 cảnh JSON → `edge-tts` đọc thoại → `Pillow` dựng frame → `FFmpeg` ghép video 30fps → gửi `.mp4` về Telegram.
 
+## Chạy trên VPS (Ubuntu 22.04 trở lên, từ 4 GB RAM), không cần Modal
+
+Đăng nhập root rồi dán:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-v6yrct/install.sh)
+```
+
+Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không có thì tự nhập từng key), rồi bật bot. Sau đó nhắn chủ đề hoặc ý tưởng cho bot Telegram rồi bấm nút. Lệnh trong chat: `/trangthai`, `/huy`.
+- **Gợi ý 5 ý tưởng** từ một chủ đề, bấm số để chọn. **Viết kịch bản** gửi lời từng câu và số ảnh cần vẽ mới; bấm **Sửa** rồi nhắn điều muốn đổi (`câu 3: lời mới`, `bỏ câu 7`, `kết bất ngờ hơn`), ưng mới bấm **Làm video**.
+- Nút chọn giọng, độ dài (~35 giây / ~1 phút / ~1 phút 45), nhạc nền, nhân vật đã lưu (tối đa 3); bot nhớ lựa chọn cho lần sau. Gửi file nhạc vào chat để dùng làm nhạc nền.
+- **Truyện nhiều tập**: mỗi tập bỏ lửng ở cuối, làm xong bot mời viết tập sau, giữ nhân vật và mạch truyện.
+- Kèm mỗi video là tiêu đề, mô tả và 5 hashtag để đăng TikTok.
+- Dán lại lệnh cài để cập nhật (giữ key và nhân vật); thêm ` key` ở cuối để nhập lại key.
+- Xem log: `journalctl -u story-video -n 50`, `tail /opt/story-video/data/last_job.log`. Key nằm trong `/opt/story-video/data/keys.json` (chỉ tài khoản chạy tool đọc được). VPS không mở cổng nào.
+
 ## Triển khai
 
 ```bash
@@ -32,7 +48,7 @@ Mở mục "Ảnh AI & Giọng AI" trên giao diện:
 ## Nhân vật & nền AI bằng TopAPI (topapi.tech)
 
 Mở mục "Nhân vật & nền AI (TopAPI)" trên giao diện, dán key `pk_...` rồi bấm "Kiểm tra key TopAPI" (key được lưu trên máy chủ như các key khác).
-- **Nhân vật**: nhập tên, giới tính, tuổi, ngoại hình rồi bấm "Tạo nhân vật". Tool vẽ 11 tư thế (đứng, nói, tức, sốc, buồn, ngồi, đi, gọi điện, ghi chép, ăn, nằm) theo phong cách hoạt hình 2D phẳng viền đen dày, giữ cùng khuôn mặt nhờ ảnh tham chiếu, tách nền rồi lưu lại. Lần sau chỉ cần bấm chọn nhân vật (tối đa 3, chọn trước là nhân vật chính); AI viết kịch bản sẽ dùng đúng tên đó. Nhân vật thiếu có thể được tự tạo và lưu lại.
+- **Nhân vật**: nhập tên, giới tính, tuổi, ngoại hình rồi bấm "Tạo nhân vật". Tool vẽ 13 tư thế (đứng, nói, tức, sốc, buồn, ngồi, đi, gõ máy tính, mệt bên máy tính, gọi điện, ghi chép, ăn, nằm) theo phong cách hoạt hình 2D phẳng viền đen dày, giữ cùng khuôn mặt nhờ ảnh tham chiếu, tách nền rồi lưu lại. Lần sau chỉ cần bấm chọn nhân vật (tối đa 3, chọn trước là nhân vật chính); AI viết kịch bản sẽ dùng đúng tên đó. Nhân vật thiếu có thể được tự tạo và lưu lại.
 - **Nền**: chế độ "2D phẳng (TopAPI)" vẽ nền cùng phong cách, lưu trong `/assets/bg_tp`, mỗi địa điểm tối đa 6 nền rồi dùng lại.
 - Model: Banana 2 (`gemini-3.1-flash-image`) khi TopAPI đang mở, không thì tự chuyển sang ChatGPT Image 2.6.
 - Đồng hồ (`time_label` dạng `08:58 SÁNG`), biển (`TẦNG 14`) và phụ đề do tool tự vẽ, AI không vẽ chữ.
