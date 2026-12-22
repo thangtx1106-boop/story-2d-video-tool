@@ -48,8 +48,10 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
         "Giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
+        "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
+ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
 DEFAULT_OPTS = {"voice": "nu", "length": "vua", "music": "auto", "chars": [], "series": False}
 VOICES = {"nu": "Nữ", "nam": "Nam"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)"}
@@ -530,6 +532,12 @@ class Bot:
             self.say("Đã dừng." if had else "Không có việc gì đang làm.")
             for n in stopped:
                 self.show(n)
+        elif cmd == "/ytuong":
+            topic = " ".join(text.split()[1:])[:1000] or ANY_TOPIC
+            with self.cv:
+                self.editing = None
+                seen = [t for d in self.drafts.values() for t in d.get("seen", [])][-30:]  # gõ lại thì ra ý khác
+            self.start_task(self.new_draft(text=topic, seen=seen), "ideas", new=True)
         elif cmd.startswith("/"):
             self.say(HELP)
         else:
@@ -777,6 +785,7 @@ class Bot:
             self.offset = r["result"][-1]["update_id"] + 1 if r["result"] else 0
             self.save()
         tg_call(self.token, "setMyCommands", commands=[
+            {"command": "ytuong", "description": "Gợi ý 5 ý tưởng video"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
