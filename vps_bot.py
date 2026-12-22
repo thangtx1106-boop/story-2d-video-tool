@@ -91,26 +91,36 @@ def copy_from_modal() -> dict:
     if not ident or not sec:
         print("  Không thấy đủ token ak-... và as-..., chuyển sang tự nhập key.")
         return {}
-    os.environ["MODAL_TOKEN_ID"], os.environ["MODAL_TOKEN_SECRET"] = ident.group(), sec.group()
-    os.environ["ASSETS"] = str(ASSETS)
-    try:
-        import local_run
-
-        saved = local_run.modal_dict("story-2d-keys").get("main", {}) or {}
-        if not (ASSETS / ".pulled").exists():
-            print("  Đang chép nhân vật và nền đã lưu (1-3 phút)...")
-        local_run.setup()
-        if not (ASSETS / ".pulled").exists():  # ảnh chưa về đủ: bỏ danh sách để không trỏ tới ảnh thiếu
-            for n in ("_chars.pkl", "_shots.pkl"):
-                (ASSETS / n).unlink(missing_ok=True)
+    env = {**os.environ, "MODAL_TOKEN_ID": ident.group(), "MODAL_TOKEN_SECRET": sec.group(), "ASSETS": str(ASSETS)}
+    got = DATA / "modal_keys.json"
+    got.unlink(missing_ok=True)
+    print("  Đang đọc từ Modal, chờ 1-3 phút...", flush=True)
+    try:  # tiến trình riêng để mạng tới Modal có treo cũng không kẹt bộ cài
+        subprocess.run([sys.executable, str(HERE / "vps_bot.py"), "modal-copy"], cwd=HERE, env=env, timeout=900)
+    except subprocess.TimeoutExpired:
+        print("  Modal trả lời quá lâu, bỏ qua phần còn lại.")
+    saved = read_json(got, {})
+    got.unlink(missing_ok=True)
+    if not (ASSETS / ".pulled").exists():  # ảnh chưa về đủ: bỏ danh sách để không trỏ tới ảnh thiếu
+        for n in ("_chars.pkl", "_shots.pkl"):
+            (ASSETS / n).unlink(missing_ok=True)
+        if saved:
             print("  Chưa chép được nhân vật cũ. Tool vẫn chạy, sẽ vẽ nhân vật mới khi cần.")
-    except Exception as e:
-        print(f"  Không đọc được Modal: {type(e).__name__}: {str(e)[:200]}")
-        return {}
-    finally:
-        os.environ.pop("MODAL_TOKEN_ID", None)
-        os.environ.pop("MODAL_TOKEN_SECRET", None)
-    return {env: str(saved[f]).strip() for env, f in KEY_NAMES.items() if saved.get(f)}
+    if not saved:
+        print("  Không đọc được key trên Modal (token sai hoặc đã xoá), chuyển sang tự nhập key.")
+    return {env_name: str(saved[f]).strip() for env_name, f in KEY_NAMES.items() if saved.get(f)}
+
+
+def modal_copy():
+    """Chạy trong tiến trình riêng: ghi key ra file tạm, chép nhân vật/nền vào ASSETS."""
+    import local_run
+
+    saved = local_run.modal_dict("story-2d-keys").get("main", {}) or {}
+    if saved:
+        write_json(DATA / "modal_keys.json", saved)
+        local_run.setup()
+    sys.stdout.flush()
+    os._exit(0)  # không chờ các luồng mạng còn treo
 
 
 def check_keys(keys: dict) -> dict:
@@ -360,6 +370,8 @@ class Bot:
 
 def main() -> int:
     DATA.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:2] == ["modal-copy"]:
+        modal_copy()
     if sys.argv[1:2] == ["setup"]:
         return setup(force="key" in sys.argv[2:])
     if any(not read_json(KEYS_FILE, {}).get(k) for k in REQUIRED):

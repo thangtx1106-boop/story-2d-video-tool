@@ -2399,6 +2399,41 @@ XFADE_T = 0.2  # mỗi cảnh tự nhoè ở đầu/cuối nên chỉ cần hoà
 XFADE_BY_EMO = {"shock": ["fadewhite"], "sad": ["fade"], "angry": ["fade"], "normal": ["fade"]}
 
 
+def video_frames(path: str) -> int:
+    out = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
+                          "stream=nb_read_packets", "-of", "csv=p=0", path], capture_output=True, text=True, check=True).stdout
+    return int(out.strip().strip(","))
+
+
+def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
+    """Nối hình, chuyển cảnh dài `tf` khung. Mỗi lần chỉ mở 2 clip rồi chép nối tiếp, nên RAM không tăng theo số clip."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    last = len(paths) - 1
+
+    def piece(k):  # phần giữa của clip k + đoạn chuyển sang clip k+1
+        out = os.path.join(workdir, f"join_{k:03d}.mp4")
+        a, b = (tf if k else 0), frames[k] - (tf if k < last else 0)
+        args = ["-i", paths[k]]
+        fc = f"[0:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS[v]"
+        if k < last:
+            pool = XFADE_BY_EMO.get(emotions[k + 1], XFADE_BY_EMO["normal"])
+            args += ["-t", f"{(tf + 0.5) / FPS:.4f}", "-i", paths[k + 1]]
+            fc = (f"[0:v]split[x][y];[x]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS[body];"
+                  f"[y]trim=start_frame={b},setpts=PTS-STARTPTS,fps={FPS},settb=AVTB[tail];"
+                  f"[1:v]trim=end_frame={tf},setpts=PTS-STARTPTS,fps={FPS},settb=AVTB[head];"
+                  f"[tail][head]xfade=transition={pool[(k + 1) % len(pool)]}:duration={tf / FPS:.5f}:offset=0,"
+                  f"trim=end_frame={tf}[tr];[body][tr]concat=n=2:v=1:a=0[v]")
+        run_ffmpeg([*args, "-filter_complex", fc, "-map", "[v]", "-an", "-r", str(FPS), "-frames:v",
+                    str(b - a + (tf if k < last else 0)), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out])
+        return out
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        parts = list(ex.map(piece, range(len(paths))))
+    lst = os.path.join(workdir, "join.txt")
+    Path(lst).write_text("".join(f"file '{p}'\n" for p in parts))
+    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out_path])
+
+
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
                   log=print, scene_sfx=None, xfade: float = None):
     """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền.
@@ -2409,7 +2444,10 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
     emotions = emotions or ["normal"] * len(paths)
     xt = XFADE_T if xfade is None else xfade
     user_music = sorted(Path(ASSETS_DIR, "music").glob("*.mp3")) if Path(ASSETS_DIR, "music").is_dir() else []
-    durs = [media_duration(p) for p in paths]
+    frames = [video_frames(p) for p in paths]
+    tf = max(1, min(round(xt * FPS), min(frames) // 3))  # chuyển cảnh tính theo số khung chẵn để hình và tiếng không lệch
+    xt = tf / FPS
+    durs = [n / FPS for n in frames]
     music = None
     if music_on and user_music:
         music = str(random.choice(user_music))
@@ -2428,28 +2466,25 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
             sfx_path = make_sfx_track(durs, scene_sfx, os.path.join(workdir, "sfx.wav"), xt=xt)
         except Exception as e:
             log(f"Không tạo được tiếng hiệu ứng: {type(e).__name__}: {str(e)[:150]}")
+    joined = os.path.join(workdir, "joined.mp4")
+    join_clips(paths, frames, tf, emotions, joined, workdir)
     args, fc = [], []
-    for p in paths:
-        args += ["-i", p]
-    if len(paths) == 1:
-        fc.append("[0:v]null[v];[0:a]anull[a]")
-    else:
-        vprev, aprev, offset = "[0:v]", "[0:a]", 0.0
-        for k in range(1, len(paths)):
-            offset += durs[k - 1] - xt
-            pool = XFADE_BY_EMO.get(emotions[k], XFADE_BY_EMO["normal"])
-            tr = pool[k % len(pool)]
-            vout, aout = ("[v]", "[a]") if k == len(paths) - 1 else (f"[v{k}]", f"[a{k}]")
-            fc.append(f"{vprev}[{k}:v]xfade=transition={tr}:duration={xt}:offset={offset:.3f}{vout}")
-            fc.append(f"{aprev}[{k}:a]acrossfade=d={xt}{aout}")
-            vprev, aprev = vout, aout
+    for k, p in enumerate(paths):  # tiếng: cắt đúng bằng độ dài hình rồi nối
+        args += ["-vn", "-i", p]
+        fc.append(f"[{k}:a]aresample=44100,aformat=channel_layouts=stereo,apad,atrim=end={durs[k]:.5f}[s{k}]")
+    aprev = "[s0]"
+    for k in range(1, len(paths)):
+        fc.append(f"{aprev}[s{k}]acrossfade=d={xt:.5f}[a{k}]")
+        aprev = f"[a{k}]"
+    fc.append(f"{aprev}anull[a]")
     amap = "[a]"
     if music:
         if music.endswith(".mp3"):
             args += ["-stream_loop", "-1"]
         args += ["-i", music]
         vol = 0.18 if music.endswith(".mp3") else 0.85
-        fc.append(f"[a]aresample=44100,asplit=2[av][asc];[{len(paths)}:a]aresample=44100,volume={vol}[m0];"
+        st = "aformat=sample_rates=44100:channel_layouts=stereo"  # FFmpeg 4.4 (Ubuntu 22.04) cần ghi rõ
+        fc.append(f"[a]aresample=44100,asplit=2[av][ac];[ac]{st}[asc];[{len(paths)}:a]aresample=44100,volume={vol},{st}[m0];"
                   f"[m0][asc]sidechaincompress=threshold=0.06:ratio=2.2:attack=30:release=600[m];"
                   f"[av][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am]")
         amap = "[am]"
@@ -2459,10 +2494,12 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
         fc.append(f"[{idx_s}:a]aresample=44100,volume=0.9[sx];{amap}aresample=44100[pre];"
                   f"[pre][sx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[asx]")
         amap = "[asx]"
-    fc.append(f"{amap}loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100[aout]")  # âm lượng chuẩn TikTok/Shorts
+    fc.append(f"{amap}loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100,"
+              "aformat=channel_layouts=stereo[aout]")  # âm lượng chuẩn TikTok/Shorts
     amap = "[aout]"
-    run_ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", amap,
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+    args += ["-i", joined]
+    v_idx = len(paths) + (1 if music else 0) + (1 if sfx_path else 0)
+    run_ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", f"{v_idx}:v", "-map", amap, "-c:v", "copy",
                 "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path])
 
 
