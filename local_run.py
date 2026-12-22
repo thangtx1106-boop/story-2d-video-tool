@@ -287,9 +287,9 @@ def check_long(job, length: str):
                           "length": length, "series": {"past": []}})
     story = r["script"]
     print(f"Viết: {time.time() - t0:.0f}s, {len(story['shots'])} câu, {len(app.chapter_starts(story['shots']))} phần, "
-          f"vẽ mới {r['new_images']} ảnh, {len({s['place'] for s in story['shots'] if s['place']})} nơi chốn")
+          f"vẽ mới {r['new_images']} ảnh, {len({s.get('place') for s in story['shots'] if s.get('place')})} nơi chốn")
     for s in story["shots"]:
-        print((f"== {s['chapter']}\n" if s["chapter"] else "") + f"[{s['kind'][0]}] {s['text']}")
+        print((f"== {s['chapter']}\n" if s.get('chapter') else "") + f"[{(s.get('kind') or 'insert')[0]}] {s['text']}")
     copy = shutil.copytree(ASSETS, "/tmp/kho_thu", dirs_exist_ok=True)
     app.ASSETS_DIR = copy
     app.chars_store, app.shots_store = FileDict(Path(copy, "_chars.pkl")), FileDict(Path(copy, "_shots.pkl"))
