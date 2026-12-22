@@ -21,6 +21,7 @@ Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không c�
 - **Truyện nhiều tập**: mỗi tập bỏ lửng ở cuối, làm xong bot mời viết tập sau, giữ nhân vật và mạch truyện.
 - Kèm mỗi video là tiêu đề, mô tả và 5 hashtag để đăng TikTok.
 - Dán lại lệnh cài để cập nhật (giữ key và nhân vật); thêm ` key` ở cuối để nhập lại key.
+- **Nhân vật cử động thật** (`puppet.py`): tool tự tìm vai, khuỷu, hông, gối trong ảnh nhân vật đã vẽ rồi gắn khớp, nên đi, chạy, nhảy mừng, vẫy tay, chỉ tay, gật đầu, lắc đầu, nhún vai, gãi đầu, run sợ, chớp mắt, nhép miệng đều theo lời kể mà không vẽ thêm ảnh. Ảnh nào không tìm được khớp (váy dài, tóc che tay) thì phần đó chỉ uốn nhẹ. Đặt biến môi trường `NO_PUPPET=1` để quay về cách cũ.
 - Xem log: `journalctl -u story-video -n 50`, `tail /opt/story-video/data/last_job.log`. Key nằm trong `/opt/story-video/data/keys.json` (chỉ tài khoản chạy tool đọc được). VPS không mở cổng nào, giao diện web cũng đi qua kết nối do VPS gọi ra.
 
 ## Triển khai
