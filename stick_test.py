@@ -39,3 +39,4 @@ app.run_story_job({**job, "topic": json.dumps(r["script"], ensure_ascii=False), 
 print(f"DUNG {time.time()-t:.0f}s")
 import resource
 print("RAM", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024)
+# lần 2

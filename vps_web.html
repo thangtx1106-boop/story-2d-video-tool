@@ -180,7 +180,7 @@ function drawOpts(){
   const change=o=>{OPTS=o;drawOpts()};
   swap($("opts"),optsUI(OPTS,change,["style","setting","length","series"]));
   const on=OPTS.chars.map(id=>S.chars.find(c=>c.id===id)).filter(Boolean),only=on.length===1&&on[0];
-  swap($("chars"),S.chars.length?[...charsUI(OPTS,x=>change(Object.assign({},OPTS,x))),
+  swap($("chars"),(OPTS.style||"2d")!=="2d"?[h("p",{class:"hint",style:"margin:0"},"Phong cách người que không dùng nhân vật và ảnh nền trong kho.")]:S.chars.length?[...charsUI(OPTS,x=>change(Object.assign({},OPTS,x))),
     only&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá hẳn nhân vật "+only.name+"? Lần sau cần thì phải vẽ lại."))act("api/library",{action:"del_char",id:only.id})}},"Xoá nhân vật "+only.name)].filter(Boolean)
     :[h("p",{class:"hint",style:"margin:0"},"Chưa có nhân vật nào được lưu. AI sẽ tự vẽ nhân vật mới khi làm video.")]);
   swap($("bgs"),S.bgs.length?[h("p",{class:"hint"},"Chạm vào ảnh để xoá."),h("div",{class:"chs"},S.bgs.map(b=>h("button",{type:"button",class:"bg",onclick:async()=>{if(await ask("Xoá ảnh nền "+b.name+"?"))act("api/library",{action:"del_bg",id:b.id})}},h("img",{src:b.img,alt:""}),b.name)))]:[]);

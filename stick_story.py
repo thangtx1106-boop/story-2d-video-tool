@@ -76,7 +76,8 @@ TIẾNG ĐỘNG: {"; ".join(f"{k} ({v})" for k, v in SFX.items())}
 Quy tắc:
 - {app.STORY_SIZE_LINE}. Giọng kể cuốn, chi tiết đời thường cụ thể (giờ giấc, con số, đồ vật), có cao trào và twist ở cuối, câu cuối kêu gọi theo dõi.
 - 1 đến 4 nhân vật, mỗi người một kiểu tóc khác nhau để dễ phân biệt. Sếp hoặc người lớn tuổi hợp với boss, tie, mustache, beard.
-- Tư thế phải đúng hành động trong câu và đổi liên tục, không để hai câu liền nhau cùng tư thế, cùng khung nhìn. "walk" là đi vào khung, "leave" là bỏ đi. "creepy" chỉ dùng cho ma, kẻ giả mạo, lúc lộ mặt thật.
+- Câu có speaker là nhân vật thì text chỉ gồm đúng lời người đó nói, không ghi tên, không có "nói:", không dấu nháy.
+- Tư thế phải đúng hành động trong câu và đổi liên tục, không để hai câu liền nhau vừa cùng tư thế vừa cùng khung nhìn. Đổi nơi chốn mỗi khi truyện cho phép. "walk" là đi vào khung, "leave" là bỏ đi. "creepy" chỉ dùng cho ma, kẻ giả mạo, lúc lộ mặt thật.
 - view: "wide" thấy cả người và nơi chốn (khoảng một nửa số khung); "close" cận mặt khi nói câu quan trọng hoặc phản ứng mạnh; "item" chỉ có đồ vật cận cảnh (tối đa 1/4 số khung), cast để rỗng.
 - item cũng dùng được với wide: đồ vật hiện nhỏ cạnh nhân vật như đang nhắc tới nó. Chỉ thêm khi câu có nhắc.
 - title: chỉ khoảng 1/5 số khung, lúc có con số, mốc giờ hoặc ý quan trọng; không chép lại cả câu. Khung đầu tiên bắt buộc có title gây sốc.
@@ -147,6 +148,9 @@ def normalize(data, want: str = "que") -> dict:
             mood = next((m for m, ws in app.EMO_WORDS.items() if any(w in f" {text.lower()} " for w in ws)), mood)
         sc = {"speaker": s.get("speaker"), "cast": s.get("cast") or []}
         app.normalize_cast(sc, chars)
+        if sc["speaker"] != "narrator":  # "Minh: 'Dạ em hiểu'" -> chỉ giữ lời nói, vì đọc bằng giọng của Minh
+            said = re.fullmatch(r"[^:'\"“”]{1,30}:\s*['\"“](.{4,})['\"”]\.?", text)
+            text = said[1] if said else text
         cast = sc["cast"] if (s.get("cast") or sc["speaker"] != "narrator") else []
         poses = s.get("poses") if isinstance(s.get("poses"), dict) else {}
         poses = {str(k).strip().lower(): v for k, v in poses.items()}
@@ -161,6 +165,10 @@ def normalize(data, want: str = "que") -> dict:
                 cast = [chars[0]["name"]]
         if view == "item":
             cast = []
+        elif item and s.get("title") and view == "close":
+            view = "wide"  # cận mặt thì không đủ chỗ cho cả chữ lớn lẫn đồ vật
+        if view != "item" and item == "door" and not s.get("item_text"):
+            item = ""  # cánh cửa trơn bay cạnh người trông lạc lõng
         out = {"text": text, "speaker": sc["speaker"], "emotion": mood, "highlight": str(s.get("highlight") or "").strip()[:30],
                "cast": cast, "view": view, "place": _place(s.get("place")),
                "poses": {n: _code(poses.get(n.lower()), POSES, POSE_ALIAS, "stand") for n in cast},
@@ -384,13 +392,15 @@ class Painter:
             if sc["place"] == "car":
                 ss.car_front(k)
         c.restore()
-        if sc["view"] == "wide" and sc.get("item"):
+        if sc["view"] != "item" and sc.get("item"):
             q = self.sm.pop(t, max(.05, S.cue - .12))
             if q:
                 n = len(self.actors)
                 x, y, z = (835, 830, .46) if n == 1 else (540, 640, .36)
                 if n == 1 and self.actors[0].furn:
                     x, y = 800, 690
+                if sc["view"] == "close":
+                    x, y, z = 850, 330, .4
                 r = 1.18 * 350 * z
                 if style == "b4":  # vòng sáng sau đồ vật cho nổi trên nền tối
                     c.drawCircle(x, y, r * 1.25 * q, self.sm.paint(0xFFBFD4F5, a=.28, blur=30))
