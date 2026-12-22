@@ -1,0 +1,6 @@
+modal
+openai
+edge-tts
+pillow
+requests
+numpy

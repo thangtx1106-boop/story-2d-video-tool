@@ -231,6 +231,7 @@ def main():
     job = build_job()
     if job["topic"] and job["telegram_bot_token"] and job["telegram_chat_id"]:
         app.tg_send_message(job["telegram_bot_token"], job["telegram_chat_id"],
+                            os.environ.get("START_MSG") or
                             "Máy GitHub đã bắt đầu chạy, đang lấy nhân vật và nền đã lưu (khoảng 1–2 phút)...")
     setup()
     missing = [n for n, f in (("LLM_API_KEY", "api_key"), ("TOPAPI_KEY", "topapi_key"),

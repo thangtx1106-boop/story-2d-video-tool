@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Cài tool tạo video lên VPS Ubuntu. Dán vào terminal (đăng nhập root):
+#   bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-v6yrct/install.sh)
+# Chạy lại lệnh này để cập nhật bản mới (giữ nguyên key và nhân vật). Thêm chữ "key" ở cuối để nhập lại key.
+set -Eeuo pipefail
+
+REPO="${REPO:-https://github.com/thangtx1106-boop/story-2d-video-tool.git}"
+BRANCH="claude/project-thread-v6yrct"   # dùng khi nhánh chính chưa có bản VPS
+DIR=/opt/story-video
+SVC=story-video
+LOG=/var/log/story-video-install.log
+
+say() { printf '\n\033[1;32m>> %s\033[0m\n' "$*"; }
+die() { printf '\n\033[1;31mLỖI: %s\033[0m\n' "$*"; exit 1; }
+trap 'printf "\n\033[1;31mLỖI ở dòng %s. Chụp màn hình này gửi mình.\033[0m\n" "$LINENO"; tail -n 8 "$LOG" 2>/dev/null' ERR
+
+[ "$(id -u)" = 0 ] || die "Cần đăng nhập bằng root."
+command -v apt-get >/dev/null || die "Bộ cài này chỉ dùng cho Ubuntu/Debian."
+: >"$LOG"
+
+say "1/4 Cài phần mềm cần thiết (3-5 phút)..."
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+apt-get -o DPkg::Lock::Timeout=600 update >>"$LOG" 2>&1
+apt-get -o DPkg::Lock::Timeout=600 install -y ffmpeg git curl ca-certificates python3 python3-venv \
+  fonts-dejavu-core fonts-liberation >>"$LOG" 2>&1
+FONT=/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf
+if [ ! -s "$FONT" ]; then
+  mkdir -p "$(dirname "$FONT")"
+  curl -fsSL -o "$FONT" https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf \
+    2>>"$LOG" || rm -f "$FONT"   # thiếu thì dùng font DejaVu
+fi
+
+say "2/4 Tải tool..."
+id "$SVC" >/dev/null 2>&1 || useradd --system --home-dir "$DIR" --shell /usr/sbin/nologin "$SVC"
+mkdir -p "$DIR/data"
+rm -rf "$DIR/app.new"
+git clone -q --depth 1 "$REPO" "$DIR/app.new" 2>>"$LOG"
+if [ ! -f "$DIR/app.new/vps_bot.py" ]; then
+  rm -rf "$DIR/app.new"
+  git clone -q --depth 1 -b "$BRANCH" "$REPO" "$DIR/app.new" 2>>"$LOG"
+fi
+[ -x "$DIR/venv/bin/pip" ] || python3 -m venv "$DIR/venv" >>"$LOG" 2>&1
+"$DIR/venv/bin/pip" install -q --upgrade pip >>"$LOG" 2>&1
+"$DIR/venv/bin/pip" install -q --upgrade -r "$DIR/app.new/requirements-vps.txt" >>"$LOG" 2>&1
+systemctl stop "$SVC" 2>/dev/null || true
+rm -rf "$DIR/app"
+mv "$DIR/app.new" "$DIR/app"
+
+say "3/4 Key"
+chown -R "$SVC:$SVC" "$DIR/data"
+chmod 700 "$DIR/data"
+rc=0
+(cd "$DIR/app" && runuser -u "$SVC" -- env HOME="$DIR/data" DATA_DIR="$DIR/data" PYTHONDONTWRITEBYTECODE=1 \
+  "$DIR/venv/bin/python" vps_bot.py setup "$@") || rc=$?
+[ "$rc" = 0 ] || [ "$rc" = 2 ] || die "Chưa nhập xong key. Dán lại lệnh cài để làm tiếp."
+
+say "4/4 Bật tool (tự chạy lại khi VPS khởi động)"
+cat >"/etc/systemd/system/$SVC.service" <<UNIT
+[Unit]
+Description=Tool tao video 2D (bot Telegram)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$SVC
+WorkingDirectory=$DIR/app
+Environment=HOME=$DIR/data DATA_DIR=$DIR/data PYTHONDONTWRITEBYTECODE=1
+ExecStart=$DIR/venv/bin/python vps_bot.py
+Restart=always
+RestartSec=10
+OOMPolicy=continue
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=$DIR/data
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable "$SVC" >>"$LOG" 2>&1
+systemctl restart "$SVC"
+sleep 4
+systemctl is-active --quiet "$SVC" || { journalctl -u "$SVC" -n 15 --no-pager; die "Tool chưa chạy được. Chụp màn hình này gửi mình."; }
+
+if [ "$rc" = 2 ]; then
+  printf '\n\033[1;33mCài xong nhưng có key bị LỖI ở trên. Chụp màn hình gửi mình.\033[0m\n'
+else
+  say "XONG! Mở Telegram, nhắn ý tưởng video cho bot là được."
+fi
