@@ -15,9 +15,12 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 
 import requests
+
+warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR") or HERE.parent / "data")
@@ -116,6 +119,7 @@ def check_keys(keys: dict) -> dict:
     r = tg_call(keys["TELEGRAM_BOT_TOKEN"], "getMe")
     if not r.get("ok"):
         bad["TELEGRAM_BOT_TOKEN"] = r.get("description", "")
+        bad["TELEGRAM_CHAT_ID"] = "chưa thử được"
     else:
         r = tg_call(keys["TELEGRAM_BOT_TOKEN"], "sendMessage", chat_id=keys["TELEGRAM_CHAT_ID"],
                     text="VPS đã kết nối được với Telegram.")
