@@ -2435,10 +2435,11 @@ def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
 
 
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
-                  log=print, scene_sfx=None, xfade: float = None):
+                  log=print, scene_sfx=None, xfade: float = None, music_pick: str = ""):
     """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền.
 
     Nhạc: file của bạn trong /assets/music/*.mp3 nếu có, không thì tool tự sáng tác theo cảm xúc từng cảnh.
+    music_pick: "" như trên, "auto" luôn tự sáng tác, "mood:<tên trong MOODS>" một kiểu cho cả video, "file:<tên>" đúng file đó.
     Nhạc tự nhỏ lại khi có giọng nói (sidechain).
     """
     emotions = emotions or ["normal"] * len(paths)
@@ -2449,13 +2450,19 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
     xt = tf / FPS
     durs = [n / FPS for n in frames]
     music = None
-    if music_on and user_music:
+    mood = music_pick[5:] if music_pick.startswith("mood:") else ""
+    if music_pick.startswith("file:"):
+        chosen = [f for f in user_music if f.name == music_pick[5:]]
+        if music_on and not chosen:
+            log("Không thấy file nhạc đã chọn, dùng nhạc tự động")
+        user_music = chosen or user_music
+    if music_on and user_music and not mood and music_pick != "auto":
         music = str(random.choice(user_music))
     elif music_on:
         try:
             segs, st = [], 0.0
             for d_, e_ in zip(durs, emotions):
-                segs.append((st, d_, music_mood(e_, genre)))
+                segs.append((st, d_, mood or music_mood(e_, genre)))
                 st += d_ - xt
             music = make_music(segs, os.path.join(workdir, "music.wav"))
         except Exception as e:
@@ -3690,13 +3697,21 @@ Quy tắc:
 - poses: "type" = ngồi gõ máy tính/laptop (code, sửa lỗi, nhìn màn hình); "sit" chỉ là ngồi ghế không làm gì. Không emoji."""
 
 
-def generate_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "") -> dict:
+STORY_SIZE_LINE = "20 đến 32 shots, tổng khoảng 50-80 giây"  # câu trong STORY_PROMPT được thay theo độ dài đã chọn
+STORY_LENGTHS = {"ngan": "12 đến 16 shots, tổng khoảng 30-40 giây", "vua": STORY_SIZE_LINE,
+                 "dai": "38 đến 46 shots, tổng khoảng 95-120 giây"}
+STORY_MAX_SHOTS = 48
+
+
+def generate_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "",
+                   length: str = "vua") -> dict:
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, base_url=base_url or None, timeout=180)
+    system = STORY_PROMPT.replace(STORY_SIZE_LINE, STORY_LENGTHS.get(length, STORY_SIZE_LINE))
     resp = client.chat.completions.create(
         model=model,
-        messages=[{"role": "system", "content": STORY_PROMPT},
+        messages=[{"role": "system", "content": system},
                   {"role": "user", "content": f"Bối cảnh: {setting_name}.\nChủ đề / nội dung: {topic}\n"
                                               + (hint + "\n" if hint else "") + "Viết JSON theo đúng cấu trúc."}],
         response_format={"type": "json_object"}, temperature=0.9)
@@ -3751,7 +3766,36 @@ def normalize_story(data) -> dict:
     balance_shots(shots)
     genre = str(data.get("genre") or "").strip().lower()
     return {"title": str(data.get("title") or "").strip(), "genre": genre if genre in GENRES else "",
-            "characters": chars, "char_tag": chars[0]["tag"], "shots": shots[:40], "story": True}
+            "characters": chars, "char_tag": chars[0]["tag"], "shots": shots[:STORY_MAX_SHOTS], "story": True}
+
+
+def story_to_raw(story: dict) -> dict:
+    """Ngược lại normalize_story: trả về đúng cấu trúc JSON mà AI viết, để lưu, sửa rồi đọc lại không mất gì."""
+    keep = ("speaker", "emotion", "highlight", "cast", "kind", "place", "poses", "image", "same_as", "reuse",
+            "time_label", "sign", "events")
+    return {"title": story["title"], "genre": story["genre"],
+            "characters": [{"name": c["name"], "gender": c["gender"], "age": c["age"], "look": c.get("desc", "")}
+                           for c in story["characters"]],
+            "shots": [{"text": sc["voice_text"], **{k: sc[k] for k in keep if sc.get(k) not in (None, "", [], {})}}
+                      for sc in story["shots"]]}
+
+
+def link_saved_chars(story: dict, picked: list) -> None:
+    """Gắn nhân vật đã chọn, rồi nhân vật trùng tên đã lưu từ trước (dùng lại, không vẽ mới)."""
+    assign_ai_chars(story, picked)
+    saved = {}
+    for m in list_chars():
+        if m.get("status") == "ready":
+            saved.setdefault(m.get("name", "").strip().lower(), m)
+    for c in story["characters"]:
+        if not c.get("ai_id") and saved.get(c["name"].strip().lower()):
+            c["ai_id"] = saved[c["name"].strip().lower()]["id"]
+
+
+def chars_to_draw(story: dict) -> list:
+    """Nhân vật có mặt trong video nhưng chưa có ảnh: phải vẽ mới."""
+    used = {n for sc in story["shots"] for n in sc.get("cast", [])}
+    return [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
 
 
 MAX_INSERT_SHARE = 0.35
@@ -4163,7 +4207,8 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers
 
 
 def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
-                 music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None) -> str:
+                 music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None,
+                 music_pick: str = "") -> str:
     from concurrent.futures import ThreadPoolExecutor
 
     shots = story["shots"]
@@ -4228,7 +4273,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
             log(f"Khung {i + 1}/{len(shots)} ({'cảnh động' if kind == 'scene' else 'tranh'}): {dur:.1f}s")
     final = os.path.join(workdir, "final.mp4")
     concat_videos(clips, final, workdir, emos, music_on=music_on, genre=story.get("genre") or "", log=log,
-                  scene_sfx=sfx, xfade=0.06)
+                  scene_sfx=sfx, xfade=0.06, music_pick=music_pick)
     return final
 
 
@@ -4265,8 +4310,9 @@ def make_video(job: dict):
     started = time.time()
     try:
         assets_volume.reload()
-        tg_send_message(token, chat_id, f"Đã nhận yêu cầu, đang tạo video...\nBối cảnh: {SETTINGS.get(setting, setting)}\n"
-                                        f"Chủ đề: {job['topic'][:300]}")
+        if not job.get("quiet_start"):
+            tg_send_message(token, chat_id, f"Đã nhận yêu cầu, đang tạo video...\n"
+                                            f"Bối cảnh: {SETTINGS.get(setting, setting)}\nChủ đề: {job['topic'][:300]}")
         tp_key = (job.get("topapi_key") or "").strip()
         tp_service = job.get("tp_service") or "auto"
         picked = []
@@ -4445,17 +4491,9 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
                                hint="\n".join(x for x in (cast_hint(picked), lib_text) if x))
     print("Kịch bản:", json.dumps(story, ensure_ascii=False))
     notes = []
-    assign_ai_chars(story, picked)
-    saved = {}  # nhân vật trùng tên đã lưu từ trước: dùng lại, không vẽ mới
-    for m in list_chars():
-        if m.get("status") == "ready":
-            saved.setdefault(m.get("name", "").strip().lower(), m)
-    for c in story["characters"]:
-        if not c.get("ai_id") and saved.get(c["name"].strip().lower()):
-            c["ai_id"] = saved[c["name"].strip().lower()]["id"]
+    link_saved_chars(story, picked)
     if job.get("auto_chars", True):  # nhân vật chưa có: vẽ dáng gốc rồi lưu lại cho lần sau
-        used = {n for sc in story["shots"] for n in sc.get("cast", [])}
-        need = [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
+        need = chars_to_draw(story)
         if need:
             tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (19 ảnh tư thế): " + ", ".join(c["name"] for c in need)
                             + " (lưu lại để lần sau dùng tiếp)...")
@@ -4507,14 +4545,14 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         notes += logs
         try:
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
-                                 places=places, ai_sets=ai_sets, voices=voices)
+                                 places=places, ai_sets=ai_sets, voices=voices, music_pick=job.get("music_pick") or "")
         except EdgeTTSError as e:
             notes.append(f"Giọng Edge lỗi nên dùng OmniVoice: {str(e)[:200]}")
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
             if tts is synth_voice:
                 raise
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
-                                 places=places, ai_sets=ai_sets)
+                                 places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "")
         notes += tts_log
         size_mb = os.path.getsize(final) / 1024 / 1024
         dur = media_duration(final)

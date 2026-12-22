@@ -92,6 +92,13 @@ def pull_volume(dirs=("ai_chars", "bg_tp", "shots", "music", "voices")):
         print(f"Không chép được kho Modal: {str(e)[:150]}")
 
 
+def use_store():
+    """Trỏ app.py vào kho trong ASSETS, chỉ đọc: không chép từ Modal, không ghi gì."""
+    app.ASSETS_DIR = ASSETS
+    app.chars_store = FileDict(Path(ASSETS, "_chars.pkl"))
+    app.shots_store = FileDict(Path(ASSETS, "_shots.pkl"))
+
+
 def setup():
     pull_volume()
     chars = FileDict(Path(ASSETS, "_chars.pkl"))
@@ -117,8 +124,9 @@ def build_job() -> dict:
     pick = lambda e, f, d="": (env(e) or "").strip() or saved.get(f) or d  # noqa: E731
     voice = (env("VOICE") or "").strip().lower()
     giong = (env("GIONG") or "").strip().lower()
+    script = Path(env("SCRIPT_FILE")).read_text(encoding="utf-8") if env("SCRIPT_FILE") else ""  # đã duyệt sẵn
     return {
-        "topic": (env("IDEA") or "").strip(),
+        "topic": (script or env("IDEA") or "").strip(), "quiet_start": env("QUIET_START") == "1",
         "setting": "van_phong",
         "voice": "vi-VN-NamMinhNeural" if voice in ("nam", "male", "vi-vn-namminhneural") else "vi-VN-HoaiMyNeural",
         "api_key": pick("LLM_API_KEY", "api_key"),
@@ -127,11 +135,11 @@ def build_job() -> dict:
         "telegram_bot_token": pick("TELEGRAM_BOT_TOKEN", "telegram_bot_token"),
         "telegram_chat_id": pick("TELEGRAM_CHAT_ID", "telegram_chat_id"),
         "topapi_key": pick("TOPAPI_KEY", "topapi_key"),
-        "tp_service": "auto", "char_ids": [], "auto_chars": True, "video_style": "story",
+        "tp_service": "auto", "char_ids": [c for c in (env("CHAR_IDS") or "").split(",") if c], "auto_chars": True, "video_style": "story",
         "tts_provider": "edge" if giong in ("", "edge", "mien phi", "miễn phí") else "topapi",
         "tp_tts_service": "voice" if giong in ("that2", "v2") else "chatgpt-tts",
         "tp_voice": "" if giong in ("", "that", "that2", "v2", "mau") else giong,
-        "bg_mode": "topapi", "music": "on",
+        "bg_mode": "topapi", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
         "img_api_key": "", "img_style": "cartoon",
     }
 

@@ -1,18 +1,23 @@
-"""Chạy tool trên VPS, điều khiển bằng Telegram: nhắn ý tưởng cho bot, bấm nút, video gửi về ngay trong chat.
+"""Chạy tool trên VPS, điều khiển bằng Telegram: nhắn chủ đề hoặc ý tưởng, duyệt kịch bản, video gửi về ngay trong chat.
 
 - `python vps_bot.py setup`: nhập key (chép từ Modal hoặc tự gõ), chép nhân vật/nền đã lưu. install.sh gọi lệnh này.
 - `python vps_bot.py`: chạy bot (systemd service "story-video").
 Bot chỉ gọi ra ngoài, không mở cổng nào trên VPS, và chỉ nghe đúng TELEGRAM_CHAT_ID của chủ máy.
-Mỗi video chạy local_run.py trong tiến trình riêng: xong là trả lại RAM, lỗi cũng không làm bot chết.
+Mỗi video chạy local_run.py, mỗi việc viết lách chạy story_task.py, đều trong tiến trình riêng: xong là trả lại RAM,
+lỗi cũng không làm bot chết.
 """
 import getpass
+import hashlib
+import html
 import json
 import os
+import pickle
 import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import warnings
@@ -31,15 +36,26 @@ LOG_FILE = DATA / "last_job.log"
 TMP = DATA / "tmp"
 TG_API = os.environ.get("TG_API") or "https://api.telegram.org"
 JOB_TIMEOUT = 90 * 60
-MAX_IDEAS = 50
+TASK_TIMEOUT = 15 * 60
+MAX_DRAFTS = 20
 
 # tên biến môi trường của local_run.py -> tên trong kho key của web
 KEY_NAMES = {"LLM_API_KEY": "api_key", "LLM_BASE_URL": "base_url", "LLM_MODEL": "model", "TOPAPI_KEY": "topapi_key",
              "TELEGRAM_BOT_TOKEN": "telegram_bot_token", "TELEGRAM_CHAT_ID": "telegram_chat_id"}
 REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
 
-HELP = ("Nhắn cho mình ý tưởng video (một câu cũng được), rồi bấm chọn giọng đọc. Video xong sẽ gửi về đây.\n\n"
-        "/trangthai: xem máy đang làm gì\n/huy: dừng video đang làm và xoá hàng chờ")
+HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
+        "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
+        "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
+        "Giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
+        "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
+
+DEFAULT_OPTS = {"voice": "nu", "length": "vua", "music": "auto", "chars": [], "series": False}
+VOICES = {"nu": "Nữ", "nam": "Nam"}
+LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)"}
+MUSICS = {"auto": "Tự đổi theo cảm xúc", "mood:normal": "Nhẹ nhàng", "mood:sad": "Buồn (piano)",
+          "mood:angry": "Dồn dập", "mood:shock": "Hồi hộp", "mood:horror": "Kinh dị", "mood:ancient": "Đàn tranh",
+          "off": "Không nhạc"}
 
 
 def read_json(path: Path, default):
@@ -184,25 +200,50 @@ def setup(force: bool = False) -> int:
 # ---------------------------------------------------------------------------
 
 class Bot:
+    """Mỗi ý tưởng là một "nháp" (draft) có một thẻ kèm nút trong chat:
+    stage "idea" (vừa nhắn) -> "ideas" (5 gợi ý) -> "script" (đã có kịch bản, chờ duyệt) -> hàng chờ làm video.
+    Truyện nhiều tập: làm xong một tập thì có nháp mới, stage "next", mang theo draft["series"] để viết tập sau.
+    draft["busy"] là việc viết lách đang chờ hoặc đang chạy; khởi động lại máy thì tự làm tiếp.
+    """
+
     def __init__(self):
         self.keys = read_json(KEYS_FILE, {})
         self.token, self.chat = self.keys["TELEGRAM_BOT_TOKEN"], str(self.keys["TELEGRAM_CHAT_ID"]).strip()
         st = read_json(STATE_FILE, {})
         self.offset = st.get("offset")
-        self.ideas = st.get("ideas", {})    # ý tưởng chờ bấm nút
-        self.queue = st.get("queue", [])    # đã bấm, chờ tới lượt
+        self.opts = {**DEFAULT_OPTS, **st.get("opts", {})}  # lựa chọn lần trước, dùng cho ý tưởng sau
+        self.drafts = st.get("drafts", {})
+        self.queue = st.get("queue", [])    # đã duyệt, chờ tới lượt
         self.interrupted = st.get("current")  # đang làm dở lúc máy tắt
+        self.editing = st.get("editing")    # nháp đang chờ người dùng nhắn điều muốn sửa
         self.seq = st.get("seq", 0)
+        self.upgrade(st)
         self.current = None
         self.started = 0.0
-        self.proc = None
+        self.proc = None                    # tiến trình làm video
+        self.task_proc = None               # tiến trình viết lách
         self.cancelled = False
         self.cv = threading.Condition(threading.RLock())
 
+    def upgrade(self, st: dict):
+        """Dữ liệu của bản bot cũ (chỉ có ý tưởng và giọng): ý tưởng chờ nút, video đang xếp hàng."""
+        for n, idea in st.get("ideas", {}).items():
+            self.drafts.setdefault(n, {"stage": "idea", "text": idea, "opts": dict(self.opts)})
+        old = [j for j in self.queue if "script" not in j]
+        if self.interrupted and "script" not in self.interrupted:
+            old.insert(0, self.interrupted)
+            self.interrupted = None
+        self.queue = [j for j in self.queue if "script" in j]
+        for j in old:  # đã bấm làm video rồi: viết kịch bản xong thì làm luôn
+            self.seq += 1
+            self.drafts[str(self.seq)] = {"stage": "idea", "text": j["idea"], "busy": {"task": "write"}, "auto": True,
+                                          "opts": {**self.opts, "voice": j.get("voice", "nu")}}
+
     def save(self):
         with self.cv:
-            write_json(STATE_FILE, {"offset": self.offset, "ideas": self.ideas, "queue": self.queue,
-                                    "current": self.current, "seq": self.seq})
+            write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
+                                    "queue": self.queue, "current": self.current, "editing": self.editing,
+                                    "seq": self.seq})
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)
@@ -210,63 +251,441 @@ class Bot:
             print("Telegram:", r.get("description"), flush=True)
         return r
 
-    def offer(self, idea: str, intro: str = "Làm video với ý tưởng này?"):
-        """Hỏi lại trước khi làm, vì mỗi video tốn tiền vẽ ảnh."""
+    # --- kho nhân vật, nhạc ----------------------------------------------
+
+    @staticmethod
+    def chars() -> dict:
+        """Nhân vật đã vẽ xong: {mã: thông tin}, mỗi tên một người (mới nhất)."""
+        try:
+            metas = pickle.loads((ASSETS / "_chars.pkl").read_bytes()).values()
+        except Exception:
+            return {}
+        out = {}
+        for m in sorted(metas, key=lambda m: -m.get("created", 0)):
+            if m.get("status") == "ready":
+                out.setdefault(m["name"].strip().lower(), m)
+        return {m["id"]: m for m in out.values()}
+
+    @staticmethod
+    def musics() -> dict:
+        """{mã ngắn cho nút bấm: (giá trị, tên)}. Nút Telegram chỉ chứa được 64 byte nên không dùng thẳng tên file."""
+        items = list(MUSICS.items()) + [(f"file:{f.name}", f.stem) for f in sorted((ASSETS / "music").glob("*.mp3"))]
+        return {hashlib.md5(v.encode()).hexdigest()[:8]: (v, name) for v, name in items}
+
+    def music_name(self, value: str) -> str:
+        return next((name for v, name in self.musics().values() if v == value), MUSICS["auto"])
+
+    def char_names(self, ids: list) -> str:
+        have = self.chars()
+        return ", ".join(have[c]["name"] for c in ids if c in have) or "AI tự chọn"
+
+    def add_music(self, f: dict):
+        if (f.get("file_size") or 0) > 20 * 1024 * 1024:
+            self.say("File nhạc quá 20 MB, Telegram không cho bot tải. Bạn gửi file nhỏ hơn nhé.")
+            return
+        name = Path(f.get("title") or f.get("file_name") or "Nhạc của bạn").name
+        name = re.sub(r"\.(mp3|m4a|wav|ogg|aac|flac)$", "", name, flags=re.I)
+        name = re.sub(r"[^\w \-]", "", name).strip()[:40] or "Nhạc của bạn"
+        out = ASSETS / "music" / f"{name}.mp3"
+        r = tg_call(self.token, "getFile", file_id=f["file_id"])
+        try:
+            data = requests.get(f"{TG_API}/file/bot{self.token}/{r['result']['file_path']}", timeout=120)
+            data.raise_for_status()
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory() as d:
+                src, mp3 = Path(d, "in"), Path(d, "out.mp3")
+                src.write_bytes(data.content)
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-b:a", "128k", str(mp3)],
+                               check=True, timeout=120)
+                shutil.copyfile(mp3, out)
+        except Exception as e:  # không in nội dung lỗi: địa chỉ tải có chứa token
+            print("Không lưu được nhạc:", type(e).__name__, flush=True)
+            self.say("Mình không đọc được file nhạc này. Bạn thử file MP3 khác nhé.")
+            return
+        with self.cv:
+            self.opts["music"] = f"file:{out.name}"
+            self.save()
+        self.say(f"Đã lưu nhạc \"{name}\". Các ý tưởng bạn nhắn từ giờ sẽ dùng bài này, đổi lại ở nút Nhạc.")
+
+    def send_char_photos(self):
+        for cid, m in list(self.chars().items())[:10]:
+            f = next((p for p in (ASSETS / "ai_chars" / cid / x for x in ("stand.raw.png", "stand.png"))
+                      if p.exists()), None)
+            if f:
+                try:
+                    with open(f, "rb") as fh:
+                        requests.post(f"{TG_API}/bot{self.token}/sendPhoto", timeout=60, files={"photo": fh},
+                                      data={"chat_id": self.chat, "caption": m["name"]})
+                except Exception as e:
+                    print("Không gửi được ảnh nhân vật:", type(e).__name__, flush=True)
+
+    # --- thẻ và nút ------------------------------------------------------
+
+    def card(self, n: str, d: dict) -> tuple:
+        """Nội dung và các nút của thẻ, theo trạng thái hiện tại của nháp."""
+        o = d["opts"]
+        btn = lambda text, act, arg="": {"text": text, "callback_data": f"{act}:{n}" + (f":{arg}" if arg else "")}  # noqa: E731
+        if d.get("busy"):
+            what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
+            return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []
+        if d.get("menu") == "music":
+            rows = [[btn(("✓ " if v == o["music"] else "") + name, "mu", k)] for k, (v, name) in self.musics().items()]
+            return "Chọn nhạc nền. Muốn dùng nhạc riêng thì gửi file nhạc vào đây.", rows + [[btn("Quay lại", "back")]]
+        if d.get("menu") == "chars":
+            rows = []
+            for cid, m in self.chars().items():
+                info = ", ".join(x for x in ({"male": "nam", "female": "nữ"}.get(m.get("gender"), ""),
+                                             f"{m['age']} tuổi" if m.get("age") else "") if x)
+                rows.append([btn(("✓ " if cid in o["chars"] else "") + m["name"] + (f" ({info})" if info else ""),
+                                 "ch", cid)])
+            text = ("Chọn tối đa 3 nhân vật, người chọn trước là nhân vật chính. Không chọn ai thì AI tự chọn."
+                    if rows else "Chưa có nhân vật nào được lưu. Nhân vật mới sẽ tự được vẽ và lưu lại khi làm video.")
+            return text, rows[:30] + ([[btn("Xem ảnh nhân vật", "anh")]] if rows else []) + [[btn("Xong", "back")]]
+        voice, music = btn(f"Giọng: {VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
+        if d["stage"] == "script":
+            sc = d["script"]
+            cost = f"Cần vẽ mới khoảng {d['new_images']} ảnh" if d["new_images"] else "Không cần vẽ ảnh mới"
+            if d["new_chars"]:
+                cost += f", tính cả nhân vật mới: {', '.join(d['new_chars'])}"
+            intro = d.get("note") or "Kịch bản đã xong, bạn xem ở trên."
+            return (f"{intro}\n\n\"{sc['title']}\", {len(sc['shots'])} câu. {cost}.",
+                    [[btn("Làm video", "go")], [btn("Sửa", "sua"), btn("Viết bản khác", "viet")],
+                     [voice], [music], [btn("Bỏ", "bo")]])
+        settings = [[voice, btn(f"Dài: {LENGTHS[o['length']]}", "le")], [music],
+                    [btn(f"Nhân vật: {self.char_names(o['chars'])}", "mc")]]
+        if d["stage"] == "next":
+            ep = len(d["series"]["past"]) + 1
+            return (d.get("note") or f"Truyện \"{d['series']['name']}\" đã xong tập {ep - 1}. Viết tiếp tập {ep} không?",
+                    [[btn(f"Viết tập {ep}", "viet")], [btn(f"Viết tập {ep} và kết thúc truyện", "cuoi")],
+                     *settings, [btn("Dừng ở đây", "bo")]])
+        settings.append([btn("Kiểu: " + ("Truyện nhiều tập" if o.get("series") else "Một video trọn vẹn"), "tap")])
+        if d["stage"] == "ideas":
+            lines = []
+            for i, x in enumerate(d["ideas"], 1):
+                lines.append(f"{i}. {x['title']}" + (f"\nMở đầu: \"{x['hook']}\"" if x.get("hook") else "")
+                             + f"\n{x['idea']}")
+            pick = [btn(str(i), "pick", str(i)) for i in range(1, len(d["ideas"]) + 1)]
+            return ("Bấm số để mình viết kịch bản:\n\n" + "\n\n".join(lines),
+                    [pick, [btn("5 ý tưởng khác", "goiy")], *settings, [btn("Bỏ", "bo")]])
+        short = d["text"] if len(d["text"]) <= 600 else d["text"][:600] + "..."
+        return (d.get("note", "Làm gì với ý này?") + f"\n\n{short}",
+                [[btn("Gợi ý 5 ý tưởng", "goiy")], [btn("Viết kịch bản cho mình duyệt", "viet")],
+                 [btn("Làm video luôn, khỏi duyệt", "luon")], *settings, [btn("Bỏ", "bo")]])
+
+    def show(self, n: str, new: bool = False):
+        """Cập nhật thẻ của nháp n; new=True thì gửi thẻ mới xuống cuối chat và gỡ nút ở thẻ cũ."""
+        with self.cv:
+            d = self.drafts.get(n)
+            if d is None:
+                return
+            text, rows = self.card(n, d)
+            old = d.get("msg")
+        markup = {"inline_keyboard": rows}
+        if old and not new:
+            tg_call(self.token, "editMessageText", chat_id=self.chat, message_id=old, text=text[:4000],
+                    reply_markup=markup)
+            return
+        if old:
+            self.strip(old)
+        r = self.say(text, reply_markup=markup)
+        with self.cv:
+            d["msg"] = (r.get("result") or {}).get("message_id")
+            self.save()
+
+    def strip(self, message_id):
+        """Gỡ nút khỏi một tin nhắn để không bấm nhầm lần hai."""
+        tg_call(self.token, "editMessageReplyMarkup", chat_id=self.chat, message_id=message_id,
+                reply_markup={"inline_keyboard": []})
+
+    def new_draft(self, **fields) -> str:
         with self.cv:
             self.seq += 1
             n = str(self.seq)
-            self.ideas[n] = idea
-            for old in list(self.ideas)[:-MAX_IDEAS]:
-                del self.ideas[old]
+            self.drafts[n] = {"stage": "idea", "opts": dict(self.opts), **fields}
+            idle = [k for k, d in self.drafts.items() if not d.get("busy")]
+            for old in idle[:max(0, len(self.drafts) - MAX_DRAFTS)]:
+                if old != n:
+                    del self.drafts[old]
             self.save()
-        short = idea if len(idea) <= 300 else idea[:300] + "..."
-        self.say(f"{intro}\n\n{short}", reply_markup={"inline_keyboard": [
-            [{"text": "Giọng nữ", "callback_data": f"nu:{n}"}, {"text": "Giọng nam", "callback_data": f"nam:{n}"}],
-            [{"text": "Bỏ", "callback_data": f"bo:{n}"}]]})
+        return n
 
     def on_button(self, cq: dict):
         tg_call(self.token, "answerCallbackQuery", callback_query_id=cq["id"])
-        act, _, n = (cq.get("data") or "").partition(":")
+        act, n, arg = ((cq.get("data") or "") + "::").split(":")[:3]
+        mid = (cq.get("message") or {}).get("message_id")
         with self.cv:
-            idea = self.ideas.pop(n, None)
-            if idea is not None and act in ("nu", "nam"):
-                self.queue.append({"idea": idea, "voice": act})
-                ahead = len(self.queue) - 1 + (1 if self.current else 0)
-                self.cv.notify_all()
-            self.save()
-        msg = cq.get("message") or {}
-        if msg.get("message_id"):  # gỡ nút để không bấm nhầm lần hai
-            tg_call(self.token, "editMessageReplyMarkup", chat_id=self.chat, message_id=msg["message_id"],
-                    reply_markup={"inline_keyboard": []})
-        if idea is None:
+            d = self.drafts.get(n)
+            if d is None:
+                gone = True
+            elif d.get("busy"):
+                return  # bấm hai lần liền
+            else:
+                gone = False
+                d["msg"] = mid or d.get("msg")
+        if gone:
+            if mid:
+                self.strip(mid)
             self.say("Nút này đã dùng rồi. Bạn nhắn lại ý tưởng nhé.")
+        elif act in ("nu", "nam"):  # nút của bản bot cũ
+            d["opts"]["voice"] = act
+            self.start_task(n, "write", auto=True)
         elif act == "bo":
+            with self.cv:
+                del self.drafts[n]
+                if self.editing == n:
+                    self.editing = None
+                self.save()
+            self.strip(mid)
             self.say("Đã bỏ.")
-        elif ahead:
-            self.say(f"Đã xếp hàng, còn {ahead} video phía trước.")
+        elif act == "thoi":
+            with self.cv:
+                self.editing = None
+                self.save()
+            self.show(n, new=True)
+        elif act == "goiy":
+            self.start_task(n, "ideas")
+        elif act == "cuoi" and d["stage"] == "next":
+            d["series"]["last"] = True
+            self.start_task(n, "write")
+        elif act in ("viet", "luon"):
+            if d["stage"] == "next":
+                d["series"]["last"] = False
+            self.start_task(n, "write", auto=act == "luon")
+        elif act == "pick" and d["stage"] == "ideas" and arg.isdigit() and 1 <= int(arg) <= len(d["ideas"]):
+            x = d["ideas"][int(arg) - 1]
+            d["text"] = "\n".join(t for t in (x["title"], x.get("hook") and f"Câu mở đầu: {x['hook']}", x["idea"]) if t)
+            self.start_task(n, "write")
+        elif act == "sua" and d["stage"] == "script":
+            with self.cv:
+                self.editing = n
+                self.save()
+            self.strip(mid)
+            self.say("Bạn nhắn điều muốn sửa, ví dụ:\n- câu 3: Sếp nhìn đồng hồ rồi thở dài.\n- bỏ câu 7\n"
+                     "- đoạn kết bất ngờ hơn, giọng kể hài hơn",
+                     reply_markup={"inline_keyboard": [[{"text": "Thôi, giữ nguyên", "callback_data": f"thoi:{n}"}]]})
+        elif act == "go" and d["stage"] == "script":
+            self.enqueue(n)
+        elif act == "anh":
+            self.send_char_photos()
+            self.show(n, new=True)
+        else:
+            self.set_option(d, act, arg)
+            self.show(n)
 
-    def on_text(self, text: str):
+    def set_option(self, d: dict, act: str, arg: str):
+        def after(options, value):
+            keys = list(options)
+            return keys[(keys.index(value) + 1) % len(keys)]
+        with self.cv:
+            o = d["opts"]
+            if act == "vo":
+                o["voice"] = after(VOICES, o["voice"])
+            elif act == "le":
+                o["length"] = after(LENGTHS, o["length"])
+            elif act == "tap":
+                o["series"] = not o.get("series")
+            elif act == "mm":
+                d["menu"] = "music"
+            elif act == "mc":
+                d["menu"] = "chars"
+            elif act == "back":
+                d.pop("menu", None)
+            elif act == "mu":
+                o["music"] = self.musics().get(arg, (o["music"], ""))[0]
+                d.pop("menu", None)
+            elif act == "ch":
+                have = self.chars()
+                chosen = [c for c in o["chars"] if c in have]
+                if arg in chosen:
+                    chosen.remove(arg)
+                elif arg in have and len(chosen) < 3:
+                    chosen.append(arg)
+                o["chars"] = chosen
+            self.opts = {**o, "chars": list(o["chars"])}
+            self.save()
+
+    def on_text(self, text: str, reply_to=None):
         cmd = text.split()[0].split("@")[0].lower()
         if cmd == "/trangthai":
             with self.cv:
+                writing = sum(1 for d in self.drafts.values() if d.get("busy"))
                 if self.current:
                     m = int((time.time() - self.started) / 60)
-                    s = f"Đang làm video ({m} phút): {self.current['idea'][:200]}\nHàng chờ: {len(self.queue)}"
+                    s = f"Đang làm video ({m} phút): {self.current['script']['title']}\nHàng chờ: {len(self.queue)}"
+                elif writing:
+                    s = "Đang viết ý tưởng hoặc kịch bản."
                 else:
-                    s = "Máy đang rảnh. Nhắn ý tưởng để làm video."
+                    s = "Máy đang rảnh. Nhắn chủ đề hoặc ý tưởng để làm video."
             self.say(s)
         elif cmd == "/huy":
             with self.cv:
-                had = bool(self.current or self.queue)
+                stopped = [n for n, d in self.drafts.items() if d.pop("busy", None)]
+                had = bool(self.current or self.queue or stopped)
                 self.queue.clear()
+                self.editing = None
                 self.cancelled = bool(self.current)
-                self.kill()
+                self.kill(self.proc)
+                self.kill(self.task_proc)
                 self.save()
-            self.say("Đã dừng." if had else "Không có video nào đang làm.")
+            self.say("Đã dừng." if had else "Không có việc gì đang làm.")
+            for n in stopped:
+                self.show(n)
         elif cmd.startswith("/"):
             self.say(HELP)
         else:
-            self.offer(text)
+            with self.cv:
+                n = self.editing or next((k for k, d in self.drafts.items() if reply_to and d["stage"] == "script"
+                                          and reply_to in (d.get("msg"), *d.get("body", []))), None)
+                self.editing = None
+                ready = n in self.drafts and not self.drafts[n].get("busy")
+            if ready:
+                self.start_task(n, "edit", new=True, request=text[:2000])
+            else:
+                self.show(self.new_draft(text=text), new=True)
+
+    # --- viết lách -------------------------------------------------------
+
+    @staticmethod
+    def series_of(d: dict):
+        """Thông tin truyện nhiều tập của nháp; None nếu là video lẻ."""
+        return d.get("series") or ({"past": []} if d["opts"].get("series") else None)
+
+    def offer_next(self, job: dict):
+        """Làm xong một tập: mời viết tập sau, trừ khi vừa làm tập cuối."""
+        s, script = job.get("series"), job["script"]
+        if not s or s.get("last"):
+            return
+        ep = len(s["past"]) + 1
+        name = s.get("name") or re.sub(rf"\s*- Tập {ep}$", "", script["title"])
+        looks = {c["name"]: c for c in [*s.get("characters", []), *script["characters"]]}
+        past = [*s["past"], {"ep": ep, "text": " ".join(x["text"] for x in script["shots"])}]
+        self.show(self.new_draft(stage="next", text=job["text"], opts=job["opts"], series={
+            "name": name, "past": past, "characters": list(looks.values())}), new=True)
+
+    def start_task(self, n: str, task: str, auto: bool = False, new: bool = False, **extra):
+        with self.cv:
+            d = self.drafts[n]
+            d["busy"], d["auto"] = {"task": task, **extra}, auto
+            d.pop("menu", None)
+            d.pop("note", None)
+            self.save()
+            self.cv.notify_all()
+        self.show(n, new=new)
+
+    def child_env(self) -> dict:
+        return {**os.environ, **{k: v for k, v in self.keys.items() if v}, "ASSETS": str(ASSETS),
+                "PYTHONUNBUFFERED": "1"}
+
+    def run_task(self, task: dict, current=None) -> dict:
+        """Chạy story_task.py. current: hàm kiểm tra việc còn cần làm không (đã /huy thì thôi)."""
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d, "in.json"), Path(d, "out.json")
+            src.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
+            with self.cv:
+                if current and not current():
+                    return {"ok": False, "error": "đã dừng"}
+                proc = subprocess.Popen([sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
+                                        env=self.child_env(), start_new_session=True)
+                if current:
+                    self.task_proc = proc
+            try:
+                proc.wait(timeout=TASK_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                self.kill(proc)
+                proc.wait()
+                return {"ok": False, "error": "AI trả lời quá lâu"}
+            return read_json(out, {"ok": False, "error": "chương trình dừng đột ngột"})
+
+    def writer(self):
+        while True:
+            with self.cv:
+                while True:
+                    n = next((k for k, d in self.drafts.items() if d.get("busy")), None)
+                    if n:
+                        break
+                    self.cv.wait()
+                d = self.drafts[n]
+                busy = d["busy"]
+                task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
+                        "script": d.get("script"), "avoid": d.get("seen", []),
+                        "series": self.series_of(d)}
+            try:
+                res = self.run_task(task, lambda: d.get("busy") is busy)
+            except Exception as e:
+                res = {"ok": False, "error": type(e).__name__}
+            try:
+                self.task_done(n, d, busy, res)
+            except Exception as e:
+                print("Lỗi gửi kết quả:", type(e).__name__, e, flush=True)
+
+    def task_done(self, n: str, d: dict, busy: dict, res: dict):
+        with self.cv:
+            if d.get("busy") is not busy:
+                return  # đã /huy trong lúc chờ
+            del d["busy"]
+            if not res.get("ok"):
+                print("Lỗi viết:", res.get("error"), flush=True)
+                d["note"] = f"Chưa viết được ({res.get('error', '')[:200]}). Bạn bấm thử lại nhé."
+            elif busy["task"] == "ideas":
+                d.update(stage="ideas", ideas=res["ideas"])
+                d["seen"] = (d.get("seen", []) + [x["title"] for x in res["ideas"]])[-30:]
+            else:
+                d.update(stage="script", script=res["script"], new_images=res["new_images"],
+                         new_chars=res["new_chars"])
+            self.save()
+        if d["stage"] == "ideas" and d.get("note"):  # thẻ gợi ý không có chỗ ghi lỗi
+            self.say(d.pop("note"))
+        if res.get("ok") and busy["task"] != "ideas":
+            if d.get("auto"):
+                self.enqueue(n)
+                return
+            self.send_script(d)
+        self.show(n, new=True)
+
+    def send_script(self, d: dict):
+        """Gửi lời kịch bản, chia nhỏ nếu dài quá một tin nhắn."""
+        parts = [f"KỊCH BẢN: {d['script']['title']}\n"]
+        for i, s in enumerate(d["script"]["shots"], 1):
+            who = s.get("speaker") or "narrator"
+            line = f"\n{i}. " + ("" if who == "narrator" else f"[{who}] ") + s["text"]
+            if len(parts[-1]) + len(line) > 3900:
+                parts.append("")
+            parts[-1] += line
+        ids = [(self.say(p).get("result") or {}).get("message_id") for p in parts]
+        with self.cv:
+            d["body"] = [i for i in ids if i]
+
+    def send_post(self, script: dict, series=None):
+        """Nội dung đăng TikTok: chạm là chép được."""
+        res = self.run_task({"task": "post", "script": script, "series": series})
+        if not res.get("ok"):
+            print("Không viết được nội dung đăng:", res.get("error"), flush=True)
+            return
+        caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
+        copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
+                (("Chép tiêu đề", res["title"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
+        self.say("Nội dung đăng TikTok, chạm vào chữ để chép:\n\n"
+                 f"Tiêu đề:\n<code>{html.escape(res['title'])}</code>\n\n"
+                 f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
+                 parse_mode="HTML", reply_markup={"inline_keyboard": copy})
+
+    def enqueue(self, n: str):
+        with self.cv:
+            d = self.drafts.pop(n)
+            self.queue.append({"script": d["script"], "opts": d["opts"], "text": d["text"],
+                               "new_images": d["new_images"], "new_chars": d["new_chars"],
+                               "series": self.series_of(d)})
+            ahead = len(self.queue) - 1 + (1 if self.current else 0)
+            self.save()
+            self.cv.notify_all()
+        if d.get("msg"):
+            self.strip(d["msg"])
+        if ahead:
+            self.say(f"Đã xếp hàng \"{d['script']['title']}\", còn {ahead} video phía trước.")
+
+    def retry(self, job: dict, note: str):
+        """Video dừng giữa chừng: đưa lại thẻ kịch bản để bấm làm lại, khỏi viết lại."""
+        self.show(self.new_draft(**{**job, "stage": "script", "note": note}), new=True)
 
     def handle(self, up: dict):
         cq, msg = up.get("callback_query"), up.get("message")
@@ -276,25 +695,33 @@ class Bot:
         if cq:
             self.on_button(cq)
         elif msg and (msg.get("text") or "").strip():
-            self.on_text(msg["text"].strip())
+            self.on_text(msg["text"].strip(), (msg.get("reply_to_message") or {}).get("message_id"))
+        elif msg and (msg.get("audio") or str((msg.get("document") or {}).get("mime_type")).startswith("audio/")):
+            self.add_music(msg.get("audio") or msg["document"])
         elif msg:
-            self.say("Mình chỉ đọc được chữ. Bạn nhắn ý tưởng bằng chữ nhé.")
+            self.say("Mình chỉ đọc được chữ và file nhạc. Bạn nhắn ý tưởng bằng chữ nhé.")
 
     # --- làm video -------------------------------------------------------
 
-    def kill(self):
-        if self.proc and self.proc.poll() is None:
+    @staticmethod
+    def kill(proc):
+        if proc and proc.poll() is None:
             try:
-                os.killpg(self.proc.pid, signal.SIGKILL)  # cả ffmpeg con
+                os.killpg(proc.pid, signal.SIGKILL)  # cả ffmpeg con
             except ProcessLookupError:
                 pass
 
     def run_job(self, job: dict) -> int:
         shutil.rmtree(TMP, ignore_errors=True)
         TMP.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, **{k: v for k, v in self.keys.items() if v}, "IDEA": job["idea"], "VOICE": job["voice"],
-               "GIONG": "edge", "ASSETS": str(ASSETS), "TMPDIR": str(TMP), "PYTHONUNBUFFERED": "1",
-               "START_MSG": "VPS bắt đầu làm video. Thường mất khoảng 10 phút, lâu hơn nếu phải vẽ nhân vật mới."}
+        script, o = job["script"], {**DEFAULT_OPTS, **job["opts"]}
+        script_file = TMP / "script.json"
+        script_file.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
+        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": o["voice"], "GIONG": "edge",
+               "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
+               "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
+               "START_MSG": f"Bắt đầu làm video \"{script['title']}\". Thường mất khoảng 10 phút, lâu hơn nếu video dài "
+                            "hoặc phải vẽ nhân vật mới."}
         with open(LOG_FILE, "w", encoding="utf-8") as log:
             with self.cv:
                 if self.cancelled:
@@ -304,7 +731,7 @@ class Bot:
             try:
                 return self.proc.wait(timeout=JOB_TIMEOUT)
             except subprocess.TimeoutExpired:
-                self.kill()
+                self.kill(self.proc)
                 self.proc.wait()
                 return -100
             finally:
@@ -327,10 +754,18 @@ class Bot:
                 cancelled, self.current = self.cancelled, None
                 self.save()
             print(f"Video xong, mã {rc}, {time.time() - self.started:.0f}s", flush=True)
-            if rc and not cancelled:
+            if cancelled:
+                self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
+            elif rc:
                 why = {-100: "quá 90 phút chưa xong nên mình đã dừng",
                        -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
-                self.offer(job["idea"], f"Video chưa làm được ({why}). Thử lại không?")
+                self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
+            else:
+                try:
+                    self.send_post(job["script"], job.get("series"))
+                    self.offer_next(job)
+                except Exception as e:
+                    print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
 
     def run(self):
         if self.offset is None:  # lần đầu: bỏ qua tin nhắn cũ còn đọng trong bot
@@ -343,11 +778,11 @@ class Bot:
             self.save()
         tg_call(self.token, "setMyCommands", commands=[
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
-            {"command": "huy", "description": "Dừng video đang làm"}])
+            {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
-            self.offer(self.interrupted["idea"], "Máy vừa khởi động lại nên video này bị dừng giữa chừng. Làm lại không?")
-            self.save()
+            self.retry(self.interrupted, "Máy vừa khởi động lại nên video này bị dừng giữa chừng. Làm lại không?")
         threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.writer, daemon=True).start()
         print("Bot đang chạy", flush=True)
         while True:
             r = tg_call(self.token, "getUpdates", http_timeout=65, timeout=50, offset=self.offset,
