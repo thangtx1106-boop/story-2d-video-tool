@@ -270,7 +270,55 @@ def check_writer(job):
         print("AI viết LỖI:", str(e)[:300])
 
 
+def check_long(job, length: str):
+    """Thử video dài: AI viết thật, giọng đọc thật, dựng thật. Không vẽ ảnh (thay bằng ảnh có sẵn trong kho), không gửi
+    Telegram, làm trên bản sao của kho nên không lẫn ảnh giả vào kho thật."""
+    import io
+    import json
+    import random
+    import resource
+    import shutil
+
+    import story_task
+
+    os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
+    t0 = time.time()
+    r = story_task.write({"topic": os.environ.get("TOPIC") or "nhân viên mới phát hiện công ty xoá sạch dấu vết một người",
+                          "length": length, "series": {"past": []}})
+    story = r["script"]
+    print(f"Viết: {time.time() - t0:.0f}s, {len(story['shots'])} câu, {len(app.chapter_starts(story['shots']))} phần, "
+          f"vẽ mới {r['new_images']} ảnh, {len({s.get('place') for s in story['shots'] if s.get('place')})} nơi chốn")
+    for s in story["shots"]:
+        print((f"== {s['chapter']}\n" if s.get('chapter') else "") + f"[{(s.get('kind') or 'insert')[0]}] {s['text']}")
+    copy = shutil.copytree(ASSETS, "/tmp/kho_thu", dirs_exist_ok=True)
+    app.ASSETS_DIR = copy
+    app.chars_store, app.shots_store = FileDict(Path(copy, "_chars.pkl")), FileDict(Path(copy, "_shots.pkl"))
+    pics = [p for d in ("shots", "bg_tp") for p in Path(copy, d).rglob("*.*") if p.suffix in (".png", ".jpg")]
+    stands = list(Path(copy, app.AI_CHAR_DIR).glob("*/stand.png"))
+
+    def fake(key, prompt, *a, **k):
+        is_char = app.TP_CHAR_STYLE in prompt
+        im = app.Image.open(random.choice(stands if is_char else pics)).convert("RGBA")
+        out = app.Image.new("RGB", im.size, "white")
+        out.paste(im, (0, 0), im)
+        buf = io.BytesIO()
+        out.save(buf, "PNG")
+        return buf.getvalue()
+
+    app.topapi_image = fake
+    t0 = time.time()
+    print("Kết quả:", app.run_story_job({**job, "topic": json.dumps(story, ensure_ascii=False)}, [], "x", "auto", t0))
+    print(f"Dựng: {time.time() - t0:.0f}s, RAM cao nhất: Python "
+          f"{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB, FFmpeg "
+          f"{resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024} MB")
+    return 0
+
+
 def main():
+    test_long = (os.environ.get("TEST_LONG") or "").strip()
+    if test_long:
+        app.tg_send_message = lambda *a: None
+        app.tg_send_video = lambda t, c, path, caption: print("Video:", caption)
     add_preview()
     send_msg = app.tg_send_message
     app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]
@@ -286,6 +334,8 @@ def main():
     print("Thiếu key:", ", ".join(missing) if missing else "không")
     if (os.environ.get("GIONG") or "").strip().lower() == "mau":
         return send_voice_samples(job)
+    if test_long:
+        return check_long(job, test_long)
     if not job["topic"]:
         print("Không có ý tưởng: chỉ kiểm tra key và kho, không tạo video.")
         try:
