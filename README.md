@@ -48,7 +48,7 @@ Mở mục "Ảnh AI & Giọng AI" trên giao diện:
 ## Nhân vật & nền AI bằng TopAPI (topapi.tech)
 
 Mở mục "Nhân vật & nền AI (TopAPI)" trên giao diện, dán key `pk_...` rồi bấm "Kiểm tra key TopAPI" (key được lưu trên máy chủ như các key khác).
-- **Nhân vật**: nhập tên, giới tính, tuổi, ngoại hình rồi bấm "Tạo nhân vật". Tool vẽ 13 tư thế (đứng, nói, tức, sốc, buồn, ngồi, đi, gõ máy tính, mệt bên máy tính, gọi điện, ghi chép, ăn, nằm) theo phong cách hoạt hình 2D phẳng viền đen dày, giữ cùng khuôn mặt nhờ ảnh tham chiếu, tách nền rồi lưu lại. Lần sau chỉ cần bấm chọn nhân vật (tối đa 3, chọn trước là nhân vật chính); AI viết kịch bản sẽ dùng đúng tên đó. Nhân vật thiếu có thể được tự tạo và lưu lại.
+- **Nhân vật**: nhập tên, giới tính, tuổi, ngoại hình rồi bấm "Tạo nhân vật". Khi làm video, tool chỉ vẽ những tư thế video đó cần, video sau cần thêm thì vẽ bổ sung. Tạo từ giao diện thì vẽ sẵn cả bộ tư thế (đứng, nói, tức, sốc, buồn, ngồi, đi, gõ máy tính, mệt bên máy tính, gọi điện, ghi chép, ăn, nằm) theo phong cách hoạt hình 2D phẳng viền đen dày, giữ cùng khuôn mặt nhờ ảnh tham chiếu, tách nền rồi lưu lại. Lần sau chỉ cần bấm chọn nhân vật (tối đa 3, chọn trước là nhân vật chính); AI viết kịch bản sẽ dùng đúng tên đó. Nhân vật thiếu có thể được tự tạo và lưu lại.
 - **Nền**: chế độ "2D phẳng (TopAPI)" vẽ nền cùng phong cách, lưu trong `/assets/bg_tp`, mỗi địa điểm tối đa 6 nền rồi dùng lại.
 - Model: Banana 2 (`gemini-3.1-flash-image`) khi TopAPI đang mở, không thì tự chuyển sang ChatGPT Image 2.6.
 - Đồng hồ (`time_label` dạng `08:58 SÁNG`), biển (`TẦNG 14`) và phụ đề do tool tự vẽ, AI không vẽ chữ.

@@ -143,14 +143,8 @@ def describe(story: dict, picked: list) -> dict:
     raw = app.story_to_raw(story)
     app.link_saved_chars(story, picked)
     new_chars = app.chars_to_draw(story)
-    missing = {c["name"] for c in new_chars}
-    shot_file = lambda sc: Path(app.ASSETS_DIR, app.SHOT_DIR, f"{sc['reuse']}.jpg")  # noqa: E731
-    draw = [sc for sc in story["shots"] if sc["kind"] != "scene" and sc["same_as"] < 0
-            and not (sc["reuse"] and shot_file(sc).exists())]
-    places = {app.place_key(sc["place"]) for sc in story["shots"] if sc["kind"] == "scene"}
-    new_places = [k for k in places if not Path(app.ASSETS_DIR, app.TP_BG_DIR, f"{k}.png").exists()]
-    return {"ok": True, "script": raw, "new_chars": sorted(missing),
-            "new_images": len(draw) + len(new_places) + len(missing) * len(app.TP_POSES)}
+    return {"ok": True, "script": raw, "new_chars": sorted(c["name"] for c in new_chars),
+            "new_images": app.count_new_images(story)}
 
 
 def ideas(t: dict) -> dict:
