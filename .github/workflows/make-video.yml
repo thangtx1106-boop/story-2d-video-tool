@@ -45,7 +45,7 @@ jobs:
           sudo mkdir -p /usr/share/fonts/truetype/bvp
           sudo curl -sL -o /usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf \
             https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf || true
-          pip install -q modal openai edge-tts pillow requests numpy "fastapi[standard]"
+          pip install -q modal openai edge-tts pillow requests numpy opencv-python-headless "fastapi[standard]"
       - name: Lấy kho nhân vật/nền đã lưu
         uses: actions/cache/restore@v4
         with:

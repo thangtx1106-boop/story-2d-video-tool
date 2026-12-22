@@ -4,3 +4,4 @@ edge-tts
 pillow
 requests
 numpy
+opencv-python-headless

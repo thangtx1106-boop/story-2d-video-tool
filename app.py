@@ -26,13 +26,21 @@ from pathlib import Path
 
 import modal
 
+try:  # máy chỉ deploy (không dựng video) có thể không cài
+    import cv2
+    import numpy as np
+
+    cv2.setNumThreads(1)  # nhiều câu đã được dựng song song
+except ImportError:
+    cv2 = np = None
+
 APP_NAME = "story-2d-video-tool"
 ASSETS_DIR = "/assets"
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "fonts-dejavu-core", "fonts-liberation")
-    .pip_install("fastapi[standard]", "openai", "edge-tts", "pillow", "requests", "numpy")
+    .pip_install("fastapi[standard]", "openai", "edge-tts", "pillow", "requests", "numpy", "opencv-python-headless")
     .run_commands("mkdir -p /usr/share/fonts/truetype/bvp && python -c \"import urllib.request; urllib.request.urlretrieve("
                   "'https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf', "
                   "'/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf')\" || true")
@@ -1446,6 +1454,27 @@ def chunk_words(words: list, max_words: int = 3, max_chars: int = 16) -> list:
     return chunks
 
 
+def zoom_box(img, x0: float, y0: float, cw: float, ch: float):
+    """Phóng vùng (x0, y0, cw, ch) lên đầy khung. OpenCV nhanh hơn Pillow nhiều lần; chưa cài thì dùng Pillow."""
+    if cv2 is None:
+        return img.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
+    kx, ky = cw / W, ch / H
+    m = np.array([[kx, 0, x0 + (kx - 1) / 2], [0, ky, y0 + (ky - 1) / 2]], dtype=np.float64)
+    return Image.fromarray(cv2.warpAffine(np.asarray(img), m, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                          borderMode=cv2.BORDER_REPLICATE))
+
+
+def fast_blur(img, radius: float):
+    """Làm nhoè cả khung. Nhoè mạnh thì làm trên ảnh thu nhỏ 1/4, mắt không phân biệt được."""
+    if cv2 is None:
+        return img.filter(ImageFilter.GaussianBlur(radius))
+    a = np.asarray(img)
+    if radius < 6:
+        return Image.fromarray(cv2.GaussianBlur(a, (0, 0), radius))
+    small = cv2.resize(a, (W // 4, H // 4), interpolation=cv2.INTER_AREA)
+    return Image.fromarray(cv2.resize(cv2.GaussianBlur(small, (0, 0), radius / 4), (W, H), interpolation=cv2.INTER_LINEAR))
+
+
 def ease_out_back(k: float) -> float:
     c1, c3 = 1.70158, 2.70158
     return 1 + c3 * (k - 1) ** 3 + c1 * (k - 1) ** 2
@@ -2124,7 +2153,7 @@ class SceneRenderer:
         else:  # cận cảnh: lấy mặt/thân trên nhân vật làm tâm
             y0 = fcy - chh / 2 + sy
         y0 = min(max(0, y0), H - chh)
-        img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
+        img = zoom_box(world, x0, y0, cw, chh)
         if self.emotion == "shock" and t < 0.12:
             img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
         blur = 0.0  # chuyển cảnh kiểu "nhoè": vào cảnh/đổi góc máy hình hơi nhoè rồi nét dần
@@ -2133,7 +2162,7 @@ class SceneRenderer:
         if dur - t < 0.15:
             blur = max(blur, 22 * (1 - (dur - t) / 0.15))
         if blur > 0.6:
-            img = img.filter(ImageFilter.GaussianBlur(blur))
+            img = fast_blur(img, blur)
         for te, kind, icon, txt in self.events:  # cảnh chèn cận đồ vật trên nền màu (như cảnh bát cơm)
             dt = t - te
             if dt < 0 or dt > EVENT_SHOW:
@@ -2158,7 +2187,7 @@ class SceneRenderer:
             tx = txt.resize((max(1, int(txt.width * 1.15 * k)), max(1, int(txt.height * 1.15 * k))), Image.BICUBIC)
             img.paste(tx, (W // 2 - tx.width // 2, 300 - tx.height // 2), tx)
             if dt < 0.12:  # vào cảnh chèn cũng nhoè nhẹ
-                img = img.filter(ImageFilter.GaussianBlur(14 * (1 - dt / 0.12)))
+                img = fast_blur(img, 14 * (1 - dt / 0.12)) if dt < 0.115 else img
             break
 
         if self.overlay is not None:
@@ -2270,7 +2299,7 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
            "-i", audio_path,
            "-filter_complex", f"[1:a]apad=pad_dur={TAIL_PAD + 0.5}[a]",
            "-map", "0:v", "-map", "[a]", "-t", f"{n / FPS:.3f}",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "15", "-pix_fmt", "yuv420p",  # file tạm: lúc ghép nén lại
            "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", out_path]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -4438,7 +4467,7 @@ class ShotRenderer:
             sx, sy = self.rng.uniform(-a, a), self.rng.uniform(-a, a)
         x0 = min(max(0.0, (W - cw) / 2 + sx), W - cw)
         y0 = min(max(0.0, (H - ch) * 0.45 + sy), H - ch)
-        img = self.img.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
+        img = zoom_box(self.img, x0, y0, cw, ch)
         return self.overlay(img, t)
 
 
@@ -4611,7 +4640,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
         return clip, sfx_, kind, dur
 
     clips, emos, sfx = [], [], []
-    with ThreadPoolExecutor(max_workers=3) as ex:  # dựng nhiều câu cùng lúc
+    with ThreadPoolExecutor(max_workers=max(3, os.cpu_count() or 1)) as ex:  # dựng nhiều câu cùng lúc
         for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build, jobs)):
             clips.append(clip)
             sfx.append(sfx_)
