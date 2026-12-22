@@ -168,7 +168,7 @@ class LLMError(RuntimeError):
 
 
 LLM_DEADLINE = 240  # giây tối đa cho một lần hỏi
-LLM_WAITS = (0, 3, 6, 12, 25, 40)  # nghỉ trước mỗi lần thử: nơi bán key hay báo hết chỗ trong chốc lát
+LLM_WAITS = (0, 2, 4, 8, 15, 20, 30, 30, 30)  # nghỉ trước mỗi lần thử: nơi bán key hay báo hết chỗ trong chốc lát
 
 
 def llm_models(client, model: str) -> list:
@@ -182,19 +182,57 @@ def llm_models(client, model: str) -> list:
     return [model] + (same[:3] if "flash" in model.lower() else [])
 
 
+def _cut_point(text: str) -> str:
+    """Phần dùng được của câu trả lời JSON bị đứt: tới hết phần tử trọn vẹn cuối cùng của danh sách ("" nếu chưa có)."""
+    depth, quoted, esc, end = 0, False, False, 0
+    for i, ch in enumerate(text):
+        if quoted:
+            quoted, esc = (ch != '"' or esc), (ch == "\\" and not esc)
+        elif ch == '"':
+            quoted = True
+        elif ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+            if ch == "}" and depth == 2:  # {"shots": [ {...} <- đây
+                end = i + 1
+    return text[:end]
+
+
+def _glue_json(head: str, tail: str) -> str:
+    """Nối phần đã có với phần AI viết tiếp (có khi AI bọc lại trong {"shots": [ hoặc viết lại từ đầu)."""
+    tail = re.sub(r"^```(?:json)?\s*|\s*```$", "", tail.strip())
+    if not head or (re.match(r'\{\s*"(title|genre|characters)"\s*:', tail) and '"characters"' in tail):
+        return tail
+    tail = re.sub(r'^(\{\s*"\w+"\s*:\s*)?\[', "", tail).lstrip(", \n")
+    return head + ("," if tail.startswith("{") else "") + tail
+
+
+def _join_json(head: str, tail: str, done: bool = True):
+    """Object ghép được từ hai phần, hoặc None. done: AI báo đã viết xong, nên thiếu dấu đóng thì tự đóng."""
+    text = _glue_json(head, tail)
+    for end in ("", "}", "]}") if done else ("",):
+        try:
+            data = json.loads(text + end)
+            return data if isinstance(data, dict) else None
+        except ValueError:
+            pass
+    return None
+
+
 def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, temperature: float = 0.9) -> dict:
     """Hỏi AI viết, trả về một object JSON.
 
     Nhận chữ dần (stream): câu trả lời dài mà chờ trọn gói thì nơi bán key hay cắt ngang rồi trả về rỗng.
     Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì nghỉ rồi thử lại, lần lượt đổi
-    sang model cùng loại; nơi bán key không nhận tuỳ chọn riêng (lỗi 4xx) thì bỏ các tuỳ chọn đó.
+    sang model cùng loại. Bị đứt giữa chừng thì giữ phần đã viết và bảo AI viết tiếp. Nơi bán key không nhận tuỳ chọn riêng (lỗi 4xx) thì bỏ các tuỳ chọn đó.
     """
     import openai
 
     client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "disabled"}}}
-    why, options, models = "", full, [model]
+    why, options, models, head = "", full, [model], ""
     for attempt, wait in enumerate(LLM_WAITS):
         time.sleep(wait)
         if attempt == 1:
@@ -203,9 +241,15 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
         if attempt == len(LLM_WAITS) - 1:
             options = {}
         t0, text, finish = time.time(), "", None
+        ask, opts = messages, options
+        if head:  # viết tiếp: không ép kiểu JSON vì phần còn lại không phải một object trọn vẹn
+            opts = {k: v for k, v in options.items() if k != "response_format"}
+            ask = messages + [{"role": "assistant", "content": head}, {"role": "user", "content": (
+                "Câu trả lời trên bị đứt vì lỗi mạng. Viết tiếp đúng phần còn thiếu, bắt đầu bằng phần tử kế tiếp của danh "
+                "sách rồi đóng JSON. Không lặp lại phần đã viết, không giải thích.")}]
         try:
-            with client.chat.completions.create(model=use, messages=messages, temperature=temperature, stream=True,
-                                                **options) as chunks:
+            with client.chat.completions.create(model=use, messages=ask, temperature=temperature, stream=True,
+                                                **opts) as chunks:
                 for ch in chunks:
                     if time.time() - t0 > LLM_DEADLINE:
                         raise TimeoutError
@@ -214,7 +258,7 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
                         finish = c.finish_reason or finish
             if not text.strip():
                 raise ValueError("trả lời rỗng")
-            data = parse_json_loose(text)
+            data = _join_json(head, text, finish == "stop") if head else parse_json_loose(text)
             if not isinstance(data, dict):
                 raise ValueError("trả lời sai định dạng")
             print(f"AI viết ({use}) xong sau {time.time() - t0:.0f}s, {len(text)} chữ cái", flush=True)
@@ -236,8 +280,13 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
                 "AI viết trả lời rỗng" if not text.strip() else f"AI viết trả lời sai định dạng ({str(e)[:80]})")
         except Exception as e:  # đứt kết nối giữa lúc đang nhận chữ
             why = f"mất kết nối tới AI viết ({type(e).__name__})"
+        got = _cut_point(_glue_json(head, text))
+        if finish == "stop":
+            head = ""  # viết trọn mà vẫn hỏng: làm lại từ đầu
+        elif len(got) > max(len(head), 800) and re.search(r'"(shots|scenes|ideas)"\s*:', got):
+            head = got
         print(f"AI viết ({use}) lần {attempt + 1}: {why}, sau {time.time() - t0:.0f}s, nhận {len(text)} chữ cái, "
-              f"kết thúc: {finish}", flush=True)
+              f"kết thúc: {finish}, giữ lại {len(head)}", flush=True)
     raise LLMError(f"{why}, đã thử {len(LLM_WAITS)} lần")
 
 
