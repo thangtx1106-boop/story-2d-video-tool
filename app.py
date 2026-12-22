@@ -4012,10 +4012,13 @@ def generate_long_story(topic: str, setting_name: str, api_key: str, base_url: s
                  f"Bây giờ chỉ viết PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}",
                  "Giữ nguyên title, characters trong dàn ý. place chỉ lấy đúng nguyên văn một câu trong places. "
                  "Bám dàn ý, không kể trước chuyện của phần sau, không để lộ bí mật sớm. Mỗi câu là một chi tiết mới, "
-                 "không lặp ý, không tóm tắt lại."]
+                 "không lặp ý, không tóm tắt lại.",
+                 "Mỗi câu 10-14 từ. Chỉ dùng lại tranh trong kho khi tranh vẽ đúng điều câu đó nói; không đúng thì viết "
+                 "image mới. Không dùng một tranh quá hai lần trong truyện."]
         if tail:
             rules.append(f"Lời kể ngay trước đó (viết nối liền mạch, không lặp lại):\n{tail}")
-        rules.append("Phần cuối: twist, kết trọn vẹn, câu cuối kêu gọi theo dõi." if k == n else
+        rules.append("Đây là phần cuối của video: trả lời các câu hỏi đã gài, rồi kết đúng như yêu cầu ở trên "
+                     "(không nói gì về tập sau thì kết trọn vẹn), câu cuối cùng kêu gọi theo dõi." if k == n else
                      "Phần này CHƯA hết truyện: kết phần bằng đúng chỗ bỏ lửng trong dàn ý. Không kêu gọi theo dõi, "
                      "không nói 'phần sau', 'phần tiếp theo'.")
         for last in (False, True):
@@ -4092,8 +4095,16 @@ def balance_shots(shots: list, share: float = None, strict: bool = False):
     referenced = {sc["same_as"] for sc in shots if sc["same_as"] >= 0}
     limit = int(len(shots) * (MAX_INSERT_SHARE if share is None else share))
     inserts = [i for i, sc in enumerate(shots) if sc["kind"] == "insert"]
-    extra = len(inserts) - limit
-    if extra <= 0:
+    worn = []  # video dài: cùng một tranh trong kho hiện lần thứ ba trở đi thì đổi thành cảnh động
+    if strict:
+        used = {}
+        for i in inserts:
+            key = shots[i]["reuse"]
+            used[key] = used.get(key, 0) + 1
+            if key and used[key] > 2 and i not in referenced:
+                worn.append(i)
+    extra = len(inserts) - len(worn) - limit
+    if extra <= 0 and not worn:
         return
     def rank(i):  # chân dung nhân vật đổi trước, cận cảnh bàn tay/đồ vật đổi sau
         img = shots[i]["image"].lower()
@@ -4111,11 +4122,11 @@ def balance_shots(shots: list, share: float = None, strict: bool = False):
         if sc["kind"] == "scene":
             last_pose.update(sc["poses"])
         pose_at.append(dict(last_pose))
-    for i in cands[:extra]:
+    for i in worn + cands[:max(0, extra)]:
         sc = shots[i]
         prev = next((places[j] for j in range(i, -1, -1) if places[j]), "")
         place = prev or next(p for p in places[i:] if p)
-        sc["kind"], sc["place"], sc["image"], sc["same_as"] = "scene", place, "", -1
+        sc["kind"], sc["place"], sc["image"], sc["same_as"], sc["reuse"] = "scene", place, "", -1, ""
         if not sc["cast"]:  # khung đồ vật: cho nhân vật của cảnh gần nhất đứng kể tiếp
             near = [j for j in (*range(i - 1, -1, -1), *range(i + 1, len(shots))) if places[j] and shots[j]["cast"]]
             sc["cast"] = list(shots[near[0]]["cast"]) if near else []
