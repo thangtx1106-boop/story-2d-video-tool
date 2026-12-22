@@ -1,0 +1,46 @@
+name: Tam thu duong ham
+on:
+  push:
+    branches: [claude/project-thread-acoqs8]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r requirements-vps.txt
+          sudo mkdir -p /opt/sv/data && sudo cp -r . /opt/sv/app && sudo cp -r /tmp/venv /opt/sv/venv
+          sudo useradd --system --home-dir /opt/sv sv && sudo chown -R sv /opt/sv/data
+          cat > /tmp/t.py <<'P'
+          import sys, time, threading, json, os, requests
+          sys.path.insert(0, "/opt/sv/app")
+          import vps_bot
+          json.dump({"TELEGRAM_BOT_TOKEN": "1:A", "TELEGRAM_CHAT_ID": "42"}, open(vps_bot.KEYS_FILE, "w"))
+          calls = []
+          def tg(token, method, **k):
+              calls.append(method); print("TG", method, "https" if "https://" in str(k) else "", str(k.get("text", ""))[:300], flush=True)
+              return {"ok": True, "result": {"message_id": 1}}
+          vps_bot.tg_call = tg
+          b = vps_bot.Bot(); t0 = time.time(); b.web.start()
+          while not b.web.url and time.time() - t0 < 240: time.sleep(1)
+          print("url sau", round(time.time() - t0), "s", bool(b.web.url), b.web.error, "sdk", len(b.web.sdk))
+          u = b.web.url
+          for i in range(12):
+              if b.web.reachable(u): break
+              time.sleep(5)
+          print("thong tu ngoai:", b.web.reachable(u), "lan", i)
+          r = requests.get(u + "/"); print(r.status_code, len(r.content), r.headers.get("content-security-policy", "")[:60])
+          print("api", requests.post(u + "/api/state", json={}).status_code, requests.post(u + "/api/login", json={"init": "x"}).status_code)
+          vps_bot.VIDEOS.mkdir(); (vps_bot.VIDEOS / "1.mp4").write_bytes(os.urandom(30_000_000))
+          v = u + b.web.link("/media/video/1"); t = time.time()
+          r = requests.get(v, headers={"Range": "bytes=0-1"}); print("range", r.status_code, r.headers.get("content-range"), len(r.content))
+          r = requests.get(v); print("30MB", r.status_code, len(r.content), round(time.time() - t, 1), "s")
+          os.system("pkill -x cloudflared"); b.web.url = ""; t = time.time()
+          while not b.web.url and time.time() - t < 200: time.sleep(1)
+          print("mo lai sau", round(time.time() - t), "s, dia chi moi:", b.web.url not in ("", u)); os._exit(0)
+          P
+          sudo cp /tmp/t.py /opt/sv/t.py
+          sudo systemd-run --wait --pipe -p User=sv -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p ReadWritePaths=/opt/sv/data -E HOME=/opt/sv/data -E DATA_DIR=/opt/sv/data /opt/sv/venv/bin/python /opt/sv/t.py
