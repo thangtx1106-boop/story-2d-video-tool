@@ -256,8 +256,8 @@ class Bot:
         self.task_proc = None               # tiến trình viết lách
         self.cancelled = False
         self.cv = threading.Condition(threading.RLock())
-        self.web_told = st.get("web_told", False)  # đã báo cho người dùng biết có giao diện web
         self.app_msg = st.get("app_msg")            # tin nhắn có nút mở app gần nhất
+        self.app_url = st.get("app_url", "")       # địa chỉ của nút đó
         self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
@@ -278,8 +278,8 @@ class Bot:
         with self.cv:
             write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
                                     "queue": self.queue, "current": self.current, "editing": self.editing,
-                                    "seq": self.seq, "auto_voice": True, "web_told": self.web_told,
-                                    "app_msg": self.app_msg})
+                                    "seq": self.seq, "auto_voice": True, "app_msg": self.app_msg,
+                                    "app_url": self.app_url})
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)

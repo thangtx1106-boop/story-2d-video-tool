@@ -1,8 +1,7 @@
 """Giao diện web của bot, mở ngay trong Telegram bằng nút "Mở app" cạnh ô nhập chữ (Telegram Mini App).
 
-- Máy chủ web chỉ nghe trên 127.0.0.1. cloudflared (Cloudflare Quick Tunnel, miễn phí, không cần tài khoản hay tên
-  miền) gọi ra ngoài và cho một địa chỉ https://....trycloudflare.com, nên VPS vẫn không mở cổng nào.
-- Địa chỉ đổi mỗi lần đường hầm chạy lại; bot tự gắn địa chỉ mới vào nút.
+- Máy chủ web chỉ nghe trên 127.0.0.1; vps_tunnel.py đưa nó ra internet bằng địa chỉ https://....trycloudflare.com,
+  nên VPS vẫn không mở cổng nào. Địa chỉ đổi thì bot tự gắn lại vào nút.
 - Ai biết địa chỉ cũng tải được trang trống, nhưng mọi dữ liệu và thao tác đều cần chữ ký do Telegram cấp cho đúng
   TELEGRAM_CHAT_ID (login bên dưới). Ảnh và video dùng link có chữ ký riêng, có hạn.
 """
@@ -14,7 +13,6 @@ import os
 import pickle
 import re
 import secrets
-import subprocess
 import sys
 import threading
 import time
@@ -24,8 +22,9 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 import requests
 
+import vps_tunnel
+
 HERE = Path(__file__).resolve().parent
-CF_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-"
 SDK_URL = "https://telegram.org/js/telegram-web-app.js"
 LOGIN_MAX_AGE = 24 * 3600   # chữ ký của Telegram cũ hơn thì phải mở lại app
 SESSION = 12 * 3600
@@ -322,25 +321,27 @@ class Web:
             tmp.replace(out)
         return out.read_bytes()
 
-    # --- máy chủ và đường hầm --------------------------------------------
+    # --- máy chủ và nút mở app --------------------------------------------
 
     def help(self) -> str:
-        if self.url:
-            return "Bấm nút \"Mở app\" ở góc trái ô nhập chữ để mở giao diện. Không thấy nút hoặc app không tải được thì nhắn /app."
         return f"Giao diện web chưa sẵn sàng: {self.error}. Trong lúc chờ bạn vẫn nhắn ý tưởng ở đây được."
 
     def button(self) -> dict:
         return {"inline_keyboard": [[{"text": "Mở app", "web_app": {"url": self.url + "/"}}]]}
 
     def send_button(self):
-        """Lệnh /app: nút mở app nằm ngay trong tin nhắn, luôn là địa chỉ đang dùng."""
-        b = self.b
-        if not self.url:
+        """Gửi nút mở app xuống cuối chat (lệnh /app, hoặc khi địa chỉ đổi), xoá tin có nút cũ."""
+        b, url = self.b, self.url
+        if not url:
             b.say(self.help())
             return
-        r = b.say("Bấm nút dưới đây để mở app.", reply_markup=self.button())
+        r = b.say("Bấm nút dưới đây để mở app.", reply_markup=self.button(), disable_notification=True)
+        if not r.get("ok"):
+            return
+        if b.app_msg:
+            self.vb.tg_call(b.token, "deleteMessage", chat_id=b.chat, message_id=b.app_msg)
         with b.cv:
-            b.app_msg = (r.get("result") or {}).get("message_id")
+            b.app_msg, b.app_url = (r.get("result") or {}).get("message_id"), url
             b.save()
 
     def start(self):
@@ -350,11 +351,13 @@ class Web:
             self.error = f"không bật được máy chủ web ({type(e).__name__})"
             print("Giao diện web:", self.error, flush=True)
             return
-        threading.Thread(target=self.tunnel, daemon=True).start()
+        if not os.environ.get("TUNNEL_SERVICE"):  # bộ cài cũ chưa có dịch vụ đường hầm riêng: tự chạy lấy
+            threading.Thread(target=vps_tunnel.Tunnel(self.vb.DATA, self.b.token).loop, daemon=True).start()
+        threading.Thread(target=self.watch, daemon=True).start()
 
     def serve(self) -> int:
         web = self
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), type("H", (Handler,), {"web": web}))
+        srv = ThreadingHTTPServer(("127.0.0.1", vps_tunnel.PORT), type("H", (Handler,), {"web": web}))
         srv.daemon_threads = True
         self.port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -374,94 +377,26 @@ class Web:
             except requests.RequestException as e:
                 print("Chưa tải được thư viện Telegram:", type(e).__name__, flush=True)
 
-    def cloudflared(self) -> Path:
-        """Chương trình đường hầm, lấy bản mới nhất từ trang phát hành chính thức; quá 60 ngày thì tải lại."""
-        exe = self.vb.DATA / "bin" / "cloudflared"
-        if exe.exists() and time.time() - exe.stat().st_mtime < 60 * 86400:
-            return exe
-        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
-        tmp = exe.with_suffix(".tmp")
-        try:
-            exe.parent.mkdir(parents=True, exist_ok=True)
-            with requests.get(CF_URL + arch, stream=True, timeout=60) as r:
-                r.raise_for_status()
-                with open(tmp, "wb") as f:
-                    for part in r.iter_content(1 << 20):
-                        f.write(part)
-            tmp.chmod(0o755)
-            subprocess.run([str(tmp), "--version"], check=True, capture_output=True, timeout=30)  # tải thiếu là lỗi
-            tmp.replace(exe)
-        except Exception:
-            tmp.unlink(missing_ok=True)
-            if not exe.exists():
-                raise
-        return exe
-
-    def tunnel(self):
-        """Giữ đường hầm luôn chạy: chết hoặc mất kết nối thì mở cái mới. Mở quá dày sẽ bị Cloudflare từ chối."""
-        wait = 15
-        while True:
-            t0 = time.time()
-            try:
-                self.run_tunnel(self.cloudflared())
-            except Exception as e:
-                self.error = f"chưa tải hoặc chạy được chương trình kết nối ({type(e).__name__}), máy đang tự thử lại"
-                print("Giao diện web:", type(e).__name__, str(e)[:200], flush=True)
-            self.url = ""
-            wait = 15 if time.time() - t0 > 600 else min(wait * 2, 240)
-            time.sleep(wait)
-
-    def run_tunnel(self, exe: Path):
-        self.error = "đang kết nối, chờ khoảng một phút"
-        proc = subprocess.Popen([str(exe), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.port}"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace",
-                                env={k: v for k, v in os.environ.items() if not k.startswith("TUNNEL_")})
-        found, ready, last = [], threading.Event(), []
-
-        def read():
-            for line in proc.stderr:
-                last[:] = [*last, line.strip()][-5:]
-                m = re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", line)
-                if m and not found:
-                    found.append(m.group())
-                if "Registered tunnel connection" in line:
-                    ready.set()
-        threading.Thread(target=read, daemon=True).start()
-        try:
-            if not ready.wait(150) or not found:
-                self.error = "chưa kết nối được tới Cloudflare, máy đang tự thử lại"
-                print("Không mở được đường hầm:", " | ".join(last)[-600:], flush=True)
-                return
-            time.sleep(5)  # chờ địa chỉ mới có hiệu lực
-            fails, worked = 0, False
-            while proc.poll() is None:
-                if not self.url:
-                    self.publish(found[0])  # Telegram chưa nhận thì vòng sau gắn lại
-                got = self.probe(found[0])
-                worked = worked or got is True
-                # Không gọi được (None) từ lần đầu thường do VPS nhớ nhầm địa chỉ mới là chưa có, chứ đường hầm vẫn thông
-                fails = 0 if got or (got is None and not worked) else fails + 1
-                if fails >= 4:
-                    print("Đường hầm không còn thông, mở lại.", flush=True)
-                    return
-                time.sleep(20 if fails or not self.url else 60)
-            print("Đường hầm dừng:", " | ".join(last)[-600:], flush=True)
-        finally:
-            proc.kill()
-            proc.wait()
-
-    def probe(self, url: str):
-        """Thử vào app từ ngoài internet: True là được, False là Cloudflare báo đường hầm hỏng, None là không gọi được."""
-        try:
-            return requests.get(url + "/health", timeout=20).text == self.health()
-        except requests.RequestException:
-            return None
-
     def health(self) -> str:
-        return hashlib.sha256(self.secret).hexdigest()[:16]
+        return vps_tunnel.health_id(self.b.token)
+
+    def watch(self):
+        """Theo dõi địa chỉ do vps_tunnel.py ghi ra; có địa chỉ mới thì gắn vào nút."""
+        while True:
+            st = self.vb.read_json(self.vb.DATA / vps_tunnel.STATE, {})
+            url = st.get("url", "")
+            if not url:
+                self.url, self.error = "", st.get("error") or "đang kết nối, chờ khoảng một phút"
+            elif url != self.url:
+                try:
+                    self.publish(url)
+                except Exception as e:  # không để luồng này chết, nếu không nút sẽ kẹt ở địa chỉ cũ
+                    print("Lỗi gắn nút:", type(e).__name__, flush=True)
+            time.sleep(3 if self.url == url else 20)
 
     def publish(self, url: str):
-        """Gắn địa chỉ mới vào nút "Mở app" cạnh ô nhập chữ."""
+        """Gắn địa chỉ mới vào nút cạnh ô nhập chữ. Điện thoại có khi còn nhớ địa chỉ cũ của nút đó, nên gửi kèm một tin
+        nhắn có nút (thay cho tin cũ), nút trong tin nhắn luôn đúng."""
         b = self.b
         r = self.vb.tg_call(b.token, "setChatMenuButton", chat_id=b.chat,
                             menu_button={"type": "web_app", "text": "Mở app", "web_app": {"url": url + "/"}})
@@ -471,14 +406,8 @@ class Web:
             return
         self.url = url
         print("Giao diện web đã sẵn sàng", flush=True)
-        if b.app_msg:  # nút trong tin nhắn /app gần nhất cũng phải theo địa chỉ mới
-            self.vb.tg_call(b.token, "editMessageReplyMarkup", chat_id=b.chat, message_id=b.app_msg,
-                            reply_markup=self.button())
-        if not b.web_told:
-            b.say("Tool đã có giao diện để bấm chọn ngay trong Telegram. " + self.help())
-            with b.cv:
-                b.web_told = True
-                b.save()
+        if url != b.app_url:
+            self.send_button()
 
 
 class Handler(BaseHTTPRequestHandler):

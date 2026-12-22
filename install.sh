@@ -54,6 +54,9 @@ rc=0
 say "4/4 Bật tool (tự chạy lại khi VPS khởi động)"
 # Từ đây tới lúc bật lại không phụ thuộc cửa sổ terminal: điện thoại chuyển sang app khác làm rớt SSH thì vẫn chạy nốt
 trap '' HUP PIPE
+TUN="$SVC-tunnel"
+same_tunnel=0   # đường hầm không đổi thì để nguyên đang chạy, địa chỉ app giữ như cũ
+cmp -s "$DIR/app/vps_tunnel.py" "$DIR/app.new/vps_tunnel.py" && systemctl is-active --quiet "$TUN" && same_tunnel=1
 systemctl stop "$SVC" 2>/dev/null || true
 rm -rf "$DIR/app"
 mv "$DIR/app.new" "$DIR/app"
@@ -66,7 +69,7 @@ Wants=network-online.target
 [Service]
 User=$SVC
 WorkingDirectory=$DIR/app
-Environment=HOME=$DIR/data DATA_DIR=$DIR/data PYTHONDONTWRITEBYTECODE=1
+Environment=HOME=$DIR/data DATA_DIR=$DIR/data PYTHONDONTWRITEBYTECODE=1 TUNNEL_SERVICE=1
 ExecStart=$DIR/venv/bin/python vps_bot.py
 Restart=always
 RestartSec=10
@@ -80,9 +83,32 @@ ReadWritePaths=$DIR/data
 [Install]
 WantedBy=multi-user.target
 UNIT
+cat >"/etc/systemd/system/$TUN.service" <<UNIT
+[Unit]
+Description=Duong ham cho giao dien web cua tool video
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$SVC
+WorkingDirectory=$DIR/data
+Environment=HOME=$DIR/data DATA_DIR=$DIR/data PYTHONDONTWRITEBYTECODE=1
+ExecStart=$DIR/venv/bin/python $DIR/app/vps_tunnel.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=$DIR/data
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload >>"$LOG" 2>&1
-systemctl enable "$SVC" >>"$LOG" 2>&1
+systemctl enable "$SVC" "$TUN" >>"$LOG" 2>&1
 systemctl restart "$SVC" >>"$LOG" 2>&1
+[ "$same_tunnel" = 1 ] || systemctl restart "$TUN" >>"$LOG" 2>&1
 sleep 4
 systemctl is-active --quiet "$SVC" || { journalctl -u "$SVC" -n 15 --no-pager; die "Tool chưa chạy được. Chụp màn hình này gửi mình."; }
 
