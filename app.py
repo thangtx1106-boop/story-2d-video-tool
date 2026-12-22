@@ -204,7 +204,7 @@ def _glue_json(head: str, tail: str) -> str:
     tail = re.sub(r"^```(?:json)?\s*|\s*```$", "", tail.strip())
     if not head or (re.match(r'\{\s*"(title|genre|characters)"\s*:', tail) and '"characters"' in tail):
         return tail
-    tail = re.sub(r'^(\{\s*"\w+"\s*:\s*)?\[', "", tail).lstrip(", \n")
+    tail = re.sub(r'^(\{\s*"\w+"\s*:\s*)?\[', "", tail).lstrip("}, \n")
     return head + ("," if tail.startswith("{") else "") + tail
 
 
