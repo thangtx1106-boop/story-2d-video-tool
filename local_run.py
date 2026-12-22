@@ -270,6 +270,40 @@ def check_writer(job):
         print("AI viết LỖI:", str(e)[:300])
 
 
+def check_tts():
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    import edge_tts
+    print("edge_tts", edge_tts.__version__, flush=True)
+
+    def go(w, n, kw, v="vi-VN-NamMinhNeural"):
+        def one(i):
+            t = time.time()
+            async def f():
+                k = 0
+                async for ch in edge_tts.Communicate(f"Câu {i}. Minh nhìn màn hình, tim đập thình thịch trong đêm.", v, **kw).stream():
+                    k += len(ch.get("data") or b"")
+                return k
+            try:
+                return time.time() - t if asyncio.run(f()) else "rong", time.time() - t
+            except Exception as e:
+                return type(e).__name__ + str(e)[:80], time.time() - t
+        t = time.time()
+        with ThreadPoolExecutor(w) as ex:
+            r = list(ex.map(one, range(n)))
+        bad = [x[0] for x in r if isinstance(x[0], str)]
+        print(w, n, kw, v, f"tong {time.time() - t:.1f}s, tb {sum(x[1] for x in r) / n:.1f}s, max {max(x[1] for x in r):.1f}, loi {len(bad)} {bad[:2]}", flush=True)
+    A = dict(rate="+5%", pitch="+3Hz", volume="+0%", boundary="WordBoundary")
+    go(1, 4, {})
+    go(1, 4, A)
+    go(4, 24, A)
+    go(4, 24, {})
+    go(4, 24, A, "vi-VN-HoaiMyNeural")
+    go(10, 40, A)
+    go(20, 60, A)
+    return 0
+
+
 def check_long(job, length: str):
     """Thử video dài: AI viết thật, giọng đọc thật, dựng thật. Không vẽ ảnh (thay bằng ảnh có sẵn trong kho), không gửi
     Telegram, làm trên bản sao của kho nên không lẫn ảnh giả vào kho thật."""
@@ -334,6 +368,8 @@ def main():
     print("Thiếu key:", ", ".join(missing) if missing else "không")
     if (os.environ.get("GIONG") or "").strip().lower() == "mau":
         return send_voice_samples(job)
+    if test_long == "tts":
+        return check_tts()
     if test_long:
         return check_long(job, test_long)
     if not job["topic"]:
