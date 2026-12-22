@@ -37,7 +37,8 @@ HOOK_HINT = """Mục tiêu số một là giữ người xem tới giây cuối:
 - Câu đầu tiên là hook: gây sốc hoặc mở một câu hỏi ngay trong 3 giây, vào thẳng chuyện, không chào hỏi, không tả cảnh dài. Khung hình đầu cũng phải lạ hoặc căng.
 - Câu hỏi mở ra ở đầu chỉ được trả lời ở gần cuối. Trả lời xong một điều thì mở ngay một điều mới.
 - Cứ 4-6 câu lại có một biến cố làm tình huống căng hơn. Bỏ mọi câu không đẩy chuyện đi tới.
-- Gài sớm một chi tiết nhỏ để twist cuối vừa bất ngờ vừa hợp lý."""
+- Gài sớm một chi tiết nhỏ để twist cuối vừa bất ngờ vừa hợp lý.
+- Máy có tiếng cười, khóc, thở dài của người thật và tự phát khi lời kể viết đúng các cụm: "bật cười", "cười phá lên", "bật khóc", "khóc nức nở", "thở dài"; hoặc câu thoại mở đầu bằng "Ha ha ha!", "Hu hu hu!". Dùng 1-3 lần ở chỗ cảm xúc mạnh nhất, đặt cụm đó ở cuối câu. Không gượng ép."""
 
 EDIT_PROMPT = """Bạn sửa kịch bản video theo yêu cầu của người dùng. Kịch bản hiện tại là JSON đúng cấu trúc dưới đây.
 Trả về TOÀN BỘ kịch bản sau khi sửa, cùng cấu trúc JSON. Chỉ đổi những gì người dùng yêu cầu, các shot khác chép y nguyên từng trường (kể cả place, image, reuse, same_as).

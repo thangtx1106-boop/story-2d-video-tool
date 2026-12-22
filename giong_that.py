@@ -24,6 +24,84 @@ EMOTION = {
 LIFT = {"kimoanh": 1.2, "maichi": 1.15, "hamy": 1.15}  # giọng nữ đọc đều hơn giọng nam nên tăng trầm bổng thêm
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Tiếng thu từ người thật (tieng/NGUON.md): giọng máy chỉ đọc được chữ "ha ha", "hu hu" chứ không cười, khóc thật
+SOUNDS = {
+    "cuoi": r"bật cười|phá lên cười|cười (?:phá|ha hả|ha ha|lớn|to|vang|sằng sặc|nghiêng ngả|như nắc nẻ|khúc khích|giòn)",
+    "khoc": r"(?:bật|oà|òa|gào|vỡ oà|vỡ òa) khóc|khóc (?:nức|oà|òa|nấc|lớn|to|ầm|thành tiếng|như mưa|không thành tiếng)|nức nở|khóc rồi|sụt sùi",
+    "tho": r"thở dài|thở hắt",
+}
+SAID = {"cuoi": r"(?:ha|há|hi|hí|hê|he)(?:[\s,.\-]*(?:ha|há|hả|hi|hí|hê|he))+", "khoc": r"(?:hu|hức)(?:[\s,.\-]*(?:hu|hức))+",
+        "tho": r"(?:haiz+|hầy+|hazz+)"}
+NOT = r"(?:không|chẳng|chả|đừng|chưa|nín|ngừng|thôi|muốn|suýt|nhịn|dám|được)(?:\s+\w+)?\s*$"
+MEN, WOMEN = ("anh", "ông", "bố", "cha", "chú", "cậu", "hắn", "chồng", "thằng", "gã"), ("cô", "chị", "mẹ", "má", "bà", "dì", "vợ", "nàng", "con bé")
+
+
+def human_sound(text: str, speaker: str, characters: list, narrator: str):
+    """(loại tiếng, nu | nam, số chữ cười/khóc ở đầu câu không cần đọc, tiếng vang lên sau chữ thứ mấy) hoặc None."""
+    low = text.lower()
+    sex = {c.get("name"): "nu" if c.get("gender") == "female" else "nam" for c in characters}
+    own = sex.get(speaker) or ("nu" if VOICES[narrator][1] == "female" else "nam")
+    for kind, pat in SAID.items():
+        m = re.match(rf"\W*{pat}(?!\w)[\s,.!?…\-\"”]*", low)
+        if m:
+            n = len(text[:m.end()].split())
+            return kind, own, n, n
+    for kind, pat in SOUNDS.items():
+        m = re.search(rf"(?<!\w)(?:{pat})(?!\w)", low)
+        if not m or re.search(NOT, low[:m.start()]):
+            continue
+        before, near = re.split(r"[.!?…]", low[:m.start()])[-1], []
+        before = re.sub(rf"(?<!\w)({'|'.join(MEN + WOMEN)}) (?:tôi|mình|em)(?!\w)", r"\1", before)  # "bố tôi" là bố
+        for words, g in ((MEN, "nam"), (WOMEN, "nu"), *(((n.lower(),), g) for n, g in sex.items() if n), (("tôi", "mình"), own)):
+            near += [(x.start(), g) for w in words for x in re.finditer(rf"(?<!\w){re.escape(w)}(?!\w)", before)]
+        upto = len(low[:m.end()].split())
+        if not near:
+            return kind, own, 0, upto
+        # "Lan nhìn Minh rồi bật khóc": Lan khóc; "Lan thấy Minh bật khóc": Minh khóc
+        then = re.search(r"(?:,|(?<!\w)(?:rồi|và|liền|thì|mà))[^,]*$", before[max(near)[0]:])
+        return kind, (min(near) if then else max(near))[1], 0, upto
+    return None
+
+
+def add_sound(path: str, clip: str, text: str, skip: int, upto: int, has_voice: bool) -> list:
+    """Ghép tiếng thật vào câu đã đọc: "ha ha" ở đầu câu thì trước lời đọc, còn lại thì ngay sau. Trả về mốc từng chữ."""
+    import app
+
+    words, wait = text.split(), app.media_duration(clip) - 0.15
+    if not has_voice:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", clip, "-ar", "44100", "-b:a", "160k", path], check=True)
+        return [{"text": w, "start": i * wait / len(words), "end": (i + 1) * wait / len(words)} for i, w in enumerate(words)]
+    marks = app.words_from_audio(" ".join(words[skip:]), app.audio_envelope(path))
+    talk = app.media_duration(path)
+    tmp = path + ".mix.mp3"
+    cut = None if skip else next((i + 1 for i, w in enumerate(words[:-1]) if i + 1 >= upto and re.search(r"[.!?…]\W*$", w)), None)
+    if cut:  # còn câu nữa phía sau: chèn tiếng vào chỗ ngắt giữa hai câu
+        env, near = app.audio_envelope(path), int(50 * (marks[cut - 1]["end"] + marks[cut]["start"]))
+        lo, hi = max(0, near - 60), min(len(env), near + 60)
+        runs = [(sum(env[k:k + 12]), abs(k + 6 - near), k + 6) for k in range(lo, max(lo + 1, hi - 12))]
+        at = min(runs)[2] / 100
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-i", clip, "-filter_complex",
+                        "[0:a]aresample=44100,aformat=channel_layouts=mono,asplit[x][y];"
+                        f"[x]atrim=0:{at}[a];[y]atrim={at},asetpts=PTS-STARTPTS[c];"
+                        "[1:a]aresample=44100,aformat=channel_layouts=mono[b];[a][b][c]concat=n=3:v=0:a=1",
+                        "-ar", "44100", "-b:a", "160k", tmp], check=True)
+        os.replace(tmp, path)
+        more = wait + 0.15
+        return [m if i < cut else {**m, "start": m["start"] + more, "end": m["end"] + more} for i, m in enumerate(marks)]
+    late = [int(wait * 1000), 0] if skip else [0, int(max(0.0, talk - 0.1) * 1000)]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-i", clip, "-filter_complex",
+                    f"[0:a]aresample=44100,aformat=channel_layouts=mono,adelay={late[0]}[a];"
+                    f"[1:a]aresample=44100,aformat=channel_layouts=mono,adelay={late[1]}[b];"
+                    "[a][b]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95:level=0",
+                    "-ar", "44100", "-b:a", "160k", tmp], check=True)
+    os.replace(tmp, path)
+    if skip:
+        marks = [{**m, "start": m["start"] + wait, "end": m["end"] + wait} for m in marks]
+        marks = [{"text": w, "start": i * wait / skip, "end": (i + 1) * wait / skip} for i, w in enumerate(words[:skip])] + marks
+    return marks
+
+
 def syllables(text: str) -> int:
     return len(re.findall(r"\w+", text)) + sum(max(0, len(n) - 1) for n in re.findall(r"\d+", text))
 
@@ -134,22 +212,40 @@ def cast_voices(story: dict, narrator: str) -> dict:
 
 
 def read_story(story: dict, narrator: str, workdir: str) -> list:
-    """Đọc mọi câu vào workdir/shot_XX/voice.mp3. Trả về mốc chữ rỗng: phụ đề căn theo tiếng thật."""
+    """Đọc mọi câu vào workdir/shot_XX/voice.mp3. Trả về mốc chữ của câu có tiếng cười, khóc, thở dài;
+    câu khác để rỗng, phụ đề căn theo tiếng thật."""
     who = cast_voices(story, narrator)
-    lines = []
+    lines, sounds, last, used = [], {}, {}, {}
     for i, s in enumerate(story["shots"]):
         d = os.path.join(workdir, f"shot_{i:02d}")
         os.makedirs(d, exist_ok=True)
-        lines.append({"text": s["voice_text"], "emotion": s.get("emotion") or "normal", "out": os.path.join(d, "voice.mp3"),
+        text = s["voice_text"]
+        hit = human_sound(text, s.get("speaker") or "narrator", story.get("characters") or [], narrator)
+        if hit and i - last.get(hit[0], -9) > 3:  # cùng một tiếng không lặp lại sát nhau
+            kind, sex, skip, upto = hit
+            clips = sorted(f for f in os.listdir(os.path.join(HERE, "tieng")) if f.startswith(f"{kind}_{sex}_"))
+            if clips:
+                last[kind], used[kind, sex] = i, used.get((kind, sex), -1) + 1
+                sounds[i] = (os.path.join(HERE, "tieng", clips[used[kind, sex] % len(clips)]), skip, upto)
+                text = " ".join(text.split()[skip:])
+        lines.append({"text": text, "emotion": s.get("emotion") or "normal", "out": os.path.join(d, "voice.mp3"),
                       "voice": who.get(s.get("speaker") or "narrator", narrator)})
     task = os.path.join(workdir, "giong.json")
     with open(task, "w", encoding="utf-8") as f:
         json.dump(lines, f, ensure_ascii=False)
     r = subprocess.run([sys.executable, os.path.abspath(__file__), task], stderr=subprocess.PIPE, text=True,
                        timeout=1200 + 20 * len(lines))
-    if r.returncode or any(not os.path.exists(x["out"]) for x in lines):
+    if r.returncode or any(x["text"] and not os.path.exists(x["out"]) for x in lines):
         raise RuntimeError((r.stderr or "").strip()[-300:] or f"mã {r.returncode}")
-    return [[] for _ in lines]
+    marks = [[] for _ in lines]
+    for i, (clip, skip, upto) in sounds.items():
+        try:
+            marks[i] = add_sound(lines[i]["out"], clip, story["shots"][i]["voice_text"], skip, upto, bool(lines[i]["text"]))
+        except Exception as e:
+            if not lines[i]["text"]:
+                raise
+            print(f"Không ghép được tiếng {os.path.basename(clip)}: {type(e).__name__}: {str(e)[:200]}", flush=True)
+    return marks
 
 
 def main(task: str):
@@ -161,7 +257,7 @@ def main(task: str):
     from zerotts import ZeroTTS
 
     with open(task, encoding="utf-8") as f:
-        lines = json.load(f)
+        lines = [x for x in json.load(f) if x["text"]]
     cores = os.cpu_count() or 1
     t0 = time.time()
     tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=min(2, cores))
