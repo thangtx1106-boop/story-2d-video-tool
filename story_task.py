@@ -126,8 +126,9 @@ def mark_episode(story: dict, series, name: str = "") -> dict:
 
 def describe(story: dict, picked: list) -> dict:
     """Kịch bản đã chuẩn hoá -> bản để lưu, kèm số ảnh phải vẽ mới."""
-    raw = app.story_to_raw(story)
     app.link_saved_chars(story, picked)
+    app.reuse_library(story)
+    raw = app.story_to_raw(story)
     new_chars = app.chars_to_draw(story)
     return {"ok": True, "script": raw, "new_chars": sorted(c["name"] for c in new_chars),
             "new_images": app.count_new_images(story)}

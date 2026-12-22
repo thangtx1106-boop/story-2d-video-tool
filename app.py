@@ -4059,7 +4059,48 @@ def save_library_shot(story: dict, sc: dict, path: str):
     sc["saved_id"] = sid
 
 
-def library_hint(char_ids: list, limit: int = 60) -> tuple:
+_DULL_WORDS = {"a", "an", "the", "of", "on", "in", "at", "with", "and", "to", "is", "are", "his", "her", "its", "from",
+               "for", "by", "no", "people", "small", "large", "big", "some", "there", "behind", "near", "next", "empty"}
+# Khác nhau ở một trong các chữ này là khác cảnh, dù phần còn lại giống hệt
+_PLACE_WORDS = {"office", "meeting", "corridor", "hallway", "lobby", "elevator", "hospital", "clinic", "school",
+                "classroom", "kitchen", "bedroom", "bathroom", "living", "dining", "street", "alley", "park", "market",
+                "factory", "workshop", "warehouse", "restaurant", "cafe", "coffee", "shop", "store", "house", "villa",
+                "apartment", "garden", "village", "field", "bus", "car", "station", "airport", "hotel", "police", "court",
+                "bank", "forest", "beach", "bridge", "roof", "rooftop", "stairs", "staircase", "parking", "gate",
+                "outside", "inside", "night", "day", "morning", "evening", "sunset", "rain", "rainy", "dark"}
+
+
+def _same_picture(a: str, b: str) -> bool:
+    """Hai câu mô tả (tiếng Anh) nói về gần như cùng một hình."""
+    wa, wb = ({w for w in re.findall(r"\w+", x.lower()) if w not in _DULL_WORDS} for x in (a, b))
+    if not wa or not wb or wa & _PLACE_WORDS != wb & _PLACE_WORDS:
+        return False
+    return len(wa & wb) / len(wa | wb) >= 0.7
+
+
+def reuse_library(story: dict) -> None:
+    """AI hay tả lại cảnh cũ bằng câu hơi khác, hoặc quên ghi mã tranh. Dò cả kho để dùng lại nền và tranh gần như
+    trùng, khỏi vẽ mới. Gọi sau link_saved_chars."""
+    try:
+        items = [m for m in (shots_store.get(k) for k in shots_store.keys()) if isinstance(m, dict)]
+    except Exception:
+        return
+    items.sort(key=lambda m: -m.get("created", 0))
+    places = [m["place"] for m in items if m.get("place") and Path(ASSETS_DIR, TP_BG_DIR, f"{m['id']}.png").exists()]
+    pics = [m for m in items if m.get("desc") and Path(ASSETS_DIR, SHOT_DIR, f"{m['id']}.jpg").exists()]
+    ids = {c["name"]: c.get("ai_id") for c in story["characters"]}
+    for sc in story["shots"]:
+        if sc["kind"] == "scene":
+            if place_key(sc["place"]) not in {place_key(p) for p in places}:
+                sc["place"] = next((p for p in places if _same_picture(p, sc["place"])), sc["place"])
+        elif sc["same_as"] < 0 and not any(m["id"] == sc["reuse"] for m in pics):
+            cast = [ids.get(n) for n in sc["cast"]]
+            sc["reuse"] = next((m["id"] for m in pics if sorted(m.get("cast") or []) == sorted(map(str, cast))
+                                and (not cast or m.get("emotion") == sc["emotion"])
+                                and _same_picture(m["desc"], sc["image"])), "")
+
+
+def library_hint(char_ids: list, limit: int = 100) -> tuple:
     """Danh sách tranh trong kho dùng được cho các nhân vật đã chọn (hoặc không có nhân vật)."""
     ok = set(char_ids)
     items = []
@@ -4258,7 +4299,7 @@ def place_backgrounds(story: dict, key: str, service: str, log=print) -> dict:
     return out
 
 
-def places_hint(limit: int = 30) -> str:
+def places_hint(limit: int = 60) -> str:
     items = []
     try:
         for k in shots_store.keys():
@@ -4650,6 +4691,7 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
     print("Kịch bản:", json.dumps(story, ensure_ascii=False))
     notes = []
     link_saved_chars(story, picked)
+    reuse_library(story)
     auto_chars = job.get("auto_chars", True)  # nhân vật chưa có: vẽ rồi lưu lại cho lần sau
     fresh = [c["name"] for c in chars_to_draw(story)] if auto_chars else []
     tg_send_message(token, chat_id, f"Kịch bản xong ({len(story['shots'])} câu). Đang vẽ {count_new_images(story)} ảnh bằng TopAPI"
