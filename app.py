@@ -1841,7 +1841,7 @@ class SceneRenderer:
                 tt = 0.0 if wi <= 0 else (self.words[min(wi, len(self.words) - 1)]["start"] - 0.1 if self.words
                                           else duration * wi / max(1, len(scene.get("voice_text", "").split())))
                 if (char_png is not None and ai == 0 and not actor.get("ai")) or (
-                        p == "walk" and actor["emotion"] in ("shock", "angry")):
+                        p == "walk" and actor["emotion"] in ("shock", "angry") and not get_puppet(actor.get("ai"))):
                     p = "stand"  # đang sốc/tức thì đứng lại, không vừa đi vừa ôm mặt
                 if timeline and timeline[-1][1] == p:
                     continue
@@ -3920,8 +3920,10 @@ def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool, alt: bool =
 
 def poses_used(pose: str, emotion: str, speaking: bool) -> set:
     """Những ảnh ai_pose_image có thể lấy cho một hành động (kể cả ảnh gốc cần để vẽ ra nó)."""
-    if pose == "walk" and emotion in ("shock", "angry"):
-        pose = "stand"  # SceneRenderer cho đứng lại
+    if pose == "walk" and emotion in ("shock", "angry", "sad"):
+        if puppet is not None:
+            return {"walk", emotion}  # đi vào rồi dừng lại với nét mặt đó
+        pose = "stand" if emotion != "sad" else pose  # SceneRenderer cho đứng lại
     second = {"talk_b", "walk_b", "phone_b"} if puppet is None else set()  # có khớp xương thì khỏi vẽ khung thứ hai
     if pose not in TP_POSES or pose == "stand":
         if emotion in ("angry", "shock", "sad") and pose == "stand":
