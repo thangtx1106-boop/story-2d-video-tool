@@ -3,6 +3,7 @@
 - `python vps_bot.py setup`: nhập key (chép từ Modal hoặc tự gõ), chép nhân vật/nền đã lưu. install.sh gọi lệnh này.
 - `python vps_bot.py`: chạy bot (systemd service "story-video").
 Bot chỉ gọi ra ngoài, không mở cổng nào trên VPS, và chỉ nghe đúng TELEGRAM_CHAT_ID của chủ máy.
+Giao diện web mở trong Telegram (nút "Mở app") nằm ở vps_web.py, dùng chung nháp, hàng chờ và lựa chọn với chat.
 Mỗi video chạy local_run.py, mỗi việc viết lách chạy story_task.py, đều trong tiến trình riêng: xong là trả lại RAM,
 lỗi cũng không làm bot chết.
 """
@@ -25,6 +26,8 @@ from pathlib import Path
 
 import requests
 
+import vps_web
+
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +37,8 @@ KEYS_FILE = DATA / "keys.json"
 STATE_FILE = DATA / "state.json"
 LOG_FILE = DATA / "last_job.log"
 TMP = DATA / "tmp"
+VIDEOS = DATA / "videos"     # video đã làm, để xem lại trong giao diện web
+MAX_VIDEOS, MAX_VIDEO_BYTES = 30, 3 * 1024 ** 3
 TG_API = os.environ.get("TG_API") or "https://api.telegram.org"
 JOB_TIMEOUT = 90 * 60
 TASK_TIMEOUT = 15 * 60
@@ -51,15 +56,20 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
         "Giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
+        "/app: cách mở giao diện web ngay trong Telegram\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
-DEFAULT_OPTS = {"voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False}
+DEFAULT_OPTS = {"voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto"}
 VOICES = {"auto": "Tự động", "nu": "Nữ", "nam": "Nam"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 LONG = ("10", "15", "20")
+# chọn trong giao diện web; mã giống app.SETTINGS
+SETTINGS = {"auto": "Tự chọn", "xuong_may": "Xưởng may", "mam_com": "Mâm cơm", "van_phong": "Văn phòng",
+            "truong_hoc": "Trường học", "benh_vien": "Bệnh viện", "que": "Làng quê", "biet_thu": "Nhà giàu",
+            "co_trang": "Cổ trang", "kinh_di": "Kinh dị"}
 MUSICS = {"auto": "Tự đổi theo cảm xúc", "mood:normal": "Nhẹ nhàng", "mood:sad": "Buồn (piano)",
           "mood:angry": "Dồn dập", "mood:shock": "Hồi hộp", "mood:horror": "Kinh dị", "mood:ancient": "Đàn tranh",
           "off": "Không nhạc"}
@@ -242,6 +252,8 @@ class Bot:
         self.task_proc = None               # tiến trình viết lách
         self.cancelled = False
         self.cv = threading.Condition(threading.RLock())
+        self.web_told = st.get("web_told", False)  # đã báo cho người dùng biết có giao diện web
+        self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
         """Dữ liệu của bản bot cũ (chỉ có ý tưởng và giọng): ý tưởng chờ nút, video đang xếp hàng."""
@@ -261,7 +273,7 @@ class Bot:
         with self.cv:
             write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
                                     "queue": self.queue, "current": self.current, "editing": self.editing,
-                                    "seq": self.seq, "auto_voice": True})
+                                    "seq": self.seq, "auto_voice": True, "web_told": self.web_told})
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)
@@ -405,7 +417,7 @@ class Bot:
         """Cập nhật thẻ của nháp n; new=True thì gửi thẻ mới xuống cuối chat và gỡ nút ở thẻ cũ."""
         with self.cv:
             d = self.drafts.get(n)
-            if d is None:
+            if d is None or d.get("web"):  # nháp tạo trong giao diện web thì xem ở đó, không gửi thẻ vào chat
                 return
             text, rows = self.card(n, d)
             old = d.get("msg")
@@ -481,9 +493,7 @@ class Bot:
                 d["series"]["last"] = False
             self.start_task(n, "write", auto=act == "luon")
         elif act == "pick" and d["stage"] == "ideas" and arg.isdigit() and 1 <= int(arg) <= len(d["ideas"]):
-            x = d["ideas"][int(arg) - 1]
-            d["text"] = "\n".join(t for t in (x["title"], x.get("hook") and f"Câu mở đầu: {x['hook']}", x["idea"]) if t)
-            self.start_task(n, "write")
+            self.pick_idea(n, d["ideas"][int(arg) - 1])
         elif act == "sua" and d["stage"] == "script":
             with self.cv:
                 self.editing = n
@@ -500,6 +510,11 @@ class Bot:
         else:
             self.set_option(d, act, arg)
             self.show(n)
+
+    def pick_idea(self, n: str, x: dict):
+        self.drafts[n]["text"] = "\n".join(
+            t for t in (x["title"], x.get("hook") and f"Câu mở đầu: {x['hook']}", x["idea"]) if t)
+        self.start_task(n, "write")
 
     def set_option(self, d: dict, act: str, arg: str):
         def after(options, value):
@@ -564,6 +579,8 @@ class Bot:
             self.say("Đã dừng." if had else "Không có việc gì đang làm.")
             for n in stopped:
                 self.show(n)
+        elif cmd == "/app":
+            self.say(self.web.help())
         elif cmd == "/ytuong":
             topic = " ".join(text.split()[1:])[:1000] or ANY_TOPIC
             with self.cv:
@@ -656,6 +673,7 @@ class Bot:
                 d = self.drafts[n]
                 busy = d["busy"]
                 task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
+                        "setting": d["opts"].get("setting", "auto"),
                         "script": d.get("script"), "avoid": d.get("seen", []),
                         "series": self.series_of(d)}
             try:
@@ -682,6 +700,13 @@ class Bot:
                 d.update(stage="script", script=res["script"], new_images=res["new_images"],
                          new_chars=res["new_chars"])
             self.save()
+        if d.get("web"):
+            if res.get("ok") and d.get("auto"):
+                self.enqueue(n)
+            elif not self.web.watching():  # đã đóng giao diện: nhắn một câu cho biết
+                self.say("Ý tưởng đã có, bạn mở app để chọn." if res.get("ok") and busy["task"] == "ideas" else
+                         f"Kịch bản \"{d['script']['title']}\" đã xong, bạn mở app để duyệt." if res.get("ok") else d["note"])
+            return
         if d["stage"] == "ideas" and d.get("note"):  # thẻ gợi ý không có chỗ ghi lỗi
             self.say(d.pop("note"))
         if res.get("ok") and busy["task"] != "ideas":
@@ -712,12 +737,12 @@ class Bot:
         with self.cv:
             d["body"] = [i for i in ids if i]
 
-    def send_post(self, script: dict, series=None):
+    def send_post(self, script: dict, series=None) -> dict:
         """Nội dung đăng TikTok: chạm là chép được."""
         res = self.run_task({"task": "post", "script": script, "series": series})
         if not res.get("ok"):
             print("Không viết được nội dung đăng:", res.get("error"), flush=True)
-            return
+            return {}
         caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề", res["title"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
@@ -725,11 +750,12 @@ class Bot:
                  f"Tiêu đề:\n<code>{html.escape(res['title'])}</code>\n\n"
                  f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
                  parse_mode="HTML", reply_markup={"inline_keyboard": copy})
+        return {"title": res["title"], "caption": caption}
 
     def enqueue(self, n: str):
         with self.cv:
             d = self.drafts.pop(n)
-            self.queue.append({"script": d["script"], "opts": d["opts"], "text": d["text"],
+            self.queue.append({"id": n, "script": d["script"], "opts": d["opts"], "text": d["text"],
                                "new_images": d["new_images"], "new_chars": d["new_chars"],
                                "series": self.series_of(d)})
             ahead = len(self.queue) - 1 + (1 if self.current else 0)
@@ -761,6 +787,19 @@ class Bot:
     # --- làm video -------------------------------------------------------
 
     @staticmethod
+    def keep_video(vid: str, **info):
+        """Ghi thông tin video đã lưu, rồi xoá bớt video cũ cho khỏi đầy ổ đĩa."""
+        if not (VIDEOS / f"{vid}.mp4").exists():
+            return
+        write_json(VIDEOS / f"{vid}.json", info)
+        total = 0
+        for i, f in enumerate(sorted(VIDEOS.glob("*.mp4"), key=lambda f: -f.stat().st_mtime)):
+            total += f.stat().st_size
+            if i and (i >= MAX_VIDEOS or total > MAX_VIDEO_BYTES):
+                f.unlink()
+                f.with_suffix(".json").unlink(missing_ok=True)
+
+    @staticmethod
     def kill(proc):
         if proc and proc.poll() is None:
             try:
@@ -768,7 +807,7 @@ class Bot:
             except ProcessLookupError:
                 pass
 
-    def run_job(self, job: dict) -> int:
+    def run_job(self, job: dict, vid: str) -> int:
         shutil.rmtree(TMP, ignore_errors=True)
         TMP.mkdir(parents=True, exist_ok=True)
         script, o = job["script"], {**DEFAULT_OPTS, **job["opts"]}
@@ -778,6 +817,7 @@ class Bot:
         env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": voice, "GIONG": "edge",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
+               "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"),
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
                    f"Video {o['length']} phút nên phải chờ lâu, có thể hơn nửa tiếng. Gõ /trangthai để xem đang tới đâu."
                    if any(s.get("chapter") for s in script["shots"]) else
@@ -806,8 +846,10 @@ class Bot:
                 job = self.current = self.queue.pop(0)
                 self.started, self.cancelled = time.time(), False
                 self.save()
+            vid = str(int(self.started * 1000))
+            info = {"title": job["script"]["title"], "created": int(self.started)}
             try:
-                rc = self.run_job(job)
+                rc = self.run_job(job, vid)
             except Exception as e:
                 print("Lỗi chạy video:", type(e).__name__, e, flush=True)
                 rc = 1
@@ -815,6 +857,7 @@ class Bot:
                 cancelled, self.current = self.cancelled, None
                 self.save()
             print(f"Video xong, mã {rc}, {time.time() - self.started:.0f}s", flush=True)
+            self.keep_video(vid, **info)
             if cancelled:
                 self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
             elif rc:
@@ -823,7 +866,7 @@ class Bot:
                 self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
             else:
                 try:
-                    self.send_post(job["script"], job.get("series"))
+                    self.keep_video(vid, **info, post=self.send_post(job["script"], job.get("series")))
                     self.offer_next(job)
                 except Exception as e:
                     print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
@@ -838,6 +881,7 @@ class Bot:
             self.offset = r["result"][-1]["update_id"] + 1 if r["result"] else 0
             self.save()
         tg_call(self.token, "setMyCommands", commands=[
+            {"command": "app", "description": "Mở giao diện web"},
             {"command": "ytuong", "description": "Gợi ý 5 ý tưởng video"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
@@ -845,6 +889,7 @@ class Bot:
             self.retry(self.interrupted, "Máy vừa khởi động lại nên video này bị dừng giữa chừng. Làm lại không?")
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.writer, daemon=True).start()
+        self.web.start()
         print("Bot đang chạy", flush=True)
         while True:
             r = tg_call(self.token, "getUpdates", http_timeout=65, timeout=50, offset=self.offset,
