@@ -151,7 +151,7 @@ def normalize(data, want: str = "que") -> dict:
         app.normalize_cast(sc, chars)
         if sc["speaker"] != "narrator":  # "Minh: 'Dạ em hiểu'" -> chỉ giữ lời nói, vì đọc bằng giọng của Minh
             said = (re.fullmatch(r"[^:'\"“”]{1,30}:\s*['\"“](.{4,})['\"”]\.?", text)
-                    or re.fullmatch(rf"(?i:{re.escape(sc['speaker'])}|Anh ta|Cô ta|Bà ta|Ông ta|Hắn|Cô ấy|Anh ấy)\b[^:]{{0,25}}:\s*(.{{4,}})", text))
+                    or re.fullmatch(rf"(?i:giọng )?(?i:{re.escape(sc['speaker'])}|Anh ta|Cô ta|Bà ta|Ông ta|Hắn|Cô ấy|Anh ấy)\b[^:]{{0,25}}:\s*(.{{4,}})", text))
             text = said[1] if said else text
         cast = sc["cast"] if (s.get("cast") or sc["speaker"] != "narrator") else []
         poses = s.get("poses") if isinstance(s.get("poses"), dict) else {}
