@@ -4,6 +4,18 @@ Tool tự động tạo video hoạt hình kể chuyện 2D dạng dọc **1080x
 
 Quy trình: LLM (chuẩn OpenAI SDK, mặc định DeepSeek) sinh 5–7 cảnh JSON → `edge-tts` đọc thoại → `Pillow` dựng frame → `FFmpeg` ghép video 30fps → gửi `.mp4` về Telegram.
 
+## Chạy trên VPS (Ubuntu 22.04 trở lên, từ 4 GB RAM), không cần Modal
+
+Đăng nhập root rồi dán:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-v6yrct/install.sh)
+```
+
+Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không có thì tự nhập từng key), rồi bật bot. Sau đó nhắn ý tưởng cho bot Telegram, chọn giọng, video gửi về trong chat. Lệnh trong chat: `/trangthai`, `/huy`.
+- Dán lại lệnh cài để cập nhật (giữ key và nhân vật); thêm ` key` ở cuối để nhập lại key.
+- Xem log: `journalctl -u story-video -n 50`, `tail /opt/story-video/data/last_job.log`. Key nằm trong `/opt/story-video/data/keys.json` (chỉ tài khoản chạy tool đọc được). VPS không mở cổng nào.
+
 ## Triển khai
 
 ```bash
