@@ -5,3 +5,8 @@ pillow
 requests
 numpy
 opencv-python-headless
+zerotts==0.1.5
+tokenizers==0.22.1
+praat-parselmouth
+soundfile
+skia-python

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cài tool tạo video lên VPS Ubuntu. Dán vào terminal (đăng nhập root):
-#   bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-v6yrct/install.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-xqaawd/install.sh)
 # Chạy lại lệnh này để cập nhật bản mới (giữ nguyên key và nhân vật). Thêm chữ "key" ở cuối để nhập lại key.
 set -Eeuo pipefail
 
@@ -22,7 +22,7 @@ say "1/4 Cài phần mềm cần thiết (3-5 phút)..."
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 apt-get -o DPkg::Lock::Timeout=600 update >>"$LOG" 2>&1
 apt-get -o DPkg::Lock::Timeout=600 install -y ffmpeg git curl ca-certificates python3 python3-venv \
-  fonts-dejavu-core fonts-liberation >>"$LOG" 2>&1
+  fonts-dejavu-core fonts-liberation libegl1 libgl1 >>"$LOG" 2>&1
 FONT=/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf
 if [ ! -s "$FONT" ]; then
   mkdir -p "$(dirname "$FONT")"

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import app
 import local_run
+import stick_story
 
 IDEAS_PROMPT = """Bạn là người nghĩ ý tưởng cho một kênh TikTok kể chuyện hoạt hình 2D tiếng Việt có nhiều video triệu view.
 Đưa ra 5 ý tưởng thật cuốn, đủ sức giữ người xem tới giây cuối.
@@ -36,7 +37,8 @@ HOOK_HINT = """Mục tiêu số một là giữ người xem tới giây cuối:
 - Câu đầu tiên là hook: gây sốc hoặc mở một câu hỏi ngay trong 3 giây, vào thẳng chuyện, không chào hỏi, không tả cảnh dài. Khung hình đầu cũng phải lạ hoặc căng.
 - Câu hỏi mở ra ở đầu chỉ được trả lời ở gần cuối. Trả lời xong một điều thì mở ngay một điều mới.
 - Cứ 4-6 câu lại có một biến cố làm tình huống căng hơn. Bỏ mọi câu không đẩy chuyện đi tới.
-- Gài sớm một chi tiết nhỏ để twist cuối vừa bất ngờ vừa hợp lý."""
+- Gài sớm một chi tiết nhỏ để twist cuối vừa bất ngờ vừa hợp lý.
+- Máy có tiếng cười, khóc, thở dài của người thật và tự phát khi lời kể viết đúng các cụm: "bật cười", "cười phá lên", "bật khóc", "khóc nức nở", "thở dài"; hoặc câu thoại mở đầu bằng "Ha ha ha!", "Hu hu hu!". Dùng 1-3 lần ở chỗ cảm xúc mạnh nhất, đặt cụm đó ở cuối câu. Không gượng ép."""
 
 EDIT_PROMPT = """Bạn sửa kịch bản video theo yêu cầu của người dùng. Kịch bản hiện tại là JSON đúng cấu trúc dưới đây.
 Trả về TOÀN BỘ kịch bản sau khi sửa, cùng cấu trúc JSON. Chỉ đổi những gì người dùng yêu cầu, các shot khác chép y nguyên từng trường (kể cả place, image, reuse, same_as).
@@ -131,13 +133,15 @@ def mark_episode(story: dict, series, name: str = "") -> dict:
         label = f"Tập {k}" + (" (cuối)" if series.get("last") else "")
         story["title"] = f"{name or strip_episode(story['title'])} - {label}"
         first = story["shots"][0]
-        if not first["time_label"]:
+        if not first.get("time_label"):
             first["sign"] = f"TẬP {k}"
     return story
 
 
 def describe(story: dict, picked: list) -> dict:
     """Kịch bản đã chuẩn hoá -> bản để lưu, kèm số ảnh phải vẽ mới."""
+    if story.get("style"):  # người que: mọi thứ vẽ sẵn, trừ vài thứ lạ
+        return {"ok": True, "script": story, "new_chars": [], "new_images": stick_story.new_images(story)}
     app.link_saved_chars(story, picked)
     app.reuse_library(story)
     raw = app.story_to_raw(story)
@@ -168,6 +172,15 @@ def write(t: dict) -> dict:
     for last in (False, True):
         try:
             length = t.get("length") or "vua"
+            style = t.get("style") or "2d"
+            if style != "2d":
+                if style == "que":  # các tập sau giữ kiểu của tập đầu
+                    style = (series or {}).get("style") or style
+                story = stick_story.generate(
+                    t["topic"], app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), style, length,
+                    "\n".join(x for x in (HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
+                    os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"])
+                return describe(mark_episode(story, series, (series or {}).get("name", "")), [])
             story = (app.generate_long_story if length in app.LONG_CHAPTERS else app.generate_story)(
                 t["topic"], app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
                 os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], hint=story_hint(picked, series),
@@ -192,7 +205,7 @@ def edit(t: dict) -> dict:
             note = "" if len(starts) == 1 else (
                 f"\nĐây là phần {k + 1}/{len(starts)} của truyện dài, gồm câu {a + 1} đến câu {b}: câu {a + 1} là shots[0]. "
                 "Chỉ sửa trong phần này, giữ số câu gần như cũ nếu không được yêu cầu khác.")
-            data = ask_json(EDIT_PROMPT + app.STORY_PROMPT, f"Kịch bản hiện tại:\n"
+            data = ask_json(EDIT_PROMPT + (stick_story.prompt(old["style"]) if old.get("style") else app.STORY_PROMPT), f"Kịch bản hiện tại:\n"
                             f"{json.dumps({**old, 'shots': part}, ensure_ascii=False)}\n{note}\nYêu cầu sửa: {want}",
                             temperature=0.5)
             new = [x for x in data.get("shots") or [] if isinstance(x, dict)]
@@ -205,11 +218,13 @@ def edit(t: dict) -> dict:
             if part[0].get("chapter"):
                 new[0]["chapter"] = part[0]["chapter"]
             if len(starts) == 1:
-                old = {**data, "characters": data.get("characters") or old["characters"]}
+                old = {**data, "characters": data.get("characters") or old["characters"], "style": old.get("style")}
             part = new
         shots += app.shift_same_as([{**x, "same_as": _index(x.get("same_as"))} for x in part], len(shots))
-    return describe(mark_episode(app.normalize_story({**old, "shots": shots}), t.get("series")),
-                    picked_chars(t.get("chars") or []))
+    old["shots"] = shots
+    if old.get("style"):
+        return describe(mark_episode(stick_story.normalize(old, old["style"]), t.get("series")), [])
+    return describe(mark_episode(app.normalize_story(old), t.get("series")), picked_chars(t.get("chars") or []))
 
 
 def _index(v) -> int:
