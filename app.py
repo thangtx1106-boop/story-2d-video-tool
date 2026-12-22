@@ -33,6 +33,12 @@ try:  # máy chỉ deploy (không dựng video) có thể không cài
     cv2.setNumThreads(1)  # nhiều câu đã được dựng song song
 except ImportError:
     cv2 = np = None
+puppet = None
+if cv2 is not None:
+    try:
+        import puppet  # khớp xương cho nhân vật ảnh AI
+    except ImportError:
+        pass
 
 APP_NAME = "story-2d-video-tool"
 ASSETS_DIR = "/assets"
@@ -44,6 +50,7 @@ image = (
     .run_commands("mkdir -p /usr/share/fonts/truetype/bvp && python -c \"import urllib.request; urllib.request.urlretrieve("
                   "'https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf', "
                   "'/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf')\" || true")
+    .add_local_python_source("puppet", copy=True)
 )
 
 assets_volume = modal.Volume.from_name("story-2d-assets", create_if_missing=True)
@@ -421,7 +428,8 @@ def script_from_json(topic: str):
 POSE_ALIASES = {"type": "type", "typing": "type", "gõ": "type", "gõ máy": "type", "computer": "type", "laptop": "type",
                 "write": "write", "writing": "write", "viết": "write", "ghi": "write", "eat": "eat", "eating": "eat",
                 "ăn": "eat", "phone": "phone", "call": "phone", "gọi điện": "phone", "stand": "stand", "standing": "stand", "đứng": "stand", "sit": "sit", "sitting": "sit", "ngồi": "sit",
-                "lie": "lie", "lying": "lie", "nằm": "lie", "walk": "walk", "walking": "walk", "đi": "walk", "đi bộ": "walk"}
+                "lie": "lie", "lying": "lie", "nằm": "lie", "walk": "walk", "walking": "walk", "đi": "walk", "đi bộ": "walk",
+                "run": "walk", "running": "walk", "chạy": "walk"}
 POSE_WORDS = [("type", ("gõ", "code", "bàn phím", "màn hình", "máy tính", "laptop", "editor", "lập trình", "sửa lỗi",
                         "debug", "chạy thử", "dòng lệnh", "lục lại từng dòng")),
               ("write", ("ghi chép", "ghi vào", "ghi lại", "ghi sổ", "cuốn sổ", "sổ tay", "viết", "chép lại", "ghi từng")),
@@ -434,6 +442,38 @@ POSE_WORDS = [("type", ("gõ", "code", "bàn phím", "màn hình", "máy tính",
               ("sit", ("ngồi", "bữa cơm", "mâm cơm", "bàn làm việc", "máy may", "cuộc họp", "phòng họp"))]
 STRONG_POSES = ("type", "write", "eat", "phone", "lie")
 POSE_NAMES = ("stand", "sit", "lie", "walk", "type", "write", "eat", "phone")
+
+
+def read_moves(raw) -> dict:
+    """{tên nhân vật: động tác} từ kịch bản; chỉ giữ động tác biết làm."""
+    ok = set(puppet.ACTIONS) if puppet else set()
+    return {str(k).strip(): str(v).strip().lower() for k, v in (raw.items() if isinstance(raw, dict) else [])
+            if str(v).strip().lower() in ok}
+
+
+def move_timeline(scene: dict, name: str, lead: bool) -> list:
+    """[(chỉ số chữ, động tác)]: gật đầu, vẫy tay, nhảy... đúng lúc lời kể nói tới. Kịch bản ghi sẵn thì làm từ đầu câu."""
+    if puppet is None:
+        return []
+    low = f" {scene.get('voice_text', '').lower()} "
+    marks = []
+    if lead:
+        for act, words in puppet.ACTION_WORDS:
+            for w in words:
+                pos = low.find(w)
+                if pos >= 0 and not any(n in low[max(0, pos - 8):pos] for n in ("không ", "chưa ", "đừng ", "chẳng ")):
+                    marks.append((len(low[:pos].split()), act))
+                    break
+    given = (scene.get("moves") or {}).get(name)
+    if given and given != "run" and all(a != given for _, a in marks):
+        marks.append((0, given))
+    return sorted(marks)
+
+
+def is_running(scene: dict, name: str) -> bool:
+    if (scene.get("moves") or {}).get(name) == "run":
+        return True
+    return bool(re.search(r"\b(chạy|lao|phóng|đuổi|vọt)\b(?! thử)", scene.get("voice_text", "").lower()))
 
 
 def pose_for(scene: dict, name: str, lead: bool) -> str:
@@ -1690,6 +1730,23 @@ def ease_out_cubic(x: float) -> float:
     return 1 - (1 - x) ** 3
 
 
+def get_puppet(aiset):
+    """Nhân vật có khớp xương dựng từ bộ ảnh, giữ lại để các câu sau dùng tiếp. None: dùng cách cũ (ảnh đứng yên)."""
+    if not aiset or puppet is None or os.environ.get("NO_PUPPET"):
+        return None
+    with _puppet_lock:
+        if "_puppet" not in aiset:
+            try:
+                aiset["_puppet"] = puppet.Puppet({k: v for k, v in aiset.items() if not k.startswith("_")})
+            except Exception as e:
+                print(f"Không gắn được khớp xương: {type(e).__name__}: {str(e)[:120]}")
+                aiset["_puppet"] = None
+        return aiset["_puppet"]
+
+
+_puppet_lock = threading.Lock()
+
+
 class SceneRenderer:
     def __init__(self, bg, setting, scene, idx, total, char_tag, words, duration, char_png=None, env=None, photo=None,
                  cast=None):
@@ -1862,13 +1919,20 @@ class SceneRenderer:
             shadow = shadow.filter(ImageFilter.GaussianBlur(max(2, sh_ // 3)))
             self.actors.append({**actor, "pose": timeline[0][1], "timeline": timeline, "x": x, "hx": hx,
                                 "head_top": ht, "sprites": sprites, "phase": ai * 1.3, "walk_dir": walk_dir,
-                                "shadow": shadow})
+                                "shadow": shadow, "puppet": get_puppet(aiset) if photo is None else None,
+                                "moves": self.move_times(actor.get("moves") or [])})
         focus = next((a for a in self.actors if a["speaking"]), self.actors[0])
         self.cx, self.head_top = focus["hx"], focus["head_top"]
         if any(p == "walk" for _, p in focus["timeline"]) and photo is None:  # đi bộ: khung rộng, máy lia theo
             self.shot_a = self.shot_b = "wide"
             self.cam = "right" if focus["walk_dir"] > 0 else "left"
             self.cx = W // 2
+        self.scroll = None  # chạy một mình: nhân vật chạy tại chỗ, nền trôi ngược lại
+        f0 = self.actors[0]
+        if photo is None and len(self.actors) == 1 and f0["puppet"] and f0.get("run") and f0["timeline"][0][1] == "walk":
+            strip = np.asarray(self.base)
+            self.scroll = np.hstack([strip, strip[:, ::-1]])  # nền nối với ảnh soi gương nên trôi mãi không thấy mối nối
+            self.cam = "in"
         self.focus_ht = focus["head_top"]
         self.shots = self.plan_shots(focus, photo is not None)
 
@@ -1919,6 +1983,99 @@ class SceneRenderer:
                     self.sticker_t = max(0.0, words[j]["start"] - 0.1)
                     break
             self.sticker = st.rotate(-3 if idx % 2 else 3, resample=Image.BICUBIC, expand=True)
+
+    def move_times(self, moves):
+        """Đổi (chỉ số chữ, động tác) thành (giây, động tác)."""
+        n = max(1, len(self.scene.get("voice_text", "").split()))
+        return [(0.15 if wi <= 0 else max(0.0, (self.words[min(wi, len(self.words) - 1)]["start"] if self.words
+                                                 else self.duration * wi / n) - 0.12), a) for wi, a in moves]
+
+    def talk_level(self, t):
+        """0..1, lên xuống êm theo lúc nhân vật đang nói."""
+        gap = min((max(w["start"] - t, t - w["end"], 0.0) for w in self.words), default=9.0)
+        return ease_in_out(1 - gap / 0.45)
+
+    def draw_puppet(self, world, a, t):
+        """Vẽ một nhân vật có khớp xương lên khung; sửa ngay trong world."""
+        pup, k, dur = a["puppet"], self.char_scale, self.duration
+        tl = a["timeline"]
+        si = max(i for i, (ts, _) in enumerate(tl) if ts <= t + 1e-6)
+        pose, ts = tl[si][1], tl[si][0]
+        te = tl[si + 1][0] if si + 1 < len(tl) else dur
+        nh = pup.stand.h * k  # chiều cao nhân vật trên khung
+        run = 1.0 if a.get("run") else 0.0
+        wx, phase, walk, since, turn = 0.0, 0.0, False, t - ts, False
+        flip = a["walk_dir"] < 0
+        if pose == "walk":
+            stride = pup.stride(run) * nh
+            if self.scroll is not None:
+                walk, phase = True, t * 1.75
+                wx = -a["walk_dir"] * 60 * math.cos(math.pi * t / max(1.0, dur))
+            elif si == 0:  # đi vào chỗ đứng, tới nơi thì quay mặt ra
+                dist = (a["x"] + 0.18 * nh) if a["walk_dir"] > 0 else (W - a["x"] + 0.18 * nh)
+                span = max(0.8, min((te if si + 1 < len(tl) else dur * 0.72) - ts, dist / (stride * (1.55 if run else 0.95))))
+                # vào cảnh khi đã hiện một phần người, đi đều rồi chậm lại ở bước cuối
+                dist = min(dist, span * stride * (1.9 if run else 1.35))
+                u = min(1.0, (t - ts) / span)
+                prog = (u - 0.25 * u * u * u) / 0.75
+                left = (1 - prog) * dist
+                wx, phase, walk = -a["walk_dir"] * left, -left / stride, u < 1.0
+                since, turn = (t - ts, False) if walk else (t - ts - span, True)
+            else:  # giữa cảnh mới đi: bước ra xa
+                out = -1 if a["x"] < W // 2 else 1
+                edge = (W - a["x"] if out > 0 else a["x"]) + 0.12 * nh  # tới mép khung đúng lúc hết câu, không để khung trống
+                go = (t - ts) * min(stride * (1.6 if run else 0.95), edge / max(0.5, te - ts))
+                wx, phase, walk, flip, turn = out * go, go / stride, True, out < 0, True
+            if not walk:
+                pose = "stand"
+        elif si > 0:
+            turn = tl[si - 1][1] == "walk"
+        if pose not in pup.imgs and pose != "stand":
+            pose = next((p for p in {"type": ("write", "sit"), "write": ("sit",), "eat": ("sit",)}.get(pose, ())
+                         if p in pup.imgs), "stand")
+        move, mt = None, 0.0
+        for m0, m in a["moves"]:
+            if m0 <= t:
+                move, mt = m, t - m0
+        emo = a["emotion"]
+        img = pose
+        if pose == "stand" and emo in ("angry", "shock", "sad") and emo in pup.imgs and not (
+                move in puppet.ARM_ACTIONS and mt < puppet.ACTION_TIME.get(move, 1.8)):
+            img = emo
+        elif pose == "type" and emo == "sad" and "tired" in pup.imgs:
+            img = "tired"
+        elif f"{pose}_b" in pup.imgs and pose in ("eat", "write", "type"):  # đã có ảnh hành động thứ hai: đổi qua lại chậm
+            if int(t * {"eat": 0.9, "write": 0.8, "type": 2.2}[pose] + a["phase"]) % 2:
+                img = f"{pose}_b"
+        talk = self.talk_level(t) if a["speaking"] else 0.0
+        mouth = 0
+        if a["speaking"]:
+            i = int(t / 0.01)
+            lvl = max(self.env[i:i + 3], default=0.0) if self.env else (0.5 if self.speaking(t) and int(t * 9) % 2 else 0.0)
+            mouth = 2 if lvl > 0.45 else 1 if lvl > 0.12 else 0
+        elif move in ("cheer", "laugh") and mt < puppet.ACTION_TIME.get(move, 1.8):
+            mouth = 2  # cười há miệng
+        blink = (t + self.idx * 0.7 + a["phase"]) % 3.1 < 0.13
+        act, hop, jit = puppet.perform(pup, img, emo if img == emo else "normal", since if img == emo else t, talk, move, mt,
+                                       self.idx + int(a["phase"]))
+        if walk:
+            act = {**act, "phase": phase, "run": run, "lean": 0.03 + 0.10 * run, "push": (), "head": act["head"] * 0.5}
+            hop = jit = 0.0
+            img = "walk"
+        sx = 1.0
+        if turn and since < 0.18:  # quay người: hình hẹp lại rồi mở ra
+            sx = 0.45 + 0.55 * ease_in_out(since / 0.18)
+        elif si > 0 and since < 0.26:  # đổi tư thế: lún xuống rồi bật lên
+            act["squash"] = act.get("squash", 0.0) + 0.09 * math.cos(since / 0.26 * math.pi * 1.5) * (1 - since / 0.26)
+        img_, org = pup.draw(img, act, k, blink, mouth, flip=walk and flip)
+        if sx < 1:
+            nw = max(2, int(img_.shape[1] * sx))
+            img_, org = cv2.resize(img_, (nw, img_.shape[0]), interpolation=cv2.INTER_AREA), (org[0] * sx, org[1])
+        cx, cy = a["x"] + wx + jit * nh, self.base_y - hop * nh
+        if pose != "lie":
+            shw = a["shadow"]
+            world.paste(shw, (int(cx) - shw.width // 2, self.base_y - shw.height // 2 + 6), shw)
+        puppet.blend(world, img_, int(round(cx - org[0])), int(round(cy - org[1])))
 
     def plan_shots(self, focus, photo: bool):
         """Cắt cảnh nhanh như video kể chuyện TikTok: mỗi 1,3-2 giây đổi góc máy đúng lúc bắt đầu cụm lời.
@@ -2050,7 +2207,13 @@ class SceneRenderer:
     def frame(self, t):
         dur = self.duration
         p = ease_in_out(t / dur)
-        world = self.base.copy()
+        if self.scroll is not None:
+            a0 = self.actors[0]
+            off = int(t * 1.75 * a0["puppet"].stride(1.0) * a0["puppet"].stand.h * self.char_scale) * a0["walk_dir"]
+            off += (0 if a0["walk_dir"] > 0 else 2 * W)
+            world = Image.fromarray(np.take(self.scroll, np.arange(off, off + W) % (2 * W), axis=1))
+        else:
+            world = self.base.copy()
         bob = int(round(7 * math.sin(2 * math.pi * t * 0.9)))
         if self.env:  # nhép miệng theo độ lớn giọng thật
             i = int(t / 0.01)
@@ -2066,6 +2229,9 @@ class SceneRenderer:
         talking_g = any(w["start"] - 0.25 <= t <= w["end"] + 0.5 for w in self.words)  # cử chỉ giữ lâu hơn khẩu hình
         if not self.photo:
             for a in self.actors:
+                if a["puppet"]:
+                    self.draw_puppet(world, a, t)
+                    continue
                 ab = int(round(7 * math.sin(2 * math.pi * t * 0.9 + a["phase"])))
                 m = mouth if a["speaking"] else False
                 if a["speaking"]:
@@ -2763,7 +2929,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
             emo = sc["emotion"] if (speaking or lead) else "normal"
             cast.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
                          "pose": pose_for(sc, nm, speaking or lead),
-                         "timeline": pose_timeline(sc, nm, speaking or lead), "ai": ai_sets.get(c.get("ai_id"))})
+                         "timeline": pose_timeline(sc, nm, speaking or lead), "ai": ai_sets.get(c.get("ai_id")),
+                         "moves": move_timeline(sc, nm, speaking or lead), "run": is_running(sc, nm)})
         r = SceneRenderer(bg, setting, sc, i, len(scenes), tag, words, dur, load_char_png(sc["emotion"]), env, photo,
                           cast or None)
         scene_sfx.append([(te, kind) for te, kind, _, _ in r.events])
@@ -3664,7 +3831,9 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
         ref = [ref_of("stand")]
         meta["progress"] = "đang vẽ các tư thế"
         _save_meta(meta)
-        want = [p for p in TP_POSES if p in (poses_wanted or TP_POSES) and p not in have and p != "stand"]
+        # có khớp xương thì tay chân tự cử động, khỏi vẽ khung thứ hai cho đi, nói, gọi điện
+        full_set = [p for p in TP_POSES if puppet is None or p not in ("walk_b", "talk_b", "phone_b")]
+        want = [p for p in TP_POSES if p in (poses_wanted or full_set) and p not in have and p != "stand"]
         # Ảnh vẽ dựa trên ảnh khác: mệt mỏi (cùng bàn, cùng laptop với ảnh gõ máy) và khung hành động thứ 2
         parent = {**MOTION_BASE, "tired": "type"}
 
@@ -3753,13 +3922,14 @@ def poses_used(pose: str, emotion: str, speaking: bool) -> set:
     """Những ảnh ai_pose_image có thể lấy cho một hành động (kể cả ảnh gốc cần để vẽ ra nó)."""
     if pose == "walk" and emotion in ("shock", "angry"):
         pose = "stand"  # SceneRenderer cho đứng lại
+    second = {"talk_b", "walk_b", "phone_b"} if puppet is None else set()  # có khớp xương thì khỏi vẽ khung thứ hai
     if pose not in TP_POSES or pose == "stand":
         if emotion in ("angry", "shock", "sad") and pose == "stand":
             return {emotion}
-        return {"talk", "talk_b"} if speaking else set()
+        return {"talk"} | (second & {"talk_b"}) if speaking else set()
     if pose == "type" and emotion == "sad":
         return {"type", "tired"}
-    return {pose, f"{pose}_b"} & set(TP_POSES)
+    return {pose, f"{pose}_b"} & (set(TP_POSES) - {"walk_b", "phone_b"} | second)
 
 
 class _AnyChar(dict):
@@ -3911,7 +4081,8 @@ Chỉ trả về MỘT object JSON hợp lệ, không thêm chữ nào khác:
       "cast": ["tên nhân vật có mặt trong khung hình (có thể rỗng)"],
       "kind": "scene | insert",
       "place": "chỉ với scene - IN ENGLISH: the empty place behind the characters, no people (e.g. 'office corridor on the 14th floor with an elevator door on the left and a glass office door on the right'). Same place = copy the exact same sentence",
-      "poses": {"tên nhân vật": "stand | sit | walk | type | phone | write | eat | lie"},
+      "poses": {"tên nhân vật": "stand | sit | walk | run | type | phone | write | eat | lie"},
+      "moves": {"tên nhân vật": "chỉ khi hợp: wave | point | nod | shake | shrug | think | cheer | laugh | bow | tremble"},
       "image": "chỉ với insert - IN ENGLISH: exactly what this frame shows: shot type, objects, who, colors. One or two sentences.",
       "same_as": -1,
       "reuse": "",
@@ -3924,12 +4095,14 @@ Quy tắc:
 - 20 đến 32 shots, tổng khoảng 50-80 giây. Ngôi kể thứ hai ("bạn") như kể lại một ngày, giọng kể cuốn, chi tiết đời thường cụ thể (giờ giấc, con số, đồ vật), có cao trào và twist ở cuối, câu cuối kêu gọi theo dõi.
 - Một câu dài thì tách thành nhiều shot liên tiếp, mỗi shot một khung khác nhau.
 - Hai loại khung, xen kẽ nhau:
-  * "scene" (ít nhất 70% số khung): nhân vật CHUYỂN ĐỘNG trên nền một nơi chốn: đi vào, đứng nói, ngồi làm việc, gọi điện, ghi chép, ăn, nằm. Ghi "place" (nền trống, không người) và "poses" đúng hành động trong câu. Nhiều khung liên tiếp ở cùng nơi thì chép y nguyên "place".
-  * "insert" (tối đa 30%): tranh vẽ riêng: cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
+  * "scene" (ít nhất 75% số khung): nhân vật CHUYỂN ĐỘNG trên nền một nơi chốn: đi vào, đứng nói, ngồi làm việc, gọi điện, ghi chép, ăn, nằm. Ghi "place" (nền trống, không người) và "poses" đúng hành động trong câu. Nhiều khung liên tiếp ở cùng nơi thì chép y nguyên "place".
+  * "insert" (tối đa 25%): tranh vẽ riêng: cận cảnh đồ vật (màn hình máy tính, điện thoại, thẻ, ly cà phê, bàn tay); chân dung cận mặt nhân vật trong một vòng tròn màu lớn trên nền trơn khi nói câu quan trọng hoặc phản ứng mạnh; khung minh hoạ ý tưởng đơn giản (biểu tượng, mũi tên) trên nền màu trơn.
 - "image"/"place" phải cụ thể, không vẽ chữ hay phụ đề vào tranh. Tranh insert có nhân vật (kể cả chỉ thấy bàn tay, cánh tay) thì ghi tên nhân vật đó vào "cast" để vẽ đúng quần áo. Màn hình chỉ có các dòng kẻ, khối màu, biểu tượng.
 - "same_as": nếu khung này gần như giống hệt một khung trước đó (cùng cảnh, chỉ đổi lời) thì ghi số thứ tự (bắt đầu từ 0) của khung đó để dùng lại tranh, không thì -1. Dùng lại khoảng 1/4 số khung để tiết kiệm.
 - "reuse": nếu có "Kho tranh đã vẽ" bên dưới và một tranh trong kho đúng với khung này (cùng nhân vật, cùng nơi, cùng hành động) thì ghi mã tranh đó để dùng lại, không phải vẽ mới (tiết kiệm tiền); không có thì chuỗi rỗng. Nên dùng lại tranh trong kho cho các cảnh quen thuộc (vào văn phòng, ngồi bàn làm việc, cận màn hình, chân dung nhân vật...).
 - emotion đúng giọng điệu từng câu VÀ đúng nét mặt nhân vật: mệt, mỏi, buồn, chán, thất vọng = sad; hoảng, sợ, giật mình, khựng lại = shock; tức, bực = angry. Chỉ dùng normal khi nhân vật bình thường hoặc vui.
+- moves: động tác thêm vào tư thế để nhân vật luôn diễn đúng lời: wave = vẫy tay, point = chỉ tay, nod = gật đầu, shake = lắc đầu hoặc ngó quanh, shrug = nhún vai, think = gãi đầu suy nghĩ, cheer = nhảy mừng, laugh = cười rung người, bow = cúi đầu, tremble = run sợ. Dùng cho khoảng một nửa số khung scene; khung còn lại để {}.
+- Ưu tiên hành động nhìn thấy được: đi vào, chạy đi, bật dậy, gọi điện, gõ máy. Hạn chế nhiều khung liên tiếp chỉ đứng yên.
 - poses: "type" = ngồi gõ máy tính/laptop (code, sửa lỗi, nhìn màn hình); "sit" chỉ là ngồi ghế không làm gì. Không emoji."""
 
 
@@ -3997,6 +4170,9 @@ def normalize_story(data) -> dict:
                   s.get("poses").items() if isinstance(s.get("poses"), dict) else [])
                         if str(v).strip().lower() in POSE_ALIASES}, "actions": [],
               "events": [e for e in (s.get("events") or []) if isinstance(e, dict)],
+              "moves": {**{str(k).strip(): "run" for k, v in (
+                  s.get("poses").items() if isinstance(s.get("poses"), dict) else [])
+                           if str(v).strip().lower() in ("run", "running", "chạy")}, **read_moves(s.get("moves"))},
               "speaker": s.get("speaker"), "cast": s.get("cast") or [],
               "chapter": str(s.get("chapter") or "").strip()[:60]}
         if sc["emotion"] == "normal":  # AI hay để normal (mặt cười) cho câu mệt mỏi/hoảng sợ
@@ -4115,7 +4291,7 @@ def chars_to_draw(story: dict) -> list:
     return [c for c in story["characters"] if not c.get("ai_id") and c["name"] in used][:3]
 
 
-MAX_INSERT_SHARE = 0.35
+MAX_INSERT_SHARE = 0.25
 EMO_WORDS = {"sad": ("mệt", "mỏi", "kiệt sức", "uể oải", "buồn", "chán", "thất vọng", "thở dài", "rã rời", "bơ phờ"),
              "shock": ("hoảng", "giật mình", "khựng", "sững", "toát mồ hôi", "lạnh sống lưng", "tái mặt", "run ")}
 
@@ -4456,12 +4632,13 @@ class ShotRenderer:
         self.img = img
         self.overlay = overlay
         self.zoom_in = idx % 3 != 2
+        self.side = 1 if idx % 2 else -1
         self.shake = sc["emotion"] in ("shock", "angry")
         self.rng = random.Random(idx)
 
     def frame(self, t):
         p = ease_in_out(min(1.0, t / max(0.5, self.dur)))
-        z = 1.0 + 0.06 * (p if self.zoom_in else 1 - p)
+        z = 1.03 + 0.11 * (p if self.zoom_in else 1 - p)
         if t < 0.18:  # nảy nhẹ lúc vào khung
             z += 0.035 * (1 - t / 0.18) ** 2
         z = max(1.0, z + 0.006 * math.sin(2 * math.pi * t * 0.9))  # nhịp thở
@@ -4470,8 +4647,9 @@ class ShotRenderer:
         if self.shake and t < 0.5:
             a = 12 * (1 - t / 0.5)
             sx, sy = self.rng.uniform(-a, a), self.rng.uniform(-a, a)
-        x0 = min(max(0.0, (W - cw) / 2 + sx), W - cw)
-        y0 = min(max(0.0, (H - ch) * 0.45 + sy), H - ch)
+        drift = (p - 0.5) * self.side  # lia ngang nhẹ như máy quay cầm tay
+        x0 = min(max(0.0, (W - cw) * (0.5 + 0.8 * drift) + sx), W - cw)
+        y0 = min(max(0.0, (H - ch) * 0.45 + 5 * math.sin(2 * math.pi * t * 0.4) + sy), H - ch)
         img = zoom_box(self.img, x0, y0, cw, ch)
         return self.overlay(img, t)
 
@@ -4557,7 +4735,8 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
             pose = "write" if pose == "type" else pose
             tl = [(w, "write" if p == "type" else p) for w, p in tl]
         out.append({"name": nm, "tag": c["tag"], "look": c["look"], "speaking": speaking, "emotion": emo,
-                    "pose": pose, "timeline": tl, "ai": ai})
+                    "pose": pose, "timeline": tl, "ai": ai, "moves": move_timeline(sc, nm, speaking or lead),
+                    "run": is_running(sc, nm)})
     return out
 
 
