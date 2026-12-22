@@ -2550,8 +2550,9 @@ def video_frames(path: str) -> int:
     return int(out.strip().strip(","))
 
 
-def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
-    """Nối hình, chuyển cảnh dài `tf` khung. Mỗi lần chỉ mở 2 clip rồi chép nối tiếp, nên RAM không tăng theo số clip."""
+def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str, draft: bool = False):
+    """Nối hình, chuyển cảnh dài `tf` khung. Mỗi lần chỉ mở 2 clip rồi chép nối tiếp, nên RAM không tăng theo số clip.
+    draft: hình còn được nén lại một lần nữa ở cuối (video dài) nên bước này nén nhanh, ít mất nét."""
     from concurrent.futures import ThreadPoolExecutor
 
     last = len(paths) - 1
@@ -2570,7 +2571,9 @@ def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
                   f"[tail][head]xfade=transition={pool[(k + 1) % len(pool)]}:duration={tf / FPS:.5f}:offset=0,"
                   f"trim=end_frame={tf}[tr];[body][tr]concat=n=2:v=1:a=0[v]")
         run_ffmpeg([*args, "-filter_complex", fc, "-map", "[v]", "-an", "-r", str(FPS), "-frames:v",
-                    str(b - a + (tf if k < last else 0)), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out])
+                    str(b - a + (tf if k < last else 0)), "-c:v", "libx264",
+                    *(("-preset", "ultrafast", "-crf", "16") if draft else ("-preset", "veryfast", "-crf", "21")),
+                    "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out])
         return out
     with ThreadPoolExecutor(max_workers=2) as ex:
         parts = list(ex.map(piece, range(len(paths))))
@@ -2589,16 +2592,18 @@ def join_sections(paths: list, out_path: str, workdir: str):
 TG_MAX_MB = 49  # Telegram chỉ cho bot gửi file tới 50 MB
 
 
-def fit_telegram(path: str, workdir: str, log=print) -> str:
-    """Video dài vượt giới hạn của Telegram: nén lại cho vừa. Đủ dung lượng thì giữ nguyên 1080p."""
-    if os.path.getsize(path) <= TG_MAX_MB * 1024 * 1024:
+def fit_telegram(path: str, workdir: str, log=print, always: bool = False) -> str:
+    """Video dài vượt giới hạn của Telegram: nén lại cho vừa. Đủ dung lượng thì giữ nguyên 1080p.
+    always: file đưa vào là bản nén nhanh nên luôn nén lại."""
+    if not always and os.path.getsize(path) <= TG_MAX_MB * 1024 * 1024:
         return path
     dur = media_duration(path)
     kbps = int((TG_MAX_MB - 1.5) * 8 * 1024 * 1024 / 1000 / dur) - 72  # trừ phần tiếng 64k và vỏ file
+    kbps = min(kbps, 3500)
     out = os.path.join(workdir, "fit.mp4")
     for _ in range(3):
         size = [] if kbps >= 300 else ["-vf", "scale=720:1280"]
-        run_ffmpeg(["-i", path, *size, "-c:v", "libx264", "-preset", "medium", "-tune", "animation", "-b:v", f"{kbps}k",
+        run_ffmpeg(["-i", path, *size, "-c:v", "libx264", "-preset", "fast", "-tune", "animation", "-b:v", f"{kbps}k",
                     "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out])
         if os.path.getsize(out) <= TG_MAX_MB * 1024 * 1024:
@@ -2615,7 +2620,7 @@ def progress(text: str):
 
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
                   log=print, scene_sfx=None, xfade: float = None, music_pick: str = "",
-                  music_at: float = 0.0):
+                  music_at: float = 0.0, draft: bool = False):
     """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền.
 
     Nhạc: file của bạn trong /assets/music/*.mp3 nếu có, không thì tool tự sáng tác theo cảm xúc từng cảnh.
@@ -2654,7 +2659,7 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
         except Exception as e:
             log(f"Không tạo được tiếng hiệu ứng: {type(e).__name__}: {str(e)[:150]}")
     joined = os.path.join(workdir, "joined.mp4")
-    join_clips(paths, frames, tf, emotions, joined, workdir)
+    join_clips(paths, frames, tf, emotions, joined, workdir, draft)
     args, fc = [], []
     for k, p in enumerate(paths):  # tiếng: cắt đúng bằng độ dài hình rồi nối
         args += ["-vn", "-i", p]
@@ -3933,7 +3938,7 @@ STORY_LENGTHS = {"ngan": "12 đến 16 shots, tổng khoảng 30-40 giây", "vua
                  "dai": "38 đến 46 shots, tổng khoảng 95-120 giây"}
 STORY_MAX_SHOTS = 48
 # Video dài: viết dàn ý rồi viết từng phần, mỗi phần cỡ một video vừa. Khoá là số phút.
-LONG_CHAPTERS = {"10": 6, "15": 9, "20": 12}
+LONG_CHAPTERS = {"10": 4, "15": 6, "20": 8}  # đo thật: 6 phần ra 16 phút
 LONG_SIZE = "40 đến 44 shots"
 LONG_MAX_SHOTS = 640
 LONG_INSERT_SHARE = 0.2  # video dài: ít tranh vẽ riêng hơn, chủ yếu là cảnh động dùng lại nhân vật và nền
@@ -4660,7 +4665,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
         progress(f"đang ghép phần {k + 1}/{len(starts)}")
         out = os.path.join(workdir, f"section_{k:02d}.mp4")
         concat_videos(clips[a:b], out, workdir, emos[a:b], music_on=music_on, genre=story.get("genre") or "", log=log,
-                      scene_sfx=sfx[a:b], xfade=0.06, music_pick=music_pick, music_at=at)
+                      scene_sfx=sfx[a:b], xfade=0.06, music_pick=music_pick, music_at=at, draft=True)
         at += media_duration(out)
         sections.append(out)
         for f in [*clips[a:b], os.path.join(workdir, "joined.mp4"), *map(str, Path(workdir).glob("join_*.mp4"))]:
@@ -4978,7 +4983,7 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
                                  places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "")
         notes += tts_log
         progress("đang nén và gửi video")
-        final = fit_telegram(final, wd, notes.append)
+        final = fit_telegram(final, wd, notes.append, always=len(chapter_starts(story["shots"])) > 1)
         size_mb = os.path.getsize(final) / 1024 / 1024
         dur = media_duration(final)
         reused = len([s_ for s_ in story["shots"] if s_.get("reuse")])

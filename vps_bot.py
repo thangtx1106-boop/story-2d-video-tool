@@ -345,7 +345,7 @@ class Bot:
         btn = lambda text, act, arg="": {"text": text, "callback_data": f"{act}:{n}" + (f":{arg}" if arg else "")}  # noqa: E731
         if d.get("busy"):
             if d["busy"]["task"] == "write" and o["length"] in LONG:
-                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng 5-15 phút. "
+                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng 2-5 phút. "
                         f"Xong mình nhắn...\n\n{d['text'][:300]}", [])
             what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
             return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []
@@ -779,7 +779,7 @@ class Bot:
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
-                   f"Video {o['length']} phút nên phải chờ lâu, có thể 1-2 tiếng. Gõ /trangthai để xem đang tới đâu."
+                   f"Video {o['length']} phút nên phải chờ lâu, có thể hơn nửa tiếng. Gõ /trangthai để xem đang tới đâu."
                    if any(s.get("chapter") for s in script["shots"]) else
                    "Thường mất khoảng 10 phút, lâu hơn nếu phải vẽ nhân vật mới.")}
         with open(LOG_FILE, "w", encoding="utf-8") as log:
