@@ -7,6 +7,7 @@ Dùng khi Modal hết hạn mức. Workflow "Tạo video (chạy tạm)" gọi f
 import os
 import pickle
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ class FileDict(dict):
     def __init__(self, path):
         super().__init__()
         self.path = Path(path)
+        self.lock = threading.RLock()  # nhiều ảnh vẽ xong cùng lúc: ghi lần lượt, không thì mất mục trong kho
         if self.path.exists():
             try:
                 self.update(pickle.loads(self.path.read_bytes()))
@@ -29,21 +31,25 @@ class FileDict(dict):
                 pass
 
     def save(self):
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_bytes(pickle.dumps(dict(self)))
-        tmp.replace(self.path)
+        with self.lock:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_bytes(pickle.dumps(dict(self.items())))
+            tmp.replace(self.path)
 
     def __setitem__(self, k, v):
-        super().__setitem__(k, v)
-        self.save()
+        with self.lock:
+            super().__setitem__(k, v)
+            self.save()
 
     def pop(self, *a):
-        r = super().pop(*a)
-        self.save()
-        return r
+        with self.lock:
+            r = super().pop(*a)
+            self.save()
+            return r
 
     def keys(self):
-        return list(super().keys())
+        with self.lock:
+            return list(super().keys())
 
 
 def modal_dict(name):
@@ -249,6 +255,10 @@ def check_writer(job):
         t0 = time.time()
         r = story_task.write({"topic": f"{got[0]['title']}. {got[0]['hook']} {got[0]['idea']}", "series": {"past": []}})
         print(f"Viết kịch bản: OK {time.time() - t0:.0f}s, {len(r['script']['shots'])} câu, cần vẽ {r['new_images']} ảnh")
+        shots = r["script"]["shots"]
+        ins = [s_ for s_ in shots if s_.get("kind") != "scene"]
+        print(f"Tranh riêng: {len(ins)}, lấy từ kho {sum(bool(s_.get('reuse')) for s_ in ins)}. Nơi chốn: "
+              f"{len({s_['place'] for s_ in shots if s_.get('place')})}")
         t0 = time.time()
         r2 = story_task.edit({"script": r["script"], "request": "câu 2: Lời thử của câu hai.", "series": {"past": []}})
         old, new = r["script"]["shots"], r2["script"]["shots"]

@@ -52,8 +52,8 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
-DEFAULT_OPTS = {"voice": "nu", "length": "vua", "music": "auto", "chars": [], "series": False}
-VOICES = {"nu": "Nữ", "nam": "Nam"}
+DEFAULT_OPTS = {"voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False}
+VOICES = {"auto": "Tự động", "nu": "Nữ", "nam": "Nam"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)"}
 MUSICS = {"auto": "Tự đổi theo cảm xúc", "mood:normal": "Nhẹ nhàng", "mood:sad": "Buồn (piano)",
           "mood:angry": "Dồn dập", "mood:shock": "Hồi hộp", "mood:horror": "Kinh dị", "mood:ancient": "Đàn tranh",
@@ -201,6 +201,15 @@ def setup(force: bool = False) -> int:
 # Bot
 # ---------------------------------------------------------------------------
 
+def narrator(script: dict, series=None) -> tuple:
+    """Giọng kể hợp với kịch bản: (nu | nam, tên nhân vật chính). Nhân vật chính là người có mặt nhiều nhất;
+    truyện nhiều tập giữ giọng của tập trước."""
+    chars = script.get("characters") or [{}]
+    seen = [n for s in script["shots"] for n in s.get("cast", [])]
+    main = max(chars, key=lambda c: seen.count(c.get("name")))  # bằng nhau thì lấy người đứng trước
+    return (series or {}).get("voice") or ("nam" if main.get("gender") == "male" else "nu"), main.get("name", "")
+
+
 class Bot:
     """Mỗi ý tưởng là một "nháp" (draft) có một thẻ kèm nút trong chat:
     stage "idea" (vừa nhắn) -> "ideas" (5 gợi ý) -> "script" (đã có kịch bản, chờ duyệt) -> hàng chờ làm video.
@@ -214,6 +223,8 @@ class Bot:
         st = read_json(STATE_FILE, {})
         self.offset = st.get("offset")
         self.opts = {**DEFAULT_OPTS, **st.get("opts", {})}  # lựa chọn lần trước, dùng cho ý tưởng sau
+        if not st.get("auto_voice"):  # bản trước chưa có giọng tự động: chuyển sang tự động một lần
+            self.opts["voice"] = "auto"
         self.drafts = st.get("drafts", {})
         self.queue = st.get("queue", [])    # đã duyệt, chờ tới lượt
         self.interrupted = st.get("current")  # đang làm dở lúc máy tắt
@@ -245,7 +256,7 @@ class Bot:
         with self.cv:
             write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
                                     "queue": self.queue, "current": self.current, "editing": self.editing,
-                                    "seq": self.seq})
+                                    "seq": self.seq, "auto_voice": True})
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)
@@ -346,6 +357,9 @@ class Bot:
         voice, music = btn(f"Giọng: {VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
         if d["stage"] == "script":
             sc = d["script"]
+            if o["voice"] == "auto":
+                v, main = narrator(sc, d.get("series"))
+                voice["text"] = f"Giọng: Tự động ({VOICES[v].lower()}{', theo ' + main if main else ''})"
             cost = f"Cần vẽ mới khoảng {d['new_images']} ảnh" if d["new_images"] else "Không cần vẽ ảnh mới"
             if d["new_chars"]:
                 cost += f", tính cả nhân vật mới: {', '.join(d['new_chars'])}"
@@ -568,7 +582,7 @@ class Bot:
         looks = {c["name"]: c for c in [*s.get("characters", []), *script["characters"]]}
         past = [*s["past"], {"ep": ep, "text": " ".join(x["text"] for x in script["shots"])}]
         self.show(self.new_draft(stage="next", text=job["text"], opts=job["opts"], series={
-            "name": name, "past": past, "characters": list(looks.values())}), new=True)
+            "name": name, "past": past, "characters": list(looks.values()), "voice": narrator(script, s)[0]}), new=True)
 
     def start_task(self, n: str, task: str, auto: bool = False, new: bool = False, **extra):
         with self.cv:
@@ -723,9 +737,10 @@ class Bot:
         shutil.rmtree(TMP, ignore_errors=True)
         TMP.mkdir(parents=True, exist_ok=True)
         script, o = job["script"], {**DEFAULT_OPTS, **job["opts"]}
+        voice = narrator(script, job.get("series"))[0] if o["voice"] == "auto" else o["voice"]
         script_file = TMP / "script.json"
         script_file.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
-        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": o["voice"], "GIONG": "edge",
+        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": voice, "GIONG": "edge",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\". Thường mất khoảng 10 phút, lâu hơn nếu video dài "
