@@ -244,9 +244,10 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
         ask, opts = messages, options
         if head:  # viết tiếp: không ép kiểu JSON vì phần còn lại không phải một object trọn vẹn
             opts = {k: v for k, v in options.items() if k != "response_format"}
+            n = len(list(json.loads(head + "]}").values())[-1])
             ask = messages + [{"role": "assistant", "content": head}, {"role": "user", "content": (
-                "Câu trả lời trên bị đứt vì lỗi mạng. Viết tiếp đúng phần còn thiếu, bắt đầu bằng phần tử kế tiếp của danh "
-                "sách rồi đóng JSON. Không lặp lại phần đã viết, không giải thích.")}]
+                f"Câu trả lời trên bị đứt vì lỗi mạng, danh sách mới có {n} phần tử. Viết tiếp đúng phần còn thiếu, bắt đầu bằng phần tử kế tiếp của danh "
+                "sách cho đủ tổng số mà quy tắc yêu cầu, không vượt quá, rồi đóng JSON. Không lặp lại phần đã viết, không giải thích.")}]
         try:
             with client.chat.completions.create(model=use, messages=ask, temperature=temperature, stream=True,
                                                 **opts) as chunks:
@@ -283,7 +284,7 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
         got = _cut_point(_glue_json(head, text))
         if finish == "stop":
             head = ""  # viết trọn mà vẫn hỏng: làm lại từ đầu
-        elif len(got) > max(len(head), 800) and re.search(r'"(shots|scenes|ideas)"\s*:', got):
+        elif len(got) > max(len(head), 800) and re.search(r'"(shots|scenes|ideas)"\s*:\s*\[[^\]]', got):
             head = got
         print(f"AI viết ({use}) lần {attempt + 1}: {why}, sau {time.time() - t0:.0f}s, nhận {len(text)} chữ cái, "
               f"kết thúc: {finish}, giữ lại {len(head)}", flush=True)
