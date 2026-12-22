@@ -326,8 +326,22 @@ class Web:
 
     def help(self) -> str:
         if self.url:
-            return "Bấm nút \"Mở app\" ở góc trái ô nhập chữ để mở giao diện. Chưa thấy nút thì thoát khung chat rồi vào lại."
+            return "Bấm nút \"Mở app\" ở góc trái ô nhập chữ để mở giao diện. Không thấy nút hoặc app không tải được thì nhắn /app."
         return f"Giao diện web chưa sẵn sàng: {self.error}. Trong lúc chờ bạn vẫn nhắn ý tưởng ở đây được."
+
+    def button(self) -> dict:
+        return {"inline_keyboard": [[{"text": "Mở app", "web_app": {"url": self.url + "/"}}]]}
+
+    def send_button(self):
+        """Lệnh /app: nút mở app nằm ngay trong tin nhắn, luôn là địa chỉ đang dùng."""
+        b = self.b
+        if not self.url:
+            b.say(self.help())
+            return
+        r = b.say("Bấm nút dưới đây để mở app.", reply_markup=self.button())
+        with b.cv:
+            b.app_msg = (r.get("result") or {}).get("message_id")
+            b.save()
 
     def start(self):
         try:
@@ -394,7 +408,7 @@ class Web:
                 self.error = f"chưa tải hoặc chạy được chương trình kết nối ({type(e).__name__}), máy đang tự thử lại"
                 print("Giao diện web:", type(e).__name__, str(e)[:200], flush=True)
             self.url = ""
-            wait = 15 if time.time() - t0 > 1800 else min(wait * 2, 900)
+            wait = 15 if time.time() - t0 > 600 else min(wait * 2, 240)
             time.sleep(wait)
 
     def run_tunnel(self, exe: Path):
@@ -419,24 +433,29 @@ class Web:
                 print("Không mở được đường hầm:", " | ".join(last)[-600:], flush=True)
                 return
             time.sleep(5)  # chờ địa chỉ mới có hiệu lực
-            self.publish(found[0])
-            fails = 0
+            fails, worked = 0, False
             while proc.poll() is None:
-                fails = 0 if self.reachable(found[0]) else fails + 1
-                if fails >= 6:
+                if not self.url:
+                    self.publish(found[0])  # Telegram chưa nhận thì vòng sau gắn lại
+                got = self.probe(found[0])
+                worked = worked or got is True
+                # Không gọi được (None) từ lần đầu thường do VPS nhớ nhầm địa chỉ mới là chưa có, chứ đường hầm vẫn thông
+                fails = 0 if got or (got is None and not worked) else fails + 1
+                if fails >= 4:
                     print("Đường hầm không còn thông, mở lại.", flush=True)
                     return
-                time.sleep(30 if fails else 120)
+                time.sleep(20 if fails or not self.url else 60)
             print("Đường hầm dừng:", " | ".join(last)[-600:], flush=True)
         finally:
             proc.kill()
             proc.wait()
 
-    def reachable(self, url: str) -> bool:
+    def probe(self, url: str):
+        """Thử vào app từ ngoài internet: True là được, False là Cloudflare báo đường hầm hỏng, None là không gọi được."""
         try:
             return requests.get(url + "/health", timeout=20).text == self.health()
         except requests.RequestException:
-            return False
+            return None
 
     def health(self) -> str:
         return hashlib.sha256(self.secret).hexdigest()[:16]
@@ -444,18 +463,17 @@ class Web:
     def publish(self, url: str):
         """Gắn địa chỉ mới vào nút "Mở app" cạnh ô nhập chữ."""
         b = self.b
-        for wait in (5, 15, 60, 0):
-            r = self.vb.tg_call(b.token, "setChatMenuButton", chat_id=b.chat,
-                                menu_button={"type": "web_app", "text": "Mở app", "web_app": {"url": url + "/"}})
-            if r.get("ok"):
-                break
-            self.error = "Telegram chưa nhận nút Mở app"
+        r = self.vb.tg_call(b.token, "setChatMenuButton", chat_id=b.chat,
+                            menu_button={"type": "web_app", "text": "Mở app", "web_app": {"url": url + "/"}})
+        if not r.get("ok"):
+            self.error = "Telegram chưa nhận nút Mở app, máy đang tự thử lại"
             print("Không gắn được nút Mở app:", r.get("description"), flush=True)
-            time.sleep(wait)
-        else:
             return
         self.url = url
         print("Giao diện web đã sẵn sàng", flush=True)
+        if b.app_msg:  # nút trong tin nhắn /app gần nhất cũng phải theo địa chỉ mới
+            self.vb.tg_call(b.token, "editMessageReplyMarkup", chat_id=b.chat, message_id=b.app_msg,
+                            reply_markup=self.button())
         if not b.web_told:
             b.say("Tool đã có giao diện để bấm chọn ngay trong Telegram. " + self.help())
             with b.cv:

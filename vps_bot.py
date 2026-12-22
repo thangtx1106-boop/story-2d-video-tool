@@ -56,7 +56,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
         "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
-        "/app: cách mở giao diện web ngay trong Telegram\n"
+        "/app: gửi nút mở giao diện web ngay trong Telegram\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
@@ -257,6 +257,7 @@ class Bot:
         self.cancelled = False
         self.cv = threading.Condition(threading.RLock())
         self.web_told = st.get("web_told", False)  # đã báo cho người dùng biết có giao diện web
+        self.app_msg = st.get("app_msg")            # tin nhắn có nút mở app gần nhất
         self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
@@ -277,7 +278,8 @@ class Bot:
         with self.cv:
             write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
                                     "queue": self.queue, "current": self.current, "editing": self.editing,
-                                    "seq": self.seq, "auto_voice": True, "web_told": self.web_told})
+                                    "seq": self.seq, "auto_voice": True, "web_told": self.web_told,
+                                    "app_msg": self.app_msg})
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)
@@ -597,7 +599,7 @@ class Bot:
             for n in stopped:
                 self.show(n)
         elif cmd == "/app":
-            self.say(self.web.help())
+            self.web.send_button()
         elif cmd == "/ytuong":
             topic = " ".join(text.split()[1:])[:1000] or ANY_TOPIC
             with self.cv:

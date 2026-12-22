@@ -10,7 +10,7 @@ DIR=/opt/story-video
 SVC=story-video
 LOG=/var/log/story-video-install.log
 
-say() { printf '\n\033[1;32m>> %s\033[0m\n' "$*"; }
+say() { printf '\n\033[1;32m>> %s\033[0m\n' "$*" || true; }  # rớt SSH thì in lỗi, không được dừng cả bộ cài
 die() { printf '\n\033[1;31mLỖI: %s\033[0m\n' "$*"; exit 1; }
 trap 'printf "\n\033[1;31mLỖI ở dòng %s. Chụp màn hình này gửi mình.\033[0m\n" "$LINENO"; tail -n 8 "$LOG" 2>/dev/null' ERR
 
@@ -42,19 +42,21 @@ fi
 [ -x "$DIR/venv/bin/pip" ] || python3 -m venv "$DIR/venv" >>"$LOG" 2>&1
 "$DIR/venv/bin/pip" install -q --upgrade pip >>"$LOG" 2>&1
 "$DIR/venv/bin/pip" install -q --upgrade -r "$DIR/app.new/requirements-vps.txt" >>"$LOG" 2>&1
-systemctl stop "$SVC" 2>/dev/null || true
-rm -rf "$DIR/app"
-mv "$DIR/app.new" "$DIR/app"
 
-say "3/4 Key"
+say "3/4 Key (bot cũ vẫn chạy tới khi xong bước này)"
 chown -R "$SVC:$SVC" "$DIR/data"
 chmod 700 "$DIR/data"
 rc=0
-(cd "$DIR/app" && runuser -u "$SVC" -- env HOME="$DIR/data" DATA_DIR="$DIR/data" PYTHONDONTWRITEBYTECODE=1 \
+(cd "$DIR/app.new" && runuser -u "$SVC" -- env HOME="$DIR/data" DATA_DIR="$DIR/data" PYTHONDONTWRITEBYTECODE=1 \
   "$DIR/venv/bin/python" vps_bot.py setup "$@") || rc=$?
 [ "$rc" = 0 ] || [ "$rc" = 2 ] || die "Chưa nhập xong key. Dán lại lệnh cài để làm tiếp."
 
 say "4/4 Bật tool (tự chạy lại khi VPS khởi động)"
+# Từ đây tới lúc bật lại không phụ thuộc cửa sổ terminal: điện thoại chuyển sang app khác làm rớt SSH thì vẫn chạy nốt
+trap '' HUP PIPE
+systemctl stop "$SVC" 2>/dev/null || true
+rm -rf "$DIR/app"
+mv "$DIR/app.new" "$DIR/app"
 cat >"/etc/systemd/system/$SVC.service" <<UNIT
 [Unit]
 Description=Tool tao video 2D (bot Telegram)
@@ -78,9 +80,9 @@ ReadWritePaths=$DIR/data
 [Install]
 WantedBy=multi-user.target
 UNIT
-systemctl daemon-reload
+systemctl daemon-reload >>"$LOG" 2>&1
 systemctl enable "$SVC" >>"$LOG" 2>&1
-systemctl restart "$SVC"
+systemctl restart "$SVC" >>"$LOG" 2>&1
 sleep 4
 systemctl is-active --quiet "$SVC" || { journalctl -u "$SVC" -n 15 --no-pager; die "Tool chưa chạy được. Chụp màn hình này gửi mình."; }
 
