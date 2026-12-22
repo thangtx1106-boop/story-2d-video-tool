@@ -4556,7 +4556,7 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
     return out
 
 
-def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers: int = 4) -> list:
+def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list:
     """Đọc giọng cho mọi câu cùng lúc (chạy song song với lúc vẽ tranh). Trả về mốc chữ của từng câu."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -4577,7 +4577,8 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers
                         raise
                     time.sleep(wait)
         return tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
-    with ThreadPoolExecutor(max_workers=workers) as ex:
+    # Edge trả lời mỗi câu 5-15 giây nhưng nhận 20 câu cùng lúc vẫn ổn (đo 22/12/2026); dịch vụ khác thì gửi ít hơn
+    with ThreadPoolExecutor(max_workers=16 if tts is synth_voice else 4) as ex:
         return list(ex.map(one, range(len(story["shots"]))))
 
 

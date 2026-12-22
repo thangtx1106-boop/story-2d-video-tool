@@ -57,6 +57,7 @@ jobs:
           IDEA: ${{ inputs.idea }}
           VOICE: ${{ inputs.voice }}
           PREVIEW: ${{ inputs.preview }}
+          PYTHONUNBUFFERED: "1"
           TEST_LONG: ${{ inputs.thu_dai }}
           GIONG: ${{ inputs.giong }}
           TEST_TP_VOICE: ${{ github.event_name == 'push' && 'yes' || 'no' }}
