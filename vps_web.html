@@ -246,7 +246,7 @@ function draftCard(d){
     c.append(fold("e"+d.n,"Sửa kịch bản",h("div",{class:"g"},ta,h("div",{class:"g g2"},
         h("button",{class:"sec",onclick:()=>ta.value.trim()?go("edit",ta.value,()=>{delete EDIT[d.n]}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
         h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Bản hiện tại sẽ mất."))go("write")}},"Viết bản khác")))),
-      fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.voices[d.auto_voice].toLowerCase()+(d.main?", theo "+d.main:""))));
+      fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.voices[d.auto_voice]+(d.main?", theo "+d.main:""))));
   }else if(d.stage==="next"){
     c.append(h("p",{class:"hint"},`Đã xong tập ${d.ep-1}. Viết tiếp tập ${d.ep} không?`),
       h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},`Viết tập ${d.ep}`),

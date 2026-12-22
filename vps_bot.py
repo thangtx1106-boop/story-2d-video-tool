@@ -62,7 +62,8 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
 DEFAULT_OPTS = {"voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto"}
-VOICES = {"auto": "Tự động", "nu": "Nữ", "nam": "Nam"}
+VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
+          "nam": "Nam (giọng cũ)"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 LONG = ("10", "15", "20")
@@ -217,12 +218,13 @@ def setup(force: bool = False) -> int:
 # ---------------------------------------------------------------------------
 
 def narrator(script: dict, series=None) -> tuple:
-    """Giọng kể hợp với kịch bản: (nu | nam, tên nhân vật chính). Nhân vật chính là người có mặt nhiều nhất;
+    """Giọng kể hợp với kịch bản: (kimoanh | quangminh, tên nhân vật chính). Nhân vật chính là người có mặt nhiều nhất;
     truyện nhiều tập giữ giọng của tập trước."""
     chars = script.get("characters") or [{}]
     seen = [n for s in script["shots"] for n in s.get("cast", [])]
     main = max(chars, key=lambda c: seen.count(c.get("name")))  # bằng nhau thì lấy người đứng trước
-    return (series or {}).get("voice") or ("nam" if main.get("gender") == "male" else "nu"), main.get("name", "")
+    voice = (series or {}).get("voice") or ("nam" if main.get("gender") == "male" else "nu")
+    return {"nu": "kimoanh", "nam": "quangminh"}.get(voice, voice), main.get("name", "")
 
 
 class Bot:
@@ -383,7 +385,7 @@ class Bot:
             sc = d["script"]
             if o["voice"] == "auto":
                 v, main = narrator(sc, d.get("series"))
-                voice["text"] = f"Giọng: Tự động ({VOICES[v].lower()}{', theo ' + main if main else ''})"
+                voice["text"] = f"Giọng: Tự động ({VOICES[v]}{', theo ' + main if main else ''})"
             money = f"{d['new_images'] * IMAGE_PRICE:,}".replace(",", ".")
             cost = f"Cần vẽ mới khoảng {d['new_images']} ảnh (~{money}đ)" if d["new_images"] else "Không cần vẽ ảnh mới"
             if d["new_chars"]:
@@ -814,7 +816,8 @@ class Bot:
         voice = narrator(script, job.get("series"))[0] if o["voice"] == "auto" else o["voice"]
         script_file = TMP / "script.json"
         script_file.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
-        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": voice, "GIONG": "edge",
+        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
+               "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
                "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"),

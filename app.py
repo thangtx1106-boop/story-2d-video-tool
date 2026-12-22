@@ -3036,9 +3036,29 @@ def make_topapi_tts(story: dict, narrator_voice: str, key: str, log=print, servi
     return tts
 
 
+def make_zero_tts(narrator: str, log=print):
+    """Giọng ZeroTTS (giong_that.py): đọc cả truyện một lượt ngay trên máy. Lỗi thì cả truyện quay về giọng Edge."""
+    def whole_story(story, voice, workdir):
+        import giong_that
+
+        try:
+            return giong_that.read_story(story, narrator, workdir)
+        except Exception as e:
+            log(f"Giọng {giong_that.VOICES[narrator][0]} lỗi nên video dùng giọng cũ: {type(e).__name__}: {str(e)[-300:]}")
+            return story_voices(story, voice, workdir)
+
+    def tts(text, voice, out_path, emotion="normal"):
+        return synth_voice(text, voice, out_path, emotion)
+
+    tts.whole_story = whole_story
+    return tts
+
+
 def make_tts(cfg: dict, log=print):
     """Trả về hàm tts(text, voice, out, emotion) theo nhà cung cấp; lỗi thì quay về edge-tts."""
     provider = (cfg.get("tts_provider") or "edge").lower()
+    if provider == "zero":
+        return make_zero_tts(cfg.get("tts_voice") or "kimoanh", log)
     if provider == "edge" or not cfg.get("tts_api_key"):
         return synth_voice
     fn = tts_eleven if provider == "elevenlabs" else tts_openai
@@ -4563,6 +4583,8 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
 
 def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list:
     """Đọc giọng cho mọi câu cùng lúc (chạy song song với lúc vẽ tranh). Trả về mốc chữ của từng câu."""
+    if hasattr(tts, "whole_story"):
+        return tts.whole_story(story, voice, workdir)
     from concurrent.futures import ThreadPoolExecutor
 
     def one(i):
