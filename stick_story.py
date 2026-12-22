@@ -29,6 +29,7 @@ EXTRAS = ("glasses", "tie", "mustache", "beard", "hat", "helmet", "scarf")
 ACCENTS = {"red": 0xFFE0402F, "blue": 0xFF3E7FD0, "green": 0xFF3FA76A, "yellow": 0xFFF3B544, "purple": 0xFF8B5FC7, "orange": 0xFFF08A3C}
 MAX_DRAWS = {"ngan": 2, "vua": 3, "dai": 5}  # số ảnh AI tối đa mỗi video
 MAX_DRAWS_LONG = 12
+LONG_PARTS = {"10": 6, "15": 8, "20": 11}  # câu ngắn hơn kiểu cũ (khoảng 3 giây) nên cần nhiều phần hơn cho đủ phút
 
 
 def _menu(d: dict, k: int) -> str:
@@ -76,7 +77,7 @@ TIẾNG ĐỘNG: {"; ".join(f"{k} ({v})" for k, v in SFX.items())}
 Quy tắc:
 - {app.STORY_SIZE_LINE}. Giọng kể cuốn, chi tiết đời thường cụ thể (giờ giấc, con số, đồ vật), có cao trào và twist ở cuối, câu cuối kêu gọi theo dõi.
 - 1 đến 4 nhân vật, mỗi người một kiểu tóc khác nhau để dễ phân biệt. Sếp hoặc người lớn tuổi hợp với boss, tie, mustache, beard.
-- Câu có speaker là nhân vật thì text chỉ gồm đúng lời người đó nói, không ghi tên, không có "nói:", không dấu nháy.
+- Câu có speaker là nhân vật thì text chỉ gồm đúng lời người đó nói, không ghi tên, không có "nói:", không dấu nháy. Câu tả hay thuật lại thì speaker là narrator.
 - Tư thế phải đúng hành động trong câu và đổi liên tục, không để hai câu liền nhau vừa cùng tư thế vừa cùng khung nhìn. Đổi nơi chốn mỗi khi truyện cho phép. "walk" là đi vào khung, "leave" là bỏ đi. "creepy" chỉ dùng cho ma, kẻ giả mạo, lúc lộ mặt thật.
 - view: "wide" thấy cả người và nơi chốn (khoảng một nửa số khung); "close" cận mặt khi nói câu quan trọng hoặc phản ứng mạnh; "item" chỉ có đồ vật cận cảnh (tối đa 1/4 số khung), cast để rỗng.
 - item cũng dùng được với wide: đồ vật hiện nhỏ cạnh nhân vật như đang nhắc tới nó. Chỉ thêm khi câu có nhắc.
@@ -149,7 +150,8 @@ def normalize(data, want: str = "que") -> dict:
         sc = {"speaker": s.get("speaker"), "cast": s.get("cast") or []}
         app.normalize_cast(sc, chars)
         if sc["speaker"] != "narrator":  # "Minh: 'Dạ em hiểu'" -> chỉ giữ lời nói, vì đọc bằng giọng của Minh
-            said = re.fullmatch(r"[^:'\"“”]{1,30}:\s*['\"“](.{4,})['\"”]\.?", text)
+            said = (re.fullmatch(r"[^:'\"“”]{1,30}:\s*['\"“](.{4,})['\"”]\.?", text)
+                    or re.fullmatch(rf"(?i:{re.escape(sc['speaker'])}|Anh ta|Cô ta|Bà ta|Ông ta|Hắn|Cô ấy|Anh ấy)\b[^:]{{0,25}}:\s*(.{{4,}})", text))
             text = said[1] if said else text
         cast = sc["cast"] if (s.get("cast") or sc["speaker"] != "narrator") else []
         poses = s.get("poses") if isinstance(s.get("poses"), dict) else {}
@@ -209,9 +211,9 @@ def limit_draws(story: dict, length: str) -> dict:
 
 def generate(topic: str, setting: str, style: str, length: str, hint: str, key: str, base_url: str, model: str) -> dict:
     system = prompt(style)
-    if length in app.LONG_CHAPTERS:
+    if length in LONG_PARTS:
         story = normalize(app.generate_long_story(topic, setting, key, base_url, model, hint + "\n" + LONG_NOTE, length,
-                                                  prompt=system, clean=lambda d: normalize(d, style)), style)
+                                                  prompt=system, clean=lambda d: normalize(d, style), parts=LONG_PARTS[length]), style)
     else:
         system = system.replace(app.STORY_SIZE_LINE, app.STORY_LENGTHS.get(length, app.STORY_SIZE_LINE))
         story = normalize(app.llm_json(system, f"Bối cảnh: {setting}.\nChủ đề / nội dung: {topic}\n{hint}\nViết JSON theo đúng cấu trúc.", key, base_url, model), style)
@@ -338,6 +340,8 @@ class Painter:
             mood = sc["emotion"] if lead or sc["emotion"] in ("shock", "scared", "happy") else "normal"
             if len(cast) == 1 and what in ("walk", "leave", "run", "sleep", "fall", "creepy", "cheer"):
                 x = 540
+            if len(cast) == 1 and sc.get("item") and sc["view"] == "wide":
+                x = 380  # chừa chỗ cho đồ vật bên phải
             if what == "sneak" and len(cast) > 1:
                 x += 60 * d
             self.actors.append(ss.Actor(name, what, x, size, d, mood, look, sc["speaker"] == name, lead))
@@ -396,7 +400,7 @@ class Painter:
             q = self.sm.pop(t, max(.05, S.cue - .12))
             if q:
                 n = len(self.actors)
-                x, y, z = (835, 830, .46) if n == 1 else (540, 640, .36)
+                x, y, z = (850, 830, .44) if n == 1 else (540, 640, .36)
                 if n == 1 and self.actors[0].furn:
                     x, y = 800, 690
                 if sc["view"] == "close":
@@ -642,7 +646,7 @@ def voices(story: dict, voice: str, wd: str, tts) -> list:
     """Dùng chung cách đọc với phong cách cũ (mỗi nhân vật một giọng, đọc nhiều câu cùng lúc)."""
     tts_mood = {"happy": "normal", "smug": "normal", "scared": "shock", "tired": "sad"}
     return app.story_voices({"characters": story["characters"], "shots": [
-        {"voice_text": s["text"], "speaker": s["speaker"], "emotion": tts_mood.get(s["emotion"], s["emotion"])} for s in story["shots"]]},
+        {"voice_text": s["text"], "speaker": "narrator" if s["speaker"].lower() == "tôi" else s["speaker"], "emotion": tts_mood.get(s["emotion"], s["emotion"])} for s in story["shots"]]},
         voice, wd, tts)
 
 

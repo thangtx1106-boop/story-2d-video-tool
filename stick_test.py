@@ -40,3 +40,4 @@ print(f"DUNG {time.time()-t:.0f}s")
 import resource
 print("RAM", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024)
 # lần 2
+# lần 3

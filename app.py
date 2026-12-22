@@ -4026,11 +4026,11 @@ def normalize_story(data) -> dict:
 
 
 def generate_long_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "",
-                        length: str = "10", log=print, prompt: str = "", clean=None) -> dict:
+                        length: str = "10", log=print, prompt: str = "", clean=None, parts: int = 0) -> dict:
     """Truyện 10-20 phút: dàn ý trước, rồi viết lần lượt từng phần theo dàn ý và nối vào phần vừa viết.
     prompt, clean: câu lệnh và hàm chuẩn hoá riêng của phong cách khác (stick_story.py)."""
     clean = clean or (lambda d: story_to_raw(normalize_story(d)))
-    n = LONG_CHAPTERS[length]
+    n = parts or LONG_CHAPTERS[length]
     ask = f"Bối cảnh: {setting_name}.\nChủ đề / nội dung: {topic}\n{hint}"
     for last in (False, True):
         plan = llm_json(OUTLINE_PROMPT.format(n=n), ask + "\nViết dàn ý JSON.", api_key, base_url, model)

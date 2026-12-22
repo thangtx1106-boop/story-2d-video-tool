@@ -168,6 +168,13 @@ def _office(k):
     k.line((520, 775), (620, 775), width=4)
 
 
+def _storage(k):
+    for x in (30, 400, 770):
+        shelf(k, x, 640, 280, 5, 148, goods=True)
+    k.line((540, 380), (540, 520), width=7)
+    k.oval(540, 545, 34, 34, "yellow")
+
+
 def _meeting(k):
     k.box(230, 620, 620, 360, "white", r=10)
     k.line((290, 920), (400, 830), (520, 870), (660, 720), (780, 690), width=9)
@@ -392,13 +399,13 @@ PLACES = {
     "home": (_home, "phòng khách"), "bedroom": (_bedroom, "phòng ngủ"), "kitchen": (_kitchen, "bếp"),
     "restaurant": (_restaurant, "quán ăn, quán cà phê"), "street": (_street, "đường phố"), "park": (_park, "công viên"),
     "shop": (_shop, "cửa hàng, siêu thị"), "school": (_school, "lớp học"), "hospital": (_hospital, "bệnh viện"),
-    "corridor": (_corridor, "hành lang"), "elevator": (_elevator, "thang máy"), "factory": (_factory, "xưởng may, nhà máy"),
+    "corridor": (_corridor, "hành lang"), "storage": (_storage, "nhà kho, phòng lưu trữ hồ sơ"), "elevator": (_elevator, "thang máy"), "factory": (_factory, "xưởng may, nhà máy"),
     "village": (_village, "làng quê"), "forest": (_forest, "rừng"), "rooftop": (_rooftop, "sân thượng"),
     "car": (_car, "trong xe"), "bathroom": (_bathroom, "phòng tắm"), "police": (_police, "đồn công an"),
 }
 PLACE_WORDS = {  # AI viết khác mã thì dò theo chữ
     "bedroom": ("bed", "ngủ"), "meeting": ("meeting", "conference", "họp"), "restaurant": ("restaurant", "cafe", "coffee", "quán"),
-    "hospital": ("hospital", "clinic", "viện"), "corridor": ("corridor", "hallway", "hall", "stair", "hành lang"),
+    "hospital": ("hospital", "clinic", "viện"), "storage": ("storage", "warehouse", "archive", "basement", "kho", "lưu trữ"), "corridor": ("corridor", "hallway", "hall", "stair", "hành lang"),
     "elevator": ("elevator", "lift", "thang máy"), "factory": ("factory", "workshop", "warehouse", "xưởng", "máy may"),
     "office": ("office", "desk", "văn phòng"), "kitchen": ("kitchen", "bếp"), "bathroom": ("bath", "toilet", "tắm"),
     "school": ("school", "class", "trường", "lớp"), "shop": ("shop", "store", "market", "bank", "cửa hàng", "siêu thị", "chợ"),
