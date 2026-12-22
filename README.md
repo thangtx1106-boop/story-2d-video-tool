@@ -9,7 +9,7 @@ Quy trình: LLM (chuẩn OpenAI SDK, mặc định DeepSeek) sinh 5–7 cảnh J
 Đăng nhập root rồi dán:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-v6yrct/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-xqaawd/install.sh)
 ```
 
 Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không có thì tự nhập từng key), rồi bật bot. Sau đó nhắn chủ đề hoặc ý tưởng cho bot Telegram rồi bấm nút. Lệnh trong chat: `/app`, `/ytuong` (kèm chủ đề hoặc không), `/trangthai`, `/huy`.
@@ -18,6 +18,7 @@ Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không c�
 - **Gợi ý 5 ý tưởng** từ một chủ đề, bấm số để chọn. **Viết kịch bản** gửi lời từng câu và số ảnh cần vẽ mới; bấm **Sửa** rồi nhắn điều muốn đổi (`câu 3: lời mới`, `bỏ câu 7`, `kết bất ngờ hơn`), ưng mới bấm **Làm video**.
 - Giọng kể mặc định tự chọn nam/nữ theo nhân vật chính, lời nhân vật đọc bằng giọng đúng giới tính. Hai giọng giống người thật là **Kim Oanh** (nữ) và **Quang Minh** (nam), dùng ZeroTTS (mã nguồn mở, MIT) chạy ngay trên máy, miễn phí, nhấn nhá theo cảm xúc từng câu (`giong_that.py`). Video đầu tiên phải tải thêm khoảng 900 MB. Lỗi thì tự dùng giọng Edge cũ và báo trong chat. Nút chọn giọng, độ dài (~35 giây / ~1 phút / ~1 phút 45 / 10 / 15 / 20 phút), nhạc nền, nhân vật đã lưu (tối đa 3); bot nhớ lựa chọn cho lần sau. Gửi file nhạc vào chat để dùng làm nhạc nền.
 - Video 10-20 phút: AI lập dàn ý rồi viết từng phần, dựng từng phần rồi nối lại; nặng quá 49 MB thì tự nén cho vừa giới hạn gửi file của Telegram. Sửa kịch bản dài: ghi số câu, số phần hoặc nói ý muốn sửa, chỉ phần đó được viết lại.
+- **Phong cách hình** (nút "Phong cách" trong chat hoặc trong app): hoạt hình 2D như cũ, hoặc người que với hai kiểu là nét vẽ tay trên giấy trắng và hồi hộp nền đêm; để "Người que" thì AI tự chọn kiểu hợp truyện. Người que do code vẽ (`stickman.py`, `stick_scenes.py`, `stick_story.py`) với kho tư thế, nơi chốn, đồ vật có sẵn nên không tốn tiền ảnh; truyện cần thứ chưa có thì vẽ thêm một ảnh AI rồi lưu lại dùng lần sau.
 - **Truyện nhiều tập**: mỗi tập bỏ lửng ở cuối, làm xong bot mời viết tập sau, giữ nhân vật và mạch truyện.
 - Kèm mỗi video là tiêu đề, mô tả và 5 hashtag để đăng TikTok.
 - Dán lại lệnh cài để cập nhật (giữ key và nhân vật); thêm ` key` ở cuối để nhập lại key.
