@@ -526,12 +526,12 @@ class Figure:
                 n.rect(ex - .24 * s, ey - .22 * s, .48 * s, .44 * s, r=.1 * s, width=n.width * .7)
             n.line((dx - .06 * s, ey), (dx + .06 * s, ey), width=n.width * .7)
         if self.extra.get("beard"):
-            p = skia.Path()
-            p.moveTo(dx - .55 * s, .5 * s)
-            p.cubicTo(dx - .5 * s, 1.45 * s, dx + .5 * s, 1.45 * s, dx + .55 * s, .5 * s)
-            p.quadTo(dx, .95 * s, dx - .55 * s, .5 * s)
-            c.drawPath(p, paint(0xFFD9DADF))
-            c.drawPath(p, paint(0xFF15131A, n.width * .8))
+            bd = skia.Path()
+            bd.moveTo(dx - .55 * s, .5 * s)
+            bd.cubicTo(dx - .5 * s, 1.45 * s, dx + .5 * s, 1.45 * s, dx + .55 * s, .5 * s)
+            bd.quadTo(dx, .95 * s, dx - .55 * s, .5 * s)
+            c.drawPath(bd, paint(0xFFD9DADF))
+            c.drawPath(bd, paint(0xFF15131A, n.width * .8))
         if self.extra.get("mustache"):
             for sg in (-1, 1):
                 n.curve((dx, .2 * s), (dx + sg * .22 * s, .1 * s), (dx + sg * .36 * s, .3 * s), width=n.width * 1.7)
