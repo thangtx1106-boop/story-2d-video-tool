@@ -26,13 +26,21 @@ from pathlib import Path
 
 import modal
 
+try:  # máy chỉ deploy (không dựng video) có thể không cài
+    import cv2
+    import numpy as np
+
+    cv2.setNumThreads(1)  # nhiều câu đã được dựng song song
+except ImportError:
+    cv2 = np = None
+
 APP_NAME = "story-2d-video-tool"
 ASSETS_DIR = "/assets"
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "fonts-dejavu-core", "fonts-liberation")
-    .pip_install("fastapi[standard]", "openai", "edge-tts", "pillow", "requests", "numpy")
+    .pip_install("fastapi[standard]", "openai", "edge-tts", "pillow", "requests", "numpy", "opencv-python-headless")
     .run_commands("mkdir -p /usr/share/fonts/truetype/bvp && python -c \"import urllib.request; urllib.request.urlretrieve("
                   "'https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf', "
                   "'/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf')\" || true")
@@ -1446,6 +1454,27 @@ def chunk_words(words: list, max_words: int = 3, max_chars: int = 16) -> list:
     return chunks
 
 
+def zoom_box(img, x0: float, y0: float, cw: float, ch: float):
+    """Phóng vùng (x0, y0, cw, ch) lên đầy khung. OpenCV nhanh hơn Pillow nhiều lần; chưa cài thì dùng Pillow."""
+    if cv2 is None:
+        return img.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
+    kx, ky = cw / W, ch / H
+    m = np.array([[kx, 0, x0 + (kx - 1) / 2], [0, ky, y0 + (ky - 1) / 2]], dtype=np.float64)
+    return Image.fromarray(cv2.warpAffine(np.asarray(img), m, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                          borderMode=cv2.BORDER_REPLICATE))
+
+
+def fast_blur(img, radius: float):
+    """Làm nhoè cả khung. Nhoè mạnh thì làm trên ảnh thu nhỏ 1/4, mắt không phân biệt được."""
+    if cv2 is None:
+        return img.filter(ImageFilter.GaussianBlur(radius))
+    a = np.asarray(img)
+    if radius < 6:
+        return Image.fromarray(cv2.GaussianBlur(a, (0, 0), radius))
+    small = cv2.resize(a, (W // 4, H // 4), interpolation=cv2.INTER_AREA)
+    return Image.fromarray(cv2.resize(cv2.GaussianBlur(small, (0, 0), radius / 4), (W, H), interpolation=cv2.INTER_LINEAR))
+
+
 def ease_out_back(k: float) -> float:
     c1, c3 = 1.70158, 2.70158
     return 1 + c3 * (k - 1) ** 3 + c1 * (k - 1) ** 2
@@ -2124,7 +2153,7 @@ class SceneRenderer:
         else:  # cận cảnh: lấy mặt/thân trên nhân vật làm tâm
             y0 = fcy - chh / 2 + sy
         y0 = min(max(0, y0), H - chh)
-        img = world.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + chh))
+        img = zoom_box(world, x0, y0, cw, chh)
         if self.emotion == "shock" and t < 0.12:
             img = Image.blend(img, Image.new("RGB", (W, H), (255, 255, 255)), 0.6 * (1 - t / 0.12))
         blur = 0.0  # chuyển cảnh kiểu "nhoè": vào cảnh/đổi góc máy hình hơi nhoè rồi nét dần
@@ -2133,7 +2162,7 @@ class SceneRenderer:
         if dur - t < 0.15:
             blur = max(blur, 22 * (1 - (dur - t) / 0.15))
         if blur > 0.6:
-            img = img.filter(ImageFilter.GaussianBlur(blur))
+            img = fast_blur(img, blur)
         for te, kind, icon, txt in self.events:  # cảnh chèn cận đồ vật trên nền màu (như cảnh bát cơm)
             dt = t - te
             if dt < 0 or dt > EVENT_SHOW:
@@ -2158,7 +2187,7 @@ class SceneRenderer:
             tx = txt.resize((max(1, int(txt.width * 1.15 * k)), max(1, int(txt.height * 1.15 * k))), Image.BICUBIC)
             img.paste(tx, (W // 2 - tx.width // 2, 300 - tx.height // 2), tx)
             if dt < 0.12:  # vào cảnh chèn cũng nhoè nhẹ
-                img = img.filter(ImageFilter.GaussianBlur(14 * (1 - dt / 0.12)))
+                img = fast_blur(img, 14 * (1 - dt / 0.12)) if dt < 0.115 else img
             break
 
         if self.overlay is not None:
@@ -2270,7 +2299,7 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
            "-i", audio_path,
            "-filter_complex", f"[1:a]apad=pad_dur={TAIL_PAD + 0.5}[a]",
            "-map", "0:v", "-map", "[a]", "-t", f"{n / FPS:.3f}",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "15", "-pix_fmt", "yuv420p",  # file tạm: lúc ghép nén lại
            "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", out_path]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -2521,8 +2550,9 @@ def video_frames(path: str) -> int:
     return int(out.strip().strip(","))
 
 
-def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
-    """Nối hình, chuyển cảnh dài `tf` khung. Mỗi lần chỉ mở 2 clip rồi chép nối tiếp, nên RAM không tăng theo số clip."""
+def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str, draft: bool = False):
+    """Nối hình, chuyển cảnh dài `tf` khung. Mỗi lần chỉ mở 2 clip rồi chép nối tiếp, nên RAM không tăng theo số clip.
+    draft: hình còn được nén lại một lần nữa ở cuối (video dài) nên bước này nén nhanh, ít mất nét."""
     from concurrent.futures import ThreadPoolExecutor
 
     last = len(paths) - 1
@@ -2541,7 +2571,9 @@ def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
                   f"[tail][head]xfade=transition={pool[(k + 1) % len(pool)]}:duration={tf / FPS:.5f}:offset=0,"
                   f"trim=end_frame={tf}[tr];[body][tr]concat=n=2:v=1:a=0[v]")
         run_ffmpeg([*args, "-filter_complex", fc, "-map", "[v]", "-an", "-r", str(FPS), "-frames:v",
-                    str(b - a + (tf if k < last else 0)), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out])
+                    str(b - a + (tf if k < last else 0)), "-c:v", "libx264",
+                    *(("-preset", "ultrafast", "-crf", "16") if draft else ("-preset", "veryfast", "-crf", "21")),
+                    "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out])
         return out
     with ThreadPoolExecutor(max_workers=2) as ex:
         parts = list(ex.map(piece, range(len(paths))))
@@ -2550,8 +2582,45 @@ def join_clips(paths, frames, tf: int, emotions, out_path: str, workdir: str):
     run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out_path])
 
 
+def join_sections(paths: list, out_path: str, workdir: str):
+    """Nối các đoạn đã ghép xong, chép nguyên không nén lại."""
+    lst = os.path.join(workdir, "sections.txt")
+    Path(lst).write_text("".join(f"file '{p}'\n" for p in paths))
+    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", out_path])
+
+
+TG_MAX_MB = 49  # Telegram chỉ cho bot gửi file tới 50 MB
+
+
+def fit_telegram(path: str, workdir: str, log=print, always: bool = False) -> str:
+    """Video dài vượt giới hạn của Telegram: nén lại cho vừa. Đủ dung lượng thì giữ nguyên 1080p.
+    always: file đưa vào là bản nén nhanh nên luôn nén lại."""
+    if not always and os.path.getsize(path) <= TG_MAX_MB * 1024 * 1024:
+        return path
+    dur = media_duration(path)
+    kbps = int((TG_MAX_MB - 1.5) * 8 * 1024 * 1024 / 1000 / dur) - 72  # trừ phần tiếng 64k và vỏ file
+    kbps = min(kbps, 3500)
+    out = os.path.join(workdir, "fit.mp4")
+    for _ in range(3):
+        size = [] if kbps >= 300 else ["-vf", "scale=720:1280"]
+        run_ffmpeg(["-i", path, *size, "-c:v", "libx264", "-preset", "fast", "-tune", "animation", "-b:v", f"{kbps}k",
+                    "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out])
+        if os.path.getsize(out) <= TG_MAX_MB * 1024 * 1024:
+            break
+        kbps = int(kbps * 0.9)
+    log(f"Video dài nên đã nén còn {os.path.getsize(out) / 1024 / 1024:.0f} MB để gửi được qua Telegram")
+    return out
+
+
+def progress(text: str):
+    """Báo tiến độ; bot đọc dòng này trong log khi người dùng gõ /trangthai."""
+    print(f"TIENDO {text}", flush=True)
+
+
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
-                  log=print, scene_sfx=None, xfade: float = None, music_pick: str = ""):
+                  log=print, scene_sfx=None, xfade: float = None, music_pick: str = "",
+                  music_at: float = 0.0, draft: bool = False):
     """Nối các cảnh với hiệu ứng chuyển cảnh (xfade) + nhạc nền.
 
     Nhạc: file của bạn trong /assets/music/*.mp3 nếu có, không thì tool tự sáng tác theo cảm xúc từng cảnh.
@@ -2590,7 +2659,7 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
         except Exception as e:
             log(f"Không tạo được tiếng hiệu ứng: {type(e).__name__}: {str(e)[:150]}")
     joined = os.path.join(workdir, "joined.mp4")
-    join_clips(paths, frames, tf, emotions, joined, workdir)
+    join_clips(paths, frames, tf, emotions, joined, workdir, draft)
     args, fc = [], []
     for k, p in enumerate(paths):  # tiếng: cắt đúng bằng độ dài hình rồi nối
         args += ["-vn", "-i", p]
@@ -2603,7 +2672,7 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
     amap = "[a]"
     if music:
         if music.endswith(".mp3"):
-            args += ["-stream_loop", "-1"]
+            args += ["-stream_loop", "-1"] + (["-ss", f"{music_at % media_duration(music):.2f}"] if music_at else [])
         args += ["-i", music]
         vol = 0.18 if music.endswith(".mp3") else 0.85
         st = "aformat=sample_rates=44100:channel_layouts=stereo"  # FFmpeg 4.4 (Ubuntu 22.04) cần ghi rõ
@@ -3868,6 +3937,27 @@ STORY_SIZE_LINE = "20 đến 32 shots, tổng khoảng 50-80 giây"  # câu tron
 STORY_LENGTHS = {"ngan": "12 đến 16 shots, tổng khoảng 30-40 giây", "vua": STORY_SIZE_LINE,
                  "dai": "38 đến 46 shots, tổng khoảng 95-120 giây"}
 STORY_MAX_SHOTS = 48
+# Video dài: viết dàn ý rồi viết từng phần, mỗi phần cỡ một video vừa. Khoá là số phút.
+LONG_CHAPTERS = {"10": 4, "15": 6, "20": 8}  # đo thật: 6 phần ra 16 phút
+LONG_SIZE = "40 đến 44 shots"
+LONG_MAX_SHOTS = 640
+LONG_INSERT_SHARE = 0.2  # video dài: ít tranh vẽ riêng hơn, chủ yếu là cảnh động dùng lại nhân vật và nền
+IMAGE_PRICE = 45  # đồng mỗi ảnh, bảng giá TopAPI ngày 22/12/2026
+
+OUTLINE_PROMPT = """Bạn là biên kịch truyện dài cho video kể chuyện tiếng Việt trên TikTok, chuyên giữ người xem tới phút cuối.
+Lập dàn ý cho MỘT câu chuyện chia thành {n} phần nối liền nhau trong cùng một video. Chỉ trả về MỘT object JSON:
+{{"title": "tiêu đề ngắn, gây tò mò", "genre": "hien_dai | co_trang | kinh_di",
+ "characters": [{{"name": "tên", "gender": "male | female", "age": 25, "look": "IN ENGLISH: hair, clothes, colors, accessories"}}],
+ "places": ["IN ENGLISH: an empty place, no people, one concrete sentence"],
+ "secret": "bí mật lớn của truyện, chỉ lộ ở phần áp chót hoặc phần cuối",
+ "chapters": [{{"title": "tên phần, dưới 40 ký tự", "events": "3-5 câu: chuyện gì xảy ra, ai muốn gì, bị chặn thế nào", "turn": "biến cố lật tình thế trong phần này", "cliff": "câu hỏi hoặc nguy hiểm bỏ lửng ở cuối phần"}}]}}
+Quy tắc:
+- Đúng {n} phần. 2 đến 4 nhân vật, nhân vật chính đứng đầu. 5 đến 8 nơi chốn, dùng đi dùng lại.
+- Mỗi phần có một mục tiêu mới và làm cái giá phải trả lớn hơn phần trước. Không phần nào chỉ kể lại hay lấp chỗ trống.
+- Phần 1 vào thẳng biến cố trong câu đầu tiên. Cứ hai phần thì hé một manh mối về bí mật, có manh mối đánh lạc hướng.
+- Giữa truyện có một cú lật làm thay đổi cách hiểu toàn bộ phần trước. Phần áp chót là lúc tuyệt vọng nhất.
+- Phần cuối trả lời hết các câu hỏi, twist phải hợp lý với các chi tiết đã gài.
+- Các sự việc nối nhau bằng nguyên nhân và hậu quả, mốc thời gian và con số khớp nhau. Không emoji."""
 
 
 def generate_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "",
@@ -3907,7 +3997,8 @@ def normalize_story(data) -> dict:
                   s.get("poses").items() if isinstance(s.get("poses"), dict) else [])
                         if str(v).strip().lower() in POSE_ALIASES}, "actions": [],
               "events": [e for e in (s.get("events") or []) if isinstance(e, dict)],
-              "speaker": s.get("speaker"), "cast": s.get("cast") or []}
+              "speaker": s.get("speaker"), "cast": s.get("cast") or [],
+              "chapter": str(s.get("chapter") or "").strip()[:60]}
         if sc["emotion"] == "normal":  # AI hay để normal (mặt cười) cho câu mệt mỏi/hoảng sợ
             low = f" {text.lower()} "
             if any(w in low for w in EMO_WORDS["sad"]):
@@ -3923,16 +4014,82 @@ def normalize_story(data) -> dict:
     for i, sc in enumerate(shots):  # dùng lại tranh: trỏ về tranh gốc
         if sc["same_as"] >= 0 and shots[sc["same_as"]]["same_as"] >= 0:
             sc["same_as"] = shots[sc["same_as"]]["same_as"]
-    balance_shots(shots)
+    is_long = any(sc["chapter"] for sc in shots)
+    if is_long:
+        balance_shots(shots, LONG_INSERT_SHARE, strict=True)
+    else:
+        balance_shots(shots)
     genre = str(data.get("genre") or "").strip().lower()
     return {"title": str(data.get("title") or "").strip(), "genre": genre if genre in GENRES else "",
-            "characters": chars, "char_tag": chars[0]["tag"], "shots": shots[:STORY_MAX_SHOTS], "story": True}
+            "characters": chars, "char_tag": chars[0]["tag"], "shots": shots[:LONG_MAX_SHOTS if is_long else STORY_MAX_SHOTS],
+            "story": True}
+
+
+def generate_long_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "",
+                        length: str = "10", log=print) -> dict:
+    """Truyện 10-20 phút: dàn ý trước, rồi viết lần lượt từng phần theo dàn ý và nối vào phần vừa viết."""
+    n = LONG_CHAPTERS[length]
+    ask = f"Bối cảnh: {setting_name}.\nChủ đề / nội dung: {topic}\n{hint}"
+    for last in (False, True):
+        plan = llm_json(OUTLINE_PROMPT.format(n=n), ask + "\nViết dàn ý JSON.", api_key, base_url, model)
+        chapters = [c for c in plan.get("chapters") or [] if isinstance(c, dict)][:n]
+        if len(chapters) == n and plan.get("characters"):
+            break
+        if last:
+            raise LLMError("AI viết không lập được dàn ý đủ phần")
+    system = (STORY_PROMPT.replace(STORY_SIZE_LINE, f"{LONG_SIZE}, chỉ cho phần đang viết")
+              .replace("ít nhất 70% số khung", "ít nhất 80% số khung").replace("tối đa 30%", "tối đa 20%"))
+    base = {"title": plan.get("title"), "genre": plan.get("genre"), "characters": plan["characters"]}
+    shots, tail = [], ""
+    for k, ch in enumerate(chapters, 1):
+        rules = [f"Dàn ý cả truyện:\n{json.dumps(plan, ensure_ascii=False)}",
+                 f"Bây giờ chỉ viết PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}",
+                 "Giữ nguyên title, characters trong dàn ý. place chỉ lấy đúng nguyên văn một câu trong places. "
+                 "Bám dàn ý, không kể trước chuyện của phần sau, không để lộ bí mật sớm. Mỗi câu là một chi tiết mới, "
+                 "không lặp ý, không tóm tắt lại.",
+                 "Mỗi câu 10-14 từ. Chỉ dùng lại tranh trong kho khi tranh vẽ đúng điều câu đó nói; không đúng thì viết "
+                 "image mới. Không dùng một tranh quá hai lần trong truyện."]
+        if tail:
+            rules.append(f"Lời kể ngay trước đó (viết nối liền mạch, không lặp lại):\n{tail}")
+        rules.append("Đây là phần cuối của video: trả lời các câu hỏi đã gài, rồi kết đúng như yêu cầu ở trên "
+                     "(không nói gì về tập sau thì kết trọn vẹn), câu cuối cùng kêu gọi theo dõi." if k == n else
+                     "Phần này CHƯA hết truyện: kết phần bằng đúng chỗ bỏ lửng trong dàn ý. Không kêu gọi theo dõi, "
+                     "không nói 'phần sau', 'phần tiếp theo'.")
+        for last in (False, True):
+            part = llm_json(system, ask + "\n" + "\n".join(rules) + "\nViết JSON theo đúng cấu trúc.", api_key, base_url,
+                            model)
+            got = [x for x in part.get("shots") or [] if isinstance(x, dict) and str(x.get("text") or "").strip()]
+            if len(got) >= 25 or last:
+                break
+        if not got:
+            raise LLMError(f"AI viết để trống phần {k}")
+        got = story_to_raw(normalize_story({**base, "shots": [dict(got[0], chapter=ch.get("title") or f"Phần {k}"),
+                                                              *got[1:]]}))["shots"]
+        shots += shift_same_as(got, len(shots))
+        tail = " ".join(x["text"] for x in got[-14:])
+        log(f"Đã viết phần {k}/{n}: {len(got)} câu", flush=True)
+    return normalize_story({**base, "shots": shots})
+
+
+def shift_same_as(shots: list, by: int, size: int = None) -> list:
+    """Dời số thứ tự tranh dùng lại khi cắt hoặc ghép các phần; trỏ ra ngoài phần thì bỏ."""
+    out = []
+    for sc in shots:
+        j = sc.get("same_as", -1)
+        j = j + by if j >= 0 else -1
+        out.append(dict(sc, same_as=j if j >= 0 and (size is None or j < size) else -1))
+    return out
+
+
+def chapter_starts(shots: list) -> list:
+    """Vị trí câu đầu của từng phần. Video ngắn không chia phần: chỉ có [0]."""
+    return sorted({0} | {i for i, sc in enumerate(shots) if sc.get("chapter")})
 
 
 def story_to_raw(story: dict) -> dict:
     """Ngược lại normalize_story: trả về đúng cấu trúc JSON mà AI viết, để lưu, sửa rồi đọc lại không mất gì."""
     keep = ("speaker", "emotion", "highlight", "cast", "kind", "place", "poses", "image", "same_as", "reuse",
-            "time_label", "sign", "events")
+            "time_label", "sign", "events", "chapter")
     return {"title": story["title"], "genre": story["genre"],
             "characters": [{"name": c["name"], "gender": c["gender"], "age": c["age"], "look": c.get("desc", "")}
                            for c in story["characters"]],
@@ -3963,16 +4120,25 @@ EMO_WORDS = {"sad": ("mệt", "mỏi", "kiệt sức", "uể oải", "buồn", "
              "shock": ("hoảng", "giật mình", "khựng", "sững", "toát mồ hôi", "lạnh sống lưng", "tái mặt", "run ")}
 
 
-def balance_shots(shots: list):
-    """AI hay cho quá nhiều tranh tĩnh: đổi bớt khung có nhân vật thành cảnh động (nhân vật cử động trên nền)."""
+def balance_shots(shots: list, share: float = None, strict: bool = False):
+    """AI hay cho quá nhiều tranh tĩnh: đổi bớt khung có nhân vật thành cảnh động (nhân vật cử động trên nền).
+    strict: đổi cả khung đồ vật cho tới khi không quá giới hạn (video dài, đỡ phải vẽ cả trăm tranh)."""
     places = [sc["place"] if sc["kind"] == "scene" else "" for sc in shots]
     if not any(places):
         return
     referenced = {sc["same_as"] for sc in shots if sc["same_as"] >= 0}
-    limit = int(len(shots) * MAX_INSERT_SHARE)
+    limit = int(len(shots) * (MAX_INSERT_SHARE if share is None else share))
     inserts = [i for i, sc in enumerate(shots) if sc["kind"] == "insert"]
-    extra = len(inserts) - limit
-    if extra <= 0:
+    worn = []  # video dài: cùng một tranh trong kho hiện lần thứ ba trở đi thì đổi thành cảnh động
+    if strict:
+        used = {}
+        for i in inserts:
+            key = shots[i]["reuse"]
+            used[key] = used.get(key, 0) + 1
+            if key and used[key] > 2 and i not in referenced:
+                worn.append(i)
+    extra = len(inserts) - len(worn) - limit
+    if extra <= 0 and not worn:
         return
     def rank(i):  # chân dung nhân vật đổi trước, cận cảnh bàn tay/đồ vật đổi sau
         img = shots[i]["image"].lower()
@@ -3980,17 +4146,24 @@ def balance_shots(shots: list):
                 else 2, i)
     cands = sorted((i for i in inserts if shots[i]["cast"] and i not in referenced
                     and shots[i]["same_as"] < 0 and not shots[i]["reuse"]), key=rank)
+    if strict:
+        rest = [i for i in inserts if i not in cands and i not in referenced and not shots[i]["reuse"]]
+        step = max(1, len(rest) // max(1, extra - len(cands))) if extra > len(cands) else 1
+        cands += rest[::step]  # rải đều cả video
     last_pose = {}
     pose_at = []
     for sc in shots:
         if sc["kind"] == "scene":
             last_pose.update(sc["poses"])
         pose_at.append(dict(last_pose))
-    for i in cands[:extra]:
+    for i in worn + cands[:max(0, extra)]:
         sc = shots[i]
         prev = next((places[j] for j in range(i, -1, -1) if places[j]), "")
         place = prev or next(p for p in places[i:] if p)
-        sc["kind"], sc["place"], sc["image"] = "scene", place, ""
+        sc["kind"], sc["place"], sc["image"], sc["same_as"], sc["reuse"] = "scene", place, "", -1, ""
+        if not sc["cast"]:  # khung đồ vật: cho nhân vật của cảnh gần nhất đứng kể tiếp
+            near = [j for j in (*range(i - 1, -1, -1), *range(i + 1, len(shots))) if places[j] and shots[j]["cast"]]
+            sc["cast"] = list(shots[near[0]]["cast"]) if near else []
         sc["poses"] = {n: pose_at[i].get(n, "stand") for n in sc["cast"]}
 
 
@@ -4299,7 +4472,7 @@ class ShotRenderer:
             sx, sy = self.rng.uniform(-a, a), self.rng.uniform(-a, a)
         x0 = min(max(0.0, (W - cw) / 2 + sx), W - cw)
         y0 = min(max(0.0, (H - ch) * 0.45 + sy), H - ch)
-        img = self.img.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
+        img = zoom_box(self.img, x0, y0, cw, ch)
         return self.overlay(img, t)
 
 
@@ -4388,7 +4561,7 @@ def story_cast(story: dict, sc: dict, ai_sets: dict) -> list:
     return out
 
 
-def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers: int = 4) -> list:
+def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list:
     """Đọc giọng cho mọi câu cùng lúc (chạy song song với lúc vẽ tranh). Trả về mốc chữ của từng câu."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -4401,9 +4574,16 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice, workers
             return tts(sc["voice_text"], voice, audio, sc["emotion"], shot=sc) or []
         if tts is synth_voice:
             v, shift = speaker_voice(story, sc, voice)
-            return synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift) or []
+            for wait in (20, 60, 0):  # video dài có hàng trăm câu: nghẽn một lúc thì chờ rồi đọc tiếp
+                try:
+                    return synth_voice(sc["voice_text"], v, audio, sc["emotion"], pitch_shift=shift) or []
+                except EdgeTTSError:
+                    if not wait:
+                        raise
+                    time.sleep(wait)
         return tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
-    with ThreadPoolExecutor(max_workers=workers) as ex:
+    # Edge trả lời mỗi câu 5-15 giây nhưng nhận 20 câu cùng lúc vẫn ổn (đo 22/12/2026); dịch vụ khác thì gửi ít hơn
+    with ThreadPoolExecutor(max_workers=16 if tts is synth_voice else 4) as ex:
         return list(ex.map(one, range(len(story["shots"]))))
 
 
@@ -4466,15 +4646,33 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
         return clip, sfx_, kind, dur
 
     clips, emos, sfx = [], [], []
-    with ThreadPoolExecutor(max_workers=3) as ex:  # dựng nhiều câu cùng lúc
+    with ThreadPoolExecutor(max_workers=max(3, os.cpu_count() or 1)) as ex:  # dựng nhiều câu cùng lúc
         for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build, jobs)):
             clips.append(clip)
             sfx.append(sfx_)
             emos.append(shots[i]["emotion"])
+            if i % 10 == 9:
+                progress(f"đang dựng hình {i + 1}/{len(shots)} câu")
             log(f"Khung {i + 1}/{len(shots)} ({'cảnh động' if kind == 'scene' else 'tranh'}): {dur:.1f}s")
     final = os.path.join(workdir, "final.mp4")
-    concat_videos(clips, final, workdir, emos, music_on=music_on, genre=story.get("genre") or "", log=log,
-                  scene_sfx=sfx, xfade=0.06, music_pick=music_pick)
+    starts = chapter_starts(shots)
+    if len(starts) == 1:
+        concat_videos(clips, final, workdir, emos, music_on=music_on, genre=story.get("genre") or "", log=log,
+                      scene_sfx=sfx, xfade=0.06, music_pick=music_pick)
+        return final
+    sections, at = [], 0.0  # video dài: ghép từng phần rồi nối lại, để RAM và ổ đĩa không tăng theo độ dài
+    for k, (a, b) in enumerate(zip(starts, starts[1:] + [len(shots)])):
+        progress(f"đang ghép phần {k + 1}/{len(starts)}")
+        out = os.path.join(workdir, f"section_{k:02d}.mp4")
+        concat_videos(clips[a:b], out, workdir, emos[a:b], music_on=music_on, genre=story.get("genre") or "", log=log,
+                      scene_sfx=sfx[a:b], xfade=0.06, music_pick=music_pick, music_at=at, draft=True)
+        at += media_duration(out)
+        sections.append(out)
+        for f in [*clips[a:b], os.path.join(workdir, "joined.mp4"), *map(str, Path(workdir).glob("join_*.mp4"))]:
+            Path(f).unlink(missing_ok=True)
+    join_sections(sections, final, workdir)
+    for f in sections:
+        Path(f).unlink(missing_ok=True)
     return final
 
 
@@ -4763,6 +4961,7 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
                 tts = synth_voice
         else:
             tts = make_tts(job, log=tts_log.append)
+        progress("đang vẽ ảnh và đọc giọng")
         with ThreadPoolExecutor(max_workers=1) as ex:  # đọc giọng trong lúc chờ vẽ tranh
             f_voice = ex.submit(story_voices, story, voice, wd, tts)
             images, places, ai_sets = draw_story_assets(story, tp_key, tp_service, wd, log=logs.append,
@@ -4783,6 +4982,8 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
                                  places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "")
         notes += tts_log
+        progress("đang nén và gửi video")
+        final = fit_telegram(final, wd, notes.append, always=len(chapter_starts(story["shots"])) > 1)
         size_mb = os.path.getsize(final) / 1024 / 1024
         dur = media_duration(final)
         reused = len([s_ for s_ in story["shots"] if s_.get("reuse")])

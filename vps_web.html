@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115"><title>Video kể chuyện 2D</title>
+<script src="tg.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0f1115;--card:#1a1d24;--in:#11141a;--line:#2b303b;--txt:#e8eaf0;--mut:#9aa3b2;--acc:#ff3b6b;--on:#2a1620}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+.lb{display:block;font-size:13px;color:var(--mut);margin:14px 0 6px}.lb:first-child{margin-top:0}
+h1{font-size:22px;margin:4px 0 2px}p.sub{color:var(--mut);margin:0 0 16px;font-size:14px}
+textarea,select,input{width:100%;background:var(--in);color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit}
+textarea{min-height:110px;resize:vertical;display:block}textarea.s{min-height:76px}
+textarea:focus,select:focus,input:focus{outline:0;border-color:var(--acc)}
+button{font:inherit;color:var(--txt);background:var(--in);border:1px solid var(--line);border-radius:12px;padding:11px 8px;min-height:46px;cursor:pointer}
+button:active{opacity:.7}button:disabled{opacity:.5}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.on{border-color:var(--acc);background:var(--on);color:#fff;font-weight:600}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;width:100%;min-height:52px}
+.sec{background:#2b303b;border-color:#2b303b}
+.link{background:none;border:0;color:var(--mut);min-height:40px;padding:8px}
+.g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+.seg button{font-size:14px}.seg small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.act{margin-top:14px}
+.chs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin:0 -14px;padding-inline:14px}
+.chs button{flex:none;width:92px;padding:6px 4px;font-size:13px;position:relative;overflow-wrap:anywhere}
+.chs img{display:block;width:100%;height:92px;object-fit:contain;background:#ece4d6;border-radius:8px;margin-bottom:4px}
+.chs .bg img{object-fit:cover}
+.chs i{position:absolute;top:2px;right:2px;background:var(--acc);border-radius:99px;width:22px;height:22px;font:700 13px/22px system-ui;color:#fff}
+.hint{font-size:13px;color:var(--mut);margin:8px 0 0}
+h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}.top{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.idea{width:100%;text-align:left;margin-top:8px;padding:12px;display:block;font-size:15px}.idea b{display:block}.idea em{display:block;color:#ffb3c5;font-style:normal;margin:2px 0}.idea span{color:var(--mut);font-size:14px}
+ol{margin:10px 0;padding:0;list-style:none;font-size:15px;max-height:46vh;overflow-y:auto;border-block:1px solid var(--line)}
+li{display:flex;gap:10px;padding:7px 0}li>span:first-child{color:var(--mut);min-width:24px;text-align:right;font-variant-numeric:tabular-nums}
+li.ch{font-weight:700;color:#ffb3c5}.who{color:#ffb3c5}
+.warn{color:#ffb86b;font-size:14px;margin:8px 0}
+.busy{display:flex;gap:10px;align-items:center;color:var(--mut);font-size:15px;margin-top:8px}
+.busy::before{content:"";width:16px;height:16px;flex:none;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.busy::before{animation-duration:4s}}
+video{width:100%;max-height:62vh;background:#000;border-radius:12px;display:block;margin:8px 0}
+.empty{text-align:center;color:var(--mut);padding:36px 12px}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:2}
+nav button{flex:1;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
+nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px;margin-left:5px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:488px;background:#fff;color:#111;border-radius:12px;padding:12px 14px;font-size:15px;z-index:3}
+details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2px}
+</style></head><body>
+<main id="app" hidden>
+  <div id="job"></div>
+  <section id="p-new">
+    <h1>Video kể chuyện 2D</h1><p class="sub">Dọc 1080×1920 cho TikTok / Shorts. Gửi xong có thể đóng app, video sẽ về Telegram.</p>
+    <div class="card">
+      <label class="lb" for="text">Chủ đề / nội dung câu chuyện</label>
+      <textarea id="text" maxlength="6000" placeholder="VD: Cô công nhân bị tổ trưởng chèn ép, cuối tháng phát hiện ra sự thật bất ngờ..."></textarea>
+      <button class="sec" id="b-ideas" style="width:100%;margin-top:8px">Chưa có ý? Gợi ý 5 ý tưởng</button>
+      <div id="opts" style="padding-top:14px"></div>
+    </div>
+    <div class="card"><div id="chars"></div>
+      <div id="lib"></div>
+      <details><summary>+ Tạo nhân vật mới</summary>
+        <label class="lb" for="c-name">Tên</label><input id="c-name" maxlength="24" placeholder="VD: Minh">
+        <span class="lb">Giới tính</span><div id="c-gender"></div>
+        <label class="lb" for="c-age">Tuổi</label><input id="c-age" inputmode="numeric" maxlength="3" placeholder="25">
+        <label class="lb" for="c-desc">Ngoại hình, quần áo</label><textarea id="c-desc" class="s" maxlength="600" placeholder="VD: tóc đen ngắn, áo len xanh dương cổ chữ V, quần jean, đeo balo xanh lá"></textarea>
+        <button class="sec act" id="b-char" style="width:100%">Tạo nhân vật</button><p class="hint" id="c-hint"></p>
+      </details>
+      <details><summary>Ảnh nền của bạn (không bắt buộc)</summary>
+        <div id="bgs"></div>
+        <label class="lb" for="b-name">Đây là chỗ nào?</label><input id="b-name" maxlength="60" placeholder="VD: phòng trọ nhỏ có cửa sổ">
+        <label class="lb" for="b-file">Ảnh</label><input id="b-file" type="file" accept="image/*">
+        <button class="sec act" id="b-bg" style="width:100%">Tải ảnh nền lên</button>
+        <p class="hint">AI sẽ ưu tiên dùng ảnh này khi truyện có cảnh ở nơi đó. Nên chọn ảnh dọc, không có người.</p>
+      </details>
+    </div>
+    <div class="g"><button class="pri" id="b-auto">Tạo video</button><button class="sec" id="b-write">Viết kịch bản cho mình duyệt trước</button></div>
+    <p class="hint">"Tạo video" làm luôn không cần duyệt và tính tiền vẽ ảnh mới. Duyệt trước thì bạn xem được lời kể và số tiền rồi mới làm.</p>
+  </section>
+  <section id="p-drafts" hidden><div id="drafts"></div></section>
+  <section id="p-videos" hidden><div id="videos"></div></section>
+</main>
+<div id="gate" class="empty">Đang mở...</div>
+<nav id="nav" hidden role="tablist">
+  <button role="tab" data-p="new">Tạo mới</button><button role="tab" data-p="drafts">Kịch bản<b hidden></b></button><button role="tab" data-p="videos">Video<b hidden></b></button>
+</nav>
+<div id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const tg=window.Telegram&&window.Telegram.WebApp;
+const has=v=>tg&&tg.isVersionAtLeast&&tg.isVersionAtLeast(v);
+try{tg.ready();tg.expand();if(has("6.1")){tg.setHeaderColor("#0f1115");tg.setBackgroundColor("#0f1115")}if(has("7.7"))tg.disableVerticalSwipes()}catch(e){}
+
+// Dựng phần tử: h("button",{class:"x",onclick:f},"chữ",phần tử...). Chữ luôn là textContent nên lời AI viết không thành mã.
+function h(tag,at,...kids){
+  const e=document.createElement(tag);
+  for(const k in at||{}){const v=at[k]; if(k.startsWith("on"))e[k]=v; else if(v===true)e.setAttribute(k,""); else if(v!==false&&v!=null)e.setAttribute(k,v)}
+  e.append(...kids.flat().filter(x=>x!=null&&x!==false)); return e;
+}
+let S=null,OPTS=null,V="",TOKEN="",tab="new",busy=false,timer=0,fails=0,toastT=0;
+const EDIT={};   // chữ đang gõ dở ở ô sửa của từng kịch bản
+
+function toast(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$("toast").hidden=true,4000)}
+function ask(t){return new Promise(ok=>{if(has("6.2"))tg.showConfirm(t,ok);else ok(confirm(t))})}
+function money(n){return String(n).replace(/\B(?=(\d{3})+$)/g,".")+"đ"}
+
+function initData(){
+  if(tg&&tg.initData)return tg.initData;
+  const d=new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+  try{if(d)sessionStorage.setItem("init",d);return d||sessionStorage.getItem("init")||""}catch(e){return d||""}
+}
+async function post(path,body){
+  let r;
+  try{r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-Session":TOKEN},body:JSON.stringify(body)})}
+  catch(e){throw new Error("Mất kết nối. Nếu lâu không lại được, bạn đóng app rồi bấm \"Mở app\" lần nữa.")}
+  let j; try{j=await r.json()}catch(e){throw new Error("Địa chỉ đã đổi, bạn đóng app rồi bấm \"Mở app\" lần nữa.")}
+  if(!r.ok)throw Object.assign(new Error(j.error||"Có lỗi"),{code:r.status});
+  return j;
+}
+async function login(){TOKEN=(await post("api/login",{init:initData()})).token}
+async function api(path,body){
+  try{return await post(path,body)}
+  catch(e){if(e.code!==401)throw e; await login(); return post(path,body)}
+}
+async function refresh(){
+  clearTimeout(timer);
+  if(document.hidden)return;
+  try{if(!busy)take(await api("api/state",{v:V}));fails=0}
+  catch(e){if(++fails===3)toast(e.message)}
+  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.drafts.some(d=>d.busy));
+  clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
+}
+document.addEventListener("visibilitychange",refresh);
+function take(st){if(st.v===V)return;if(!st.opts)return;V=st.v;S=st;OPTS=OPTS||S.opts;draw()}
+async function act(path,body,done){
+  if(busy)return; busy=true; document.body.style.pointerEvents="none";
+  try{take(await api(path,body));if(done)done();try{tg.HapticFeedback.impactOccurred("light")}catch(e){}}
+  catch(e){toast(e.message)}
+  finally{busy=false;document.body.style.pointerEvents="";refresh()}
+}
+
+// --- các lựa chọn, dùng chung cho ô tạo mới và từng kịch bản
+function seg(list,value,pick,cls){
+  return h("div",{class:"g seg "+cls},list.map(([v,name])=>{
+    const m=/^(.*?)\s*\((.*)\)$/.exec(name);
+    return h("button",{type:"button",class:v===value&&"on","aria-pressed":String(v===value),onclick:()=>pick(v)},m?m[1]:name,m&&h("small",{},m[2]))}));
+}
+function optsUI(o,change,parts,auto){
+  const out=[],lb=t=>out.push(h("span",{class:"lb"},t)),set=x=>change(Object.assign({},o,x));
+  if(parts.includes("setting")){lb("Bối cảnh");out.push(seg(Object.entries(S.settings),o.setting||"auto",v=>set({setting:v}),"g3"))}
+  lb("Giọng kể");out.push(seg(Object.entries(S.voices),o.voice,v=>set({voice:v}),"g3"));
+  if(auto&&o.voice==="auto")out.push(h("p",{class:"hint"},auto));
+  if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
+    if(+o.length)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu và cần vẽ nhiều ảnh hơn."))}
+  if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"))}
+  lb("Nhạc nền");
+  const sel=h("select",{"aria-label":"Nhạc nền",onchange:e=>set({music:e.target.value})},S.musics.map(([v,n])=>h("option",{value:v},n)));
+  sel.value=S.musics.some(m=>m[0]===o.music)?o.music:"auto";out.push(sel);
+  if(parts.includes("chars")&&S.chars.length)out.push(...charsUI(o,set));
+  return out;
+}
+function charsUI(o,set){
+  const on=o.chars.filter(c=>S.chars.some(x=>x.id===c));
+  return [h("span",{class:"lb"},on.length?"Nhân vật (số 1 là nhân vật chính)":"Nhân vật: AI tự chọn, hoặc bạn chọn tối đa 3"),
+    h("div",{class:"chs"},S.chars.map(c=>{
+      const i=on.indexOf(c.id);
+      return h("button",{type:"button",class:i>=0&&"on","aria-pressed":String(i>=0),onclick:()=>{
+        if(i<0&&on.length>=3)return toast("Chọn tối đa 3 nhân vật.");
+        set({chars:i<0?[...on,c.id]:on.filter(x=>x!==c.id)})}},
+        h("img",{src:c.img,alt:"",loading:"lazy"}),c.name,h("small",{class:"hint",style:"display:block;margin:0"},[c.gender,c.age&&c.age+" tuổi"].filter(Boolean).join(", ")),i>=0&&h("i",{},String(i+1)))}))];
+}
+const rank=k=>+k||["ngan","vua","dai"].indexOf(k)-10;
+function swap(box,kids){const old=box.querySelector(".chs"),x=old?old.scrollLeft:0;box.replaceChildren(...kids);const n=box.querySelector(".chs");if(n)n.scrollLeft=x}
+function drawOpts(){
+  const change=o=>{OPTS=o;drawOpts()};
+  swap($("opts"),optsUI(OPTS,change,["setting","length","series"]));
+  const on=OPTS.chars.map(id=>S.chars.find(c=>c.id===id)).filter(Boolean),only=on.length===1&&on[0];
+  swap($("chars"),S.chars.length?[...charsUI(OPTS,x=>change(Object.assign({},OPTS,x))),
+    only&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá hẳn nhân vật "+only.name+"? Lần sau cần thì phải vẽ lại."))act("api/library",{action:"del_char",id:only.id})}},"Xoá nhân vật "+only.name)].filter(Boolean)
+    :[h("p",{class:"hint",style:"margin:0"},"Chưa có nhân vật nào được lưu. AI sẽ tự vẽ nhân vật mới khi làm video.")]);
+  swap($("bgs"),S.bgs.length?[h("p",{class:"hint"},"Chạm vào ảnh để xoá."),h("div",{class:"chs"},S.bgs.map(b=>h("button",{type:"button",class:"bg",onclick:async()=>{if(await ask("Xoá ảnh nền "+b.name+"?"))act("api/library",{action:"del_bg",id:b.id})}},h("img",{src:b.img,alt:""}),b.name)))]:[]);
+}
+let GENDER="male";
+function drawGender(){$("c-gender").replaceChildren(seg([["male","Nam"],["female","Nữ"]],GENDER,v=>{GENDER=v;drawGender()},"g2"))}
+drawGender();
+$("b-char").onclick=()=>{
+  if(!$("c-name").value.trim()){toast("Bạn nhập tên nhân vật nhé.");return $("c-name").focus()}
+  act("api/library",{action:"char",name:$("c-name").value,gender:GENDER,age:$("c-age").value,desc:$("c-desc").value},()=>{$("c-name").value=$("c-age").value=$("c-desc").value=""})};
+async function shrink(file){   // thu ảnh về cỡ video ngay trên điện thoại cho nhẹ
+  const im=new Image(),url=URL.createObjectURL(file);
+  try{im.src=url;await im.decode()}catch(e){throw new Error("Không đọc được ảnh này, bạn thử ảnh khác nhé.")}finally{URL.revokeObjectURL(url)}
+  const k=Math.min(1,Math.max(1080/im.width,1920/im.height)),c=document.createElement("canvas");
+  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+  const data=c.toDataURL("image/jpeg",.88).split(",")[1]; if(data.length>38e5)throw new Error("Ảnh quá lớn, bạn cắt bớt rồi thử lại nhé."); return data;
+}
+$("b-bg").onclick=async()=>{
+  const f=$("b-file").files[0];
+  if(!f||!$("b-name").value.trim())return toast("Bạn chọn ảnh và ghi đó là chỗ nào nhé.");
+  try{const data=await shrink(f);act("api/library",{action:"bg",name:$("b-name").value,data},()=>{$("b-name").value=$("b-file").value=""})}catch(e){toast(e.message)}};
+
+// --- danh sách: chỉ dựng lại thẻ nào có thay đổi, để không mất video đang phát hay chỗ đang cuộn
+function list(box,items,make,empty){
+  const old=box._k||new Map(),now=new Map(),els=[];
+  for(const [key,data] of items){
+    const js=JSON.stringify(data),was=old.get(key);
+    const el=was&&was.js===js?was.el:make(data);
+    if(was&&was.el!==el){const a=was.el.querySelector("ol"),b=el.querySelector("ol");if(a&&b)el._scroll=[b,a.scrollTop]}
+    now.set(key,{js,el});els.push(el)}
+  if(!els.length&&empty)els.push(h("div",{class:"empty"},empty));
+  box._k=now;
+  if(els.length!==box.children.length||els.some((e,i)=>box.children[i]!==e)){
+    const keep=new Set(els);[...box.children].forEach(c=>keep.has(c)||c.remove());
+    els.forEach((e,i)=>{if(box.children[i]!==e)box.insertBefore(e,box.children[i]||null)})}
+  els.forEach(e=>{if(e._scroll){e._scroll[0].scrollTop=e._scroll[1];delete e._scroll}});
+}
+const BUSY={ideas:"Đang nghĩ ý tưởng, khoảng 1-2 phút...",edit:"Đang sửa kịch bản, khoảng 1-2 phút..."};
+function draftCard(d){
+  const go=(action,arg,done)=>act("api/draft",{n:d.n,action,arg},done);
+  const setOpts=o=>act("api/draft",{n:d.n,action:"opts",opts:o});
+  const c=h("div",{class:"card"}),drop=h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ mục này?"))go("drop")}},"Bỏ");
+  const head=t=>c.append(h("div",{class:"top"},h("h2",{},t),!d.busy&&drop));
+  const short=d.text.length>140?d.text.slice(0,140)+"...":d.text;
+  head(d.stage==="script"?d.title:d.stage==="next"?d.name:short);
+  if(d.note)c.append(h("p",{class:"warn"},d.note));
+  if(d.busy){
+    c.append(h("div",{class:"busy"},BUSY[d.busy]||(+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
+      h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn."),h("button",{class:"link",onclick:()=>go("stop")},"Dừng"));
+    return c}
+  const more=(parts,auto)=>{const b=h("div");swap(b,optsUI(d.opts,setOpts,parts,auto));return b};
+  if(d.stage==="ideas"){
+    c.append(h("p",{class:"hint"},"Chạm vào ý bạn thích để viết kịch bản."),
+      ...d.ideas.map((x,i)=>h("button",{class:"idea",onclick:()=>go("pick",i)},h("b",{},x.title),x.hook&&h("em",{},"\""+x.hook+"\""),h("span",{},x.idea))),
+      h("button",{class:"sec act",style:"width:100%",onclick:()=>go("ideas")},"5 ý tưởng khác"),
+      fold("o"+d.n,"Độ dài, giọng, nhạc, nhân vật",more(["length","series","chars"])));
+  }else if(d.stage==="script"){
+    const cost=d.new_images?`Cần vẽ mới khoảng ${d.new_images} ảnh, tốn khoảng ${money(d.cost)}`+(d.new_chars.length?`, tính cả nhân vật mới: ${d.new_chars.join(", ")}`:""):"Dùng lại hình đã có, không tốn tiền vẽ ảnh";
+    let part=0;
+    c.append(h("p",{class:"hint"},`${d.shots.length} câu. ${cost}.`),
+      h("ol",{},d.shots.flatMap((s,i)=>[s.c&&h("li",{class:"ch"},h("span",{}),`Phần ${++part}: ${s.c}`),
+        h("li",{},h("span",{},String(i+1)),h("span",{},s.s&&h("span",{class:"who"},s.s+": "),s.t))])),
+      h("button",{class:"pri",onclick:()=>go("go",null,()=>show("new"))},"Làm video"));
+    const ta=h("textarea",{class:"s","aria-label":"Điều muốn sửa",maxlength:2000,placeholder:"VD: câu 3: Sếp nhìn đồng hồ rồi thở dài.\nHoặc: bỏ câu 7, đoạn kết bất ngờ hơn",oninput:e=>EDIT[d.n]=e.target.value});
+    ta.value=EDIT[d.n]||"";
+    c.append(fold("e"+d.n,"Sửa kịch bản",h("div",{class:"g"},ta,h("div",{class:"g g2"},
+        h("button",{class:"sec",onclick:()=>ta.value.trim()?go("edit",ta.value,()=>{delete EDIT[d.n]}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
+        h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Bản hiện tại sẽ mất."))go("write")}},"Viết bản khác")))),
+      fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.voices[d.auto_voice].toLowerCase()+(d.main?", theo "+d.main:""))));
+  }else if(d.stage==="next"){
+    c.append(h("p",{class:"hint"},`Đã xong tập ${d.ep-1}. Viết tiếp tập ${d.ep} không?`),
+      h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},`Viết tập ${d.ep}`),
+        h("button",{class:"sec",onclick:()=>go("last")},`Viết tập ${d.ep} và kết thúc truyện`)),
+      fold("o"+d.n,"Độ dài, giọng, nhạc, nhân vật",more(["length","chars"])));
+  }else{
+    c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},"Viết kịch bản"),
+        h("button",{class:"sec",onclick:()=>go("ideas")},"Gợi ý 5 ý tưởng")),
+      fold("o"+d.n,"Độ dài, giọng, nhạc, nhân vật",more(["length","series","chars"])));
+  }
+  return c;
+}
+const OPEN=new Set();
+function fold(key,title,body){return h("details",{open:OPEN.has(key),ontoggle:e=>OPEN[e.target.open?"add":"delete"](key)},h("summary",{},title),body)}
+
+async function copy(t){
+  try{await navigator.clipboard.writeText(t)}
+  catch(e){const a=h("textarea",{readonly:true,style:"position:fixed;top:0;opacity:0"});a.value=t;document.body.append(a);a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand("copy");a.remove();if(!ok)return toast("Máy không cho chép tự động.")}
+  toast("Đã chép.");
+}
+function download(v){
+  const url=new URL(v.src+"&dl=1",location.href).href;
+  if(has("8.0"))tg.downloadFile({url,file_name:"video-"+v.id+".mp4"}); else if(tg&&tg.initData)tg.openLink(url); else location.href=url;
+}
+function videoCard(v){
+  const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
+  return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
+    h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
+    h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.title)},"Chép tiêu đề"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),
+    h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
+}
+function jobCard(j){
+  const t=h("span");const tick=()=>{t.textContent=`${j.step||"Đang chuẩn bị"} (${Math.max(0,Math.floor((Date.now()/1000-j.started)/60))} phút)`};
+  tick();const c=h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Đang làm: "+j.title),
+    h("button",{class:"link",onclick:async()=>{if(await ask("Dừng video đang làm? Kịch bản vẫn được giữ lại."))act("api/job",{action:"stop",started:j.started})}},"Dừng")),
+    h("div",{class:"busy"},t));
+  const id=setInterval(()=>c.isConnected?tick():clearInterval(id),15000);
+  return c;
+}
+function draw(){
+  drawOnce();
+  list($("job"),[...(S.job?[["job",S.job]]:[]),...S.queue.map((q,i)=>["q"+q.id,{...q,i}])],x=>x.started?jobCard(x):
+    h("div",{class:"card top"},h("span",{},`Chờ tới lượt ${x.i+1}: ${x.title}`),h("button",{class:"link",onclick:()=>act("api/job",{action:"unqueue",id:x.id})},"Bỏ ra")));
+  $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
+  list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));
+  list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
+  list($("videos"),S.videos.map(v=>[v.id,v]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+  const n=document.querySelectorAll("nav b");
+  [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
+}
+let optKey="";
+function drawOnce(){const k=JSON.stringify([S.chars,S.musics,S.bgs]);if(k!==optKey){optKey=k;drawOpts()}}
+function show(p){
+  tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===p;b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=!on}
+  scrollTo(0,0);
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.p));
+function create(action){
+  const text=$("text").value.trim();
+  if(!text&&action!=="ideas"){toast("Bạn nhập ý tưởng trước nhé.");return $("text").focus()}
+  act("api/new",{action,text,opts:OPTS},()=>{$("text").value="";show("drafts")});
+}
+$("b-write").onclick=()=>create("write");$("b-ideas").onclick=()=>create("ideas");
+$("b-auto").onclick=async()=>{if(!$("text").value.trim()||await ask("Làm luôn không cần duyệt kịch bản? Tiền vẽ ảnh sẽ được tính ngay khi làm."))create("auto")};
+(async()=>{
+  try{await login();take(await api("api/state",{v:""}));$("gate").hidden=true;$("app").hidden=$("nav").hidden=false;show("new");refresh()}
+  catch(e){$("gate").textContent=e.message}
+})();
+</script></body></html>
