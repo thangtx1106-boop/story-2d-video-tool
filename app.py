@@ -2561,17 +2561,20 @@ TG_MAX_MB = 49  # Telegram chỉ cho bot gửi file tới 50 MB
 
 
 def fit_telegram(path: str, workdir: str, log=print) -> str:
-    """Video dài vượt giới hạn của Telegram: nén 2 lượt cho vừa. Đủ dung lượng thì giữ nguyên 1080p."""
+    """Video dài vượt giới hạn của Telegram: nén lại cho vừa. Đủ dung lượng thì giữ nguyên 1080p."""
     if os.path.getsize(path) <= TG_MAX_MB * 1024 * 1024:
         return path
     dur = media_duration(path)
     kbps = int((TG_MAX_MB - 1.5) * 8 * 1024 * 1024 / 1000 / dur) - 72  # trừ phần tiếng 64k và vỏ file
-    out, stats = os.path.join(workdir, "fit.mp4"), os.path.join(workdir, "x264pass")
-    size = [] if kbps >= 300 else ["-vf", "scale=720:1280"]
-    video = [*size, "-c:v", "libx264", "-preset", "medium", "-tune", "animation", "-b:v", f"{kbps}k", "-pix_fmt", "yuv420p",
-             "-passlogfile", stats]
-    run_ffmpeg(["-i", path, *video, "-pass", "1", "-an", "-f", "null", os.devnull])
-    run_ffmpeg(["-i", path, *video, "-pass", "2", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out])
+    out = os.path.join(workdir, "fit.mp4")
+    for _ in range(3):
+        size = [] if kbps >= 300 else ["-vf", "scale=720:1280"]
+        run_ffmpeg(["-i", path, *size, "-c:v", "libx264", "-preset", "medium", "-tune", "animation", "-b:v", f"{kbps}k",
+                    "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out])
+        if os.path.getsize(out) <= TG_MAX_MB * 1024 * 1024:
+            break
+        kbps = int(kbps * 0.9)
     log(f"Video dài nên đã nén còn {os.path.getsize(out) / 1024 / 1024:.0f} MB để gửi được qua Telegram")
     return out
 
