@@ -238,6 +238,9 @@ def check_writer(job):
 
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
     try:
+        from openai import OpenAI
+
+        print("Model cùng loại:", app.llm_models(OpenAI(api_key=job["api_key"], base_url=job["base_url"]), job["model"]))
         t0 = time.time()
         got = story_task.ideas({"topic": "công sở"})["ideas"]
         print(f"Gợi ý ý tưởng: OK {time.time() - t0:.0f}s")

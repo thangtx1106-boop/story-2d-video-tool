@@ -168,27 +168,43 @@ class LLMError(RuntimeError):
 
 
 LLM_DEADLINE = 240  # giây tối đa cho một lần hỏi
+LLM_WAITS = (0, 3, 6, 12, 25, 40)  # nghỉ trước mỗi lần thử: nơi bán key hay báo hết chỗ trong chốc lát
+
+
+def llm_models(client, model: str) -> list:
+    """Model đang dùng, rồi các model cùng loại (vd deepseek-...-flash...) nơi bán key có, để đổi khi model này nghẽn."""
+    try:
+        ids = [m.id for m in client.with_options(timeout=20).models.list().data]
+    except Exception:
+        return [model]
+    family = model.lower().split("-")[0]
+    same = [i for i in ids if i.lower().startswith(family) and "flash" in i.lower() and i != model]
+    return [model] + (same[:3] if "flash" in model.lower() else [])
 
 
 def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, temperature: float = 0.9) -> dict:
     """Hỏi AI viết, trả về một object JSON.
 
     Nhận chữ dần (stream): câu trả lời dài mà chờ trọn gói thì nơi bán key hay cắt ngang rồi trả về rỗng.
-    Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì thử lại, lần cuối bỏ hết
-    tuỳ chọn riêng phòng khi nơi bán key không hỗ trợ.
+    Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì nghỉ rồi thử lại, lần lượt đổi
+    sang model cùng loại; nơi bán key không nhận tuỳ chọn riêng (lỗi 4xx) thì bỏ các tuỳ chọn đó.
     """
     import openai
 
     client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "disabled"}}}
-    why = ""
-    for attempt, options in enumerate((full, full, {})):
+    why, options, models = "", full, [model]
+    for attempt, wait in enumerate(LLM_WAITS):
+        time.sleep(wait)
+        if attempt == 1:
+            models = llm_models(client, model)
+        use = models[attempt % len(models)]
+        if attempt == len(LLM_WAITS) - 1:
+            options = {}
         t0, text, finish = time.time(), "", None
-        if attempt:
-            time.sleep(3)
         try:
-            with client.chat.completions.create(model=model, messages=messages, temperature=temperature, stream=True,
+            with client.chat.completions.create(model=use, messages=messages, temperature=temperature, stream=True,
                                                 **options) as chunks:
                 for ch in chunks:
                     if time.time() - t0 > LLM_DEADLINE:
@@ -201,7 +217,7 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
             data = parse_json_loose(text)
             if not isinstance(data, dict):
                 raise ValueError("trả lời sai định dạng")
-            print(f"AI viết xong sau {time.time() - t0:.0f}s, {len(text)} chữ cái", flush=True)
+            print(f"AI viết ({use}) xong sau {time.time() - t0:.0f}s, {len(text)} chữ cái", flush=True)
             return data
         except (openai.AuthenticationError, openai.PermissionDeniedError):
             raise LLMError("Key viết kịch bản sai hoặc đã hết hạn")
@@ -211,6 +227,8 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
             if e.status_code == 402:
                 raise LLMError("Key viết kịch bản đã hết tiền")
             why = f"nơi bán key báo lỗi {e.status_code}: {str(e.message)[:150]}"
+            if e.status_code in (400, 422):
+                options = {}
         except openai.APIError as e:
             why = f"nơi bán key báo lỗi: {str(e.message)[:150]}"
         except ValueError as e:
@@ -218,9 +236,9 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
                 "AI viết trả lời rỗng" if not text.strip() else f"AI viết trả lời sai định dạng ({str(e)[:80]})")
         except Exception as e:  # đứt kết nối giữa lúc đang nhận chữ
             why = f"mất kết nối tới AI viết ({type(e).__name__})"
-        print(f"AI viết lần {attempt + 1}: {why}, sau {time.time() - t0:.0f}s, nhận {len(text)} chữ cái, "
+        print(f"AI viết ({use}) lần {attempt + 1}: {why}, sau {time.time() - t0:.0f}s, nhận {len(text)} chữ cái, "
               f"kết thúc: {finish}", flush=True)
-    raise LLMError(f"{why}, đã thử 3 lần")
+    raise LLMError(f"{why}, đã thử {len(LLM_WAITS)} lần")
 
 
 def generate_script(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "") -> dict:
