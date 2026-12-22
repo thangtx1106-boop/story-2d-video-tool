@@ -19,6 +19,7 @@ import random
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -3158,9 +3159,27 @@ def _find_image_url(obj):
     return None
 
 
+TP_PARALLEL = 15  # số ảnh vẽ cùng lúc cho cả video (nhân vật + tranh + nền)
+_tp_slots = threading.BoundedSemaphore(TP_PARALLEL)
+_cut_slots = threading.BoundedSemaphore(3)  # tách nền tốn RAM, không làm quá nhiều ảnh cùng lúc
+
+
 def topapi_image(key: str, prompt: str, refs=None, aspect: str = "9:16", service: str = "auto", log=print,
                  timeout: float = 420) -> bytes:
-    """Tạo 1 ảnh qua TopAPI, chờ job xong rồi tải ảnh về (bytes)."""
+    """Tạo 1 ảnh qua TopAPI. Ghi thời gian từng ảnh ra log để biết chậm ở đâu."""
+    with _tp_slots:
+        t0 = time.time()
+        ok = False
+        try:
+            data = _topapi_image(key, prompt, refs, aspect, service, log, timeout)
+            ok = True
+            return data
+        finally:
+            print(f"TopAPI: {'xong' if ok else 'lỗi'} 1 ảnh sau {time.time() - t0:.0f}s", flush=True)
+
+
+def _topapi_image(key: str, prompt: str, refs, aspect: str, service: str, log, timeout: float) -> bytes:
+    """Gửi yêu cầu, chờ job xong rồi tải ảnh về (bytes)."""
     import base64
     import uuid
 
@@ -3176,7 +3195,7 @@ def topapi_image(key: str, prompt: str, refs=None, aspect: str = "9:16", service
         tried.add(svc)
         headers["Idempotency-Key"] = "s2d-" + uuid.uuid4().hex
         r = None
-        for attempt in range(4):
+        for attempt in range(8):
             r = requests.post(f"{TOPAPI_BASE}/public/v1/image/generate", headers=headers,
                               json=_tp_body(svc, prompt, ref_data, aspect), timeout=120)
             if r.status_code in (429, 502, 503, 504):
@@ -3434,13 +3453,14 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
                 raw = topapi_image(key, char_prompt(meta, pose), refs=refs, aspect="9:16" if pose != "lie" else "4:3",
                                    service=service, log=log)
                 (folder / f"{pose}.raw.png").write_bytes(raw)
-                cut = normalize_pose(cutout_bg(raw), pose)
+                with _cut_slots:
+                    cut = normalize_pose(cutout_bg(raw), pose)
                 cut.save(folder / f"{pose}.png")
                 return pose, None
             except TopAPIError as e:
                 err = e
-                if "401" in str(e) or "credits" in str(e):
-                    break
+                if "401" in str(e) or "credits" in str(e) or ("quá lâu" in str(e) and pose in MOTION_BASE):
+                    break  # khung phụ mà kẹt thì bỏ qua, video sau dùng tới sẽ vẽ lại
             except Exception as e:
                 err = e
             time.sleep(3)
@@ -3451,45 +3471,33 @@ def build_character(meta: dict, key: str, service: str = "auto", log=print, pose
             pose, err = one("stand", None)
             if err:
                 raise TopAPIError(f"Không vẽ được dáng gốc: {err}")
-        master = Image.open(folder / "stand.raw.png").convert("RGB")
-        k = 768 / max(master.size)
-        master = master.resize((int(master.width * k), int(master.height * k)), Image.LANCZOS)
-        b = io.BytesIO()
-        master.save(b, "PNG")
-        ref = [b.getvalue()]
+        def ref_of(pose):
+            im = Image.open(folder / f"{pose}.raw.png").convert("RGB")
+            k = 768 / max(im.size)
+            b = io.BytesIO()
+            im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS).save(b, "PNG")
+            return b.getvalue()
+        ref = [ref_of("stand")]
         meta["progress"] = "đang vẽ các tư thế"
         _save_meta(meta)
-        errors = []
-        with ThreadPoolExecutor(max_workers=5) as ex:
-            for pose, err in ex.map(lambda p: one(p, ref), [p for p in (poses_wanted or TP_POSES)
-                                                             if p not in ("stand", "tired") and p not in MOTION_BASE
-                                                             and p not in have]):
-                if err:
-                    errors.append(f"{pose}: {err}")
-        if ("tired" in (poses_wanted or TP_POSES) and "tired" not in have
-                and (folder / "type.raw.png").exists()):  # mệt mỏi bên bàn: cùng bàn, cùng laptop với ảnh gõ máy
-            tr = Image.open(folder / "type.raw.png").convert("RGB")
-            k2 = 768 / max(tr.size)
-            tr = tr.resize((int(tr.width * k2), int(tr.height * k2)), Image.LANCZOS)
-            b2 = io.BytesIO()
-            tr.save(b2, "PNG")
-            pose, err = one("tired", ref + [b2.getvalue()])
-            if err:
-                errors.append(f"{pose}: {err}")
+        want = [p for p in TP_POSES if p in (poses_wanted or TP_POSES) and p not in have and p != "stand"]
+        # Ảnh vẽ dựa trên ảnh khác: mệt mỏi (cùng bàn, cùng laptop với ảnh gõ máy) và khung hành động thứ 2
+        parent = {**MOTION_BASE, "tired": "type"}
 
-        def base_ref(bp):
-            im = Image.open(folder / f"{bp}.raw.png").convert("RGB")
-            k3 = 768 / max(im.size)
-            im = im.resize((int(im.width * k3), int(im.height * k3)), Image.LANCZOS)
-            b3 = io.BytesIO()
-            im.save(b3, "PNG")
-            return b3.getvalue()
-        todo = [p for p in MOTION_BASE if p in (poses_wanted or TP_POSES) and p not in have
-                and (folder / f"{MOTION_BASE[p]}.raw.png").exists()]
-        with ThreadPoolExecutor(max_workers=5) as ex:  # khung hành động thứ 2: dựa trên ảnh tư thế gốc
-            for pose, err in ex.map(lambda p: one(p, ref + [base_ref(MOTION_BASE[p])]), todo):
-                if err:
-                    errors.append(f"{pose}: {err}")
+        def chain(base):
+            """Vẽ một tư thế gốc rồi vẽ ngay các ảnh dựa trên nó, không chờ các tư thế khác."""
+            out = [one(base, ref)] if base in want else []
+            kids = [p for p in want if parent.get(p) == base]
+            if kids and (folder / f"{base}.raw.png").exists():
+                refs = ref + [ref_of(base)]
+                with ThreadPoolExecutor(max_workers=len(kids)) as kx:
+                    out += kx.map(lambda p: one(p, refs), kids)
+            return out
+        errors = []
+        bases = list(dict.fromkeys(parent.get(p, p) for p in want))
+        with ThreadPoolExecutor(max_workers=max(1, len(bases))) as ex:  # số ảnh cùng lúc do _tp_slots giới hạn
+            for res in ex.map(chain, bases):
+                errors += [f"{pose}: {err}" for pose, err in res if err]
         poses = [p for p in TP_POSES if (folder / f"{p}.png").exists()]
         stand = Image.open(folder / "stand.png").convert("RGBA")
         if "talk" in poses:  # nhép miệng: ghép đầu miệng mở lên thân dáng đứng
@@ -3555,6 +3563,50 @@ def ai_pose_image(aiset: dict, pose: str, emotion: str, mouth: bool, alt: bool =
     if pose in ("write", "eat", "type") and "sit" in aiset:
         return aiset["sit"]
     return aiset["stand"]
+
+
+def poses_used(pose: str, emotion: str, speaking: bool) -> set:
+    """Những ảnh ai_pose_image có thể lấy cho một hành động (kể cả ảnh gốc cần để vẽ ra nó)."""
+    if pose == "walk" and emotion in ("shock", "angry"):
+        pose = "stand"  # SceneRenderer cho đứng lại
+    if pose not in TP_POSES or pose == "stand":
+        if emotion in ("angry", "shock", "sad") and pose == "stand":
+            return {emotion}
+        return {"talk", "talk_b"} if speaking else set()
+    if pose == "type" and emotion == "sad":
+        return {"type", "tired"}
+    return {pose, f"{pose}_b"} & set(TP_POSES)
+
+
+class _AnyChar(dict):
+    """Giả như nhân vật nào cũng đã có ảnh, để hỏi story_cast xem mỗi câu dùng tư thế gì."""
+
+    def get(self, *_):
+        return True
+
+
+def missing_poses(story: dict) -> dict:
+    """{tên nhân vật: tư thế video này dùng mà chưa có ảnh}. Tư thế không dùng thì để dành, không vẽ."""
+    need = {}
+    for sc in story["shots"]:
+        if sc.get("kind") != "scene":
+            continue
+        for a in story_cast(story, sc, _AnyChar()):
+            use = need.setdefault(a["name"], {"stand"})
+            for pose in {p for _, p in a["timeline"]} | {a["pose"]}:
+                use |= poses_used(pose, a["emotion"], a["speaking"])
+        for nm in sc.get("cast", []):
+            need.setdefault(nm, {"stand"})
+    for sc in story["shots"]:  # tranh vẽ riêng chỉ cần ảnh gốc để giữ mặt
+        for nm in sc.get("cast", []):
+            need.setdefault(nm, {"stand"})
+    out = {}
+    for c in story["characters"]:
+        folder = Path(ASSETS_DIR, AI_CHAR_DIR, c.get("ai_id") or "-")
+        todo = {p for p in need.get(c["name"], ()) if not (folder / f"{p}.png").exists()}
+        if todo:
+            out[c["name"]] = todo
+    return out
 
 
 def assign_ai_chars(script: dict, metas: list) -> None:
@@ -4428,14 +4480,49 @@ def make_video(job: dict):
 
 
 def ensure_poses(story: dict, key: str, service: str, log=print):
-    """Nhân vật đã lưu nhưng còn thiếu tư thế (tạo kiểu cũ): vẽ thêm phần thiếu, giữ nguyên dáng gốc."""
-    for c in story["characters"]:
-        m = _char_meta(c.get("ai_id")) if c.get("ai_id") else None
-        if m and len(m.get("poses") or []) < len(TP_POSES):
-            try:
-                build_character(m, key, service, keep_existing=True)
-            except Exception as e:
-                log(f"Không vẽ thêm được tư thế cho {c['name']}: {str(e)[:150]}")
+    """Vẽ các tư thế video này cần mà nhân vật chưa có, giữ nguyên dáng gốc và những ảnh đã vẽ."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    todo = missing_poses(story)
+    chars = [(c, _char_meta(c["ai_id"])) for c in story["characters"] if c.get("ai_id") and c["name"] in todo]
+
+    def work(x):
+        c, m = x
+        try:
+            if m:
+                build_character(m, key, service, poses_wanted=todo[c["name"]], keep_existing=True)
+        except Exception as e:
+            log(f"Không vẽ thêm được tư thế cho {c['name']}: {str(e)[:150]}")
+    if chars:
+        with ThreadPoolExecutor(max_workers=len(chars)) as ex:
+            list(ex.map(work, chars))
+
+
+def draw_new_chars(story: dict, key: str, service: str, log=print):
+    """Vẽ dáng gốc cho nhân vật chưa có rồi lưu lại; các tư thế khác do ensure_poses vẽ."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def work(c):
+        meta = new_char_meta(c["name"], c.get("gender", ""), c.get("age", ""), c.get("desc", ""), auto=True)
+        try:
+            build_character(meta, key, service, poses_wanted={"stand"})
+            c["ai_id"] = meta["id"]
+        except Exception as e:
+            log(f"Không vẽ được nhân vật {c['name']}: {str(e)[:200]}")
+    need = chars_to_draw(story)
+    if need:
+        with ThreadPoolExecutor(max_workers=len(need)) as ex:
+            list(ex.map(work, need))
+
+
+def count_new_images(story: dict) -> int:
+    """Số ảnh phải vẽ mới cho kịch bản: tư thế nhân vật, tranh, nền."""
+    n = sum(len(p) for p in missing_poses(story).values())
+    for sc in story["shots"]:
+        if sc["kind"] != "scene" and sc["same_as"] < 0:
+            n += not (sc["reuse"] and Path(ASSETS_DIR, SHOT_DIR, f"{sc['reuse']}.jpg").exists())
+    places = {place_key(sc["place"]) for sc in story["shots"] if sc["kind"] == "scene"}
+    return n + sum(not Path(ASSETS_DIR, TP_BG_DIR, f"{k}.png").exists() for k in places)
 
 
 def prepare_story_actors(story: dict) -> dict:
@@ -4453,26 +4540,39 @@ def prepare_story_actors(story: dict) -> dict:
     return ai_sets
 
 
-def draw_story_assets(story: dict, key: str, service: str, wd: str, refs: dict, log=print):
-    """Vẽ tranh các khung "insert" và nền các nơi chốn cùng lúc."""
+def draw_story_assets(story: dict, key: str, service: str, wd: str, log=print, new_chars: bool = True) -> tuple:
+    """Vẽ mọi thứ video cần, cái gì không phụ thuộc nhau thì vẽ cùng lúc:
+    nền ngay từ đầu; dáng gốc của nhân vật mới, rồi các tư thế và tranh có mặt nhân vật.
+    Trả về (tranh, nền, ảnh nhân vật)."""
     from concurrent.futures import ThreadPoolExecutor
 
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        f_img = ex.submit(gen_story_images, story, key, service, wd, refs, log)
+    with ThreadPoolExecutor(max_workers=3) as ex:
         f_bg = ex.submit(place_backgrounds, story, key, service, log)
+        if new_chars:
+            draw_new_chars(story, key, service, log)
+        refs = story_refs(story)
+        f_poses = ex.submit(ensure_poses, story, key, service, log)
+        images = ex.submit(gen_story_images, story, key, service, wd, refs, log).result()
         places = f_bg.result()
-        images = f_img.result()
-    for sc in story["shots"]:  # nền lỗi: khung đó vẽ thành tranh luôn
-        if sc.get("kind") == "scene" and place_key(sc["place"]) not in places and not sc.get("needs_image"):
-            sc["needs_image"] = True
-            try:
-                images.update(gen_story_images({**story, "shots": [dict(x, same_as=-1, reuse="") if x is sc else
-                                                                     dict(x, kind="scene", needs_image=False)
-                                                                     for x in story["shots"]]}, key, service, wd, refs,
-                                               log))
-            except Exception as e:
-                log(f"Không vẽ được khung thay nền: {str(e)[:150]}")
-    return images, places
+        f_poses.result()
+    ai_sets = prepare_story_actors(story)
+    # Khung cảnh động mà thiếu nhân vật hoặc nền: vẽ thành tranh
+    redo = {i for i, sc in enumerate(story["shots"]) if sc.get("kind") == "scene"
+            and (sc.get("needs_image") or place_key(sc["place"]) not in places)}
+    if redo:
+        shots = []
+        for i, sc in enumerate(story["shots"]):
+            if i in redo:
+                sc["needs_image"] = True
+                src = sc["same_as"]  # tranh gốc có sẵn hoặc cũng đang vẽ thì dùng chung, không vẽ thêm
+                shots.append(dict(sc, reuse="", same_as=src if src in images or src in redo else -1))
+            else:
+                shots.append(dict(sc, kind="scene", needs_image=False))
+        try:
+            images.update(gen_story_images({**story, "shots": shots}, key, service, wd, refs, log))
+        except Exception as e:
+            log(f"Không vẽ được khung thay cảnh động: {str(e)[:150]}")
+    return images, places, ai_sets
 
 
 def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started: float) -> dict:
@@ -4492,32 +4592,10 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
     print("Kịch bản:", json.dumps(story, ensure_ascii=False))
     notes = []
     link_saved_chars(story, picked)
-    if job.get("auto_chars", True):  # nhân vật chưa có: vẽ dáng gốc rồi lưu lại cho lần sau
-        need = chars_to_draw(story)
-        if need:
-            tg_send_message(token, chat_id, "Đang vẽ nhân vật mới (19 ảnh tư thế): " + ", ".join(c["name"] for c in need)
-                            + " (lưu lại để lần sau dùng tiếp)...")
-            from concurrent.futures import ThreadPoolExecutor
-
-            def mk(c):
-                meta = new_char_meta(c["name"], c.get("gender", ""), c.get("age", ""), c.get("desc", ""), auto=True)
-                try:
-                    build_character(meta, tp_key, tp_service)
-                    return c, meta, None
-                except Exception as e:
-                    return c, meta, e
-            with ThreadPoolExecutor(max_workers=3) as ex:
-                for c, meta, err in ex.map(mk, need):
-                    if err is None:
-                        c["ai_id"] = meta["id"]
-                    else:
-                        notes.append(f"Không vẽ được nhân vật {c['name']}: {str(err)[:200]}")
-    ensure_poses(story, tp_key, tp_service, notes.append)
-    refs = story_refs(story)
-    ai_sets = prepare_story_actors(story)
-    n_new = len([s_ for s_ in story["shots"] if s_["same_as"] < 0 and not s_.get("reuse")
-                 and (s_.get("kind") != "scene" or s_.get("needs_image"))])
-    tg_send_message(token, chat_id, f"Kịch bản xong ({len(story['shots'])} câu). Đang vẽ {n_new} tranh và nền bằng TopAPI...")
+    auto_chars = job.get("auto_chars", True)  # nhân vật chưa có: vẽ rồi lưu lại cho lần sau
+    fresh = [c["name"] for c in chars_to_draw(story)] if auto_chars else []
+    tg_send_message(token, chat_id, f"Kịch bản xong ({len(story['shots'])} câu). Đang vẽ {count_new_images(story)} ảnh bằng TopAPI"
+                    + (f", có nhân vật mới: {', '.join(fresh)}" if fresh else "") + "...")
     with tempfile.TemporaryDirectory() as wd:
         from concurrent.futures import ThreadPoolExecutor
 
@@ -4537,7 +4615,8 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
             tts = make_tts(job, log=tts_log.append)
         with ThreadPoolExecutor(max_workers=1) as ex:  # đọc giọng trong lúc chờ vẽ tranh
             f_voice = ex.submit(story_voices, story, voice, wd, tts)
-            images, places = draw_story_assets(story, tp_key, tp_service, wd, refs, log=logs.append)
+            images, places, ai_sets = draw_story_assets(story, tp_key, tp_service, wd, log=logs.append,
+                                                        new_chars=auto_chars)
             try:
                 voices = f_voice.result()
             except EdgeTTSError:
@@ -4939,10 +5018,8 @@ def tp_demo_run():
         for c, meta in ex.map(mk, story["characters"]):
             c["ai_id"] = meta["id"]
             metas[c["name"]] = meta
-    ensure_poses(story, key, "auto", log.append)
-    ai_sets = prepare_story_actors(story)
     with tempfile.TemporaryDirectory() as wd:
-        images, places = draw_story_assets(story, key, "auto", wd, story_refs(story), log=log.append)
+        images, places, ai_sets = draw_story_assets(story, key, "auto", wd, log=log.append)
         try:
             final = render_story(story, "vi-VN-HoaiMyNeural", wd, images, log=log.append, places=places,
                                  ai_sets=ai_sets)
