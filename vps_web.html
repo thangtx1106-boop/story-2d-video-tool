@@ -149,16 +149,19 @@ function seg(list,value,pick,cls){
 }
 function optsUI(o,change,parts,auto){
   const out=[],lb=t=>out.push(h("span",{class:"lb"},t)),set=x=>change(Object.assign({},o,x));
+  const stick=(o.style||"2d")!=="2d";
+  if(parts.includes("style")){lb("Phong cách");out.push(seg(Object.entries(S.styles),o.style||"2d",v=>set({style:v}),"g2"));
+    if(stick)out.push(h("p",{class:"hint"},"Người que gần như không tốn tiền vẽ ảnh, không dùng nhân vật và ảnh nền đã lưu."))}
   if(parts.includes("setting")){lb("Bối cảnh");out.push(seg(Object.entries(S.settings),o.setting||"auto",v=>set({setting:v}),"g3"))}
   lb("Giọng kể");out.push(seg(Object.entries(S.voices),o.voice,v=>set({voice:v}),"g3"));
   if(auto&&o.voice==="auto")out.push(h("p",{class:"hint"},auto));
   if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
-    if(+o.length)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu và cần vẽ nhiều ảnh hơn."))}
+    if(+o.length)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu"+(stick?" hơn.":" và cần vẽ nhiều ảnh hơn.")))}
   if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"))}
   lb("Nhạc nền");
   const sel=h("select",{"aria-label":"Nhạc nền",onchange:e=>set({music:e.target.value})},S.musics.map(([v,n])=>h("option",{value:v},n)));
   sel.value=S.musics.some(m=>m[0]===o.music)?o.music:"auto";out.push(sel);
-  if(parts.includes("chars")&&S.chars.length)out.push(...charsUI(o,set));
+  if(parts.includes("chars")&&!stick&&S.chars.length)out.push(...charsUI(o,set));
   return out;
 }
 function charsUI(o,set){
@@ -175,7 +178,7 @@ const rank=k=>+k||["ngan","vua","dai"].indexOf(k)-10;
 function swap(box,kids){const old=box.querySelector(".chs"),x=old?old.scrollLeft:0;box.replaceChildren(...kids);const n=box.querySelector(".chs");if(n)n.scrollLeft=x}
 function drawOpts(){
   const change=o=>{OPTS=o;drawOpts()};
-  swap($("opts"),optsUI(OPTS,change,["setting","length","series"]));
+  swap($("opts"),optsUI(OPTS,change,["style","setting","length","series"]));
   const on=OPTS.chars.map(id=>S.chars.find(c=>c.id===id)).filter(Boolean),only=on.length===1&&on[0];
   swap($("chars"),S.chars.length?[...charsUI(OPTS,x=>change(Object.assign({},OPTS,x))),
     only&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá hẳn nhân vật "+only.name+"? Lần sau cần thì phải vẽ lại."))act("api/library",{action:"del_char",id:only.id})}},"Xoá nhân vật "+only.name)].filter(Boolean)
@@ -233,11 +236,11 @@ function draftCard(d){
     c.append(h("p",{class:"hint"},"Chạm vào ý bạn thích để viết kịch bản."),
       ...d.ideas.map((x,i)=>h("button",{class:"idea",onclick:()=>go("pick",i)},h("b",{},x.title),x.hook&&h("em",{},"\""+x.hook+"\""),h("span",{},x.idea))),
       h("button",{class:"sec act",style:"width:100%",onclick:()=>go("ideas")},"5 ý tưởng khác"),
-      fold("o"+d.n,"Độ dài, giọng, nhạc, nhân vật",more(["length","series","chars"])));
+      fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length","series","chars"])));
   }else if(d.stage==="script"){
-    const cost=d.new_images?`Cần vẽ mới khoảng ${d.new_images} ảnh, tốn khoảng ${money(d.cost)}`+(d.new_chars.length?`, tính cả nhân vật mới: ${d.new_chars.join(", ")}`:""):"Dùng lại hình đã có, không tốn tiền vẽ ảnh";
+    const cost=d.new_images?`Cần vẽ mới khoảng ${d.new_images} ảnh, tốn khoảng ${money(d.cost)}`+(d.new_chars.length?`, tính cả nhân vật mới: ${d.new_chars.join(", ")}`:""):d.style?"Không tốn tiền vẽ ảnh":"Dùng lại hình đã có, không tốn tiền vẽ ảnh";
     let part=0;
-    c.append(h("p",{class:"hint"},`${d.shots.length} câu. ${cost}.`),
+    c.append(h("p",{class:"hint"},`${d.shots.length} câu${d.style?", "+d.style.toLowerCase():""}. ${cost}.`),
       h("ol",{},d.shots.flatMap((s,i)=>[s.c&&h("li",{class:"ch"},h("span",{}),`Phần ${++part}: ${s.c}`),
         h("li",{},h("span",{},String(i+1)),h("span",{},s.s&&h("span",{class:"who"},s.s+": "),s.t))])),
       h("button",{class:"pri",onclick:()=>go("go",null,()=>show("new"))},"Làm video"));
@@ -251,11 +254,11 @@ function draftCard(d){
     c.append(h("p",{class:"hint"},`Đã xong tập ${d.ep-1}. Viết tiếp tập ${d.ep} không?`),
       h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},`Viết tập ${d.ep}`),
         h("button",{class:"sec",onclick:()=>go("last")},`Viết tập ${d.ep} và kết thúc truyện`)),
-      fold("o"+d.n,"Độ dài, giọng, nhạc, nhân vật",more(["length","chars"])));
+      fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length","chars"])));
   }else{
     c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},"Viết kịch bản"),
         h("button",{class:"sec",onclick:()=>go("ideas")},"Gợi ý 5 ý tưởng")),
-      fold("o"+d.n,"Độ dài, giọng, nhạc, nhân vật",more(["length","series","chars"])));
+      fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length","series","chars"])));
   }
   return c;
 }

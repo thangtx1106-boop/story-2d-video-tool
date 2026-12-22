@@ -94,7 +94,7 @@ class Web:
 
     def options(self) -> dict:
         vb, b = self.vb, self.b
-        return {"voices": vb.VOICES, "lengths": vb.LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
+        return {"styles": vb.STYLES, "voices": vb.VOICES, "lengths": vb.LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
                 "price": vb.IMAGE_PRICE,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
@@ -128,7 +128,7 @@ class Web:
         elif d["stage"] == "script":
             sc = d["script"]
             voice, main = self.vb.narrator(sc, d.get("series"))
-            out.update(title=sc["title"], new_images=d["new_images"], new_chars=d["new_chars"],
+            out.update(title=sc["title"], style=self.vb.STYLES.get(sc.get("style"), "").split(" (")[0], new_images=d["new_images"], new_chars=d["new_chars"],
                        cost=d["new_images"] * self.vb.IMAGE_PRICE, auto_voice=voice, main=main,
                        shots=[{"t": s["text"], "c": s.get("chapter") or "",
                                "s": "" if (s.get("speaker") or "narrator") == "narrator" else s["speaker"]}
@@ -155,7 +155,8 @@ class Web:
         have, musics = self.b.chars(), {v for v, _ in self.b.musics().values()}
         chars = o.get("chars") if isinstance(o.get("chars"), list) else old["chars"]
         pick = lambda k, allowed: o[k] if isinstance(o.get(k), str) and o[k] in allowed else old[k]  # noqa: E731
-        return {**old, "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.LENGTHS),
+        return {**old, "style": o["style"] if o.get("style") in list(self.vb.STYLES) else old.get("style", "2d"),
+                "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.LENGTHS),
                 "music": pick("music", musics), "setting": o["setting"] if o.get("setting") in list(self.vb.SETTINGS) else old.get("setting", "auto"),
                 "series": bool(o.get("series", old.get("series"))),
                 "chars": [c for c in dict.fromkeys(str(c) for c in chars) if c in have][:3]}

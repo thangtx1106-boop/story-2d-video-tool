@@ -22,7 +22,7 @@ say "1/4 Cài phần mềm cần thiết (3-5 phút)..."
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 apt-get -o DPkg::Lock::Timeout=600 update >>"$LOG" 2>&1
 apt-get -o DPkg::Lock::Timeout=600 install -y ffmpeg git curl ca-certificates python3 python3-venv \
-  fonts-dejavu-core fonts-liberation >>"$LOG" 2>&1
+  fonts-dejavu-core fonts-liberation libegl1 libgl1 >>"$LOG" 2>&1
 FONT=/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf
 if [ ! -s "$FONT" ]; then
   mkdir -p "$(dirname "$FONT")"

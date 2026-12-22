@@ -228,7 +228,7 @@ FACES = {
     "grin": dict(brow=.3, by=.1, eye=1.25, mc=1.25, mo=0, mw=.62),
 }
 STAND = dict(x=0, hy=-3.12, lean=0, tilt=0, lhx=-.75, lhy=2.35, rhx=.75, rhy=2.35, lfx=-.55, lfy=0, rfx=.55, rfy=0,
-             le=1, re=-1, lk=-1, rk=1, dir=0, look=0, sweat=0, **FACES["calm"])
+             le=1, re=-1, lk=-1, rk=1, dir=0, look=0, sweat=0, tears=0, **FACES["calm"])
 SIT = dict(STAND, hy=-1.75, lfx=.95, rfx=1.35, lk=1, rk=1, lhx=.8, lhy=1.5, rhx=1.1, rhy=1.5, le=1, re=1, dir=.6)
 
 
@@ -389,6 +389,11 @@ class Figure:
                            (nx + (.2 + sw) * s, ny + 1.05 * s), (nx + sw * s, ny + 1.3 * s), (nx - (.2 - sw) * s, ny + 1.05 * s),
                            (nx - .06 * s, ny + .3 * s)], self.extra["tie"], width=self.pen.width * .7)
         self.draw_head()
+        if self.extra.get("scarf"):
+            (nx, ny), s = self.neck, self.s
+            n = self.pen
+            n.poly([(nx + .1 * s, ny + .1 * s), (nx + .5 * s, ny + .85 * s), (nx + .2 * s, ny + .95 * s), (nx - .05 * s, ny + .2 * s)], self.extra["scarf"])
+            n.rect(nx - .42 * s, ny - .08 * s, .84 * s, .3 * s, self.extra["scarf"], r=.14 * s)
         return self
 
     def front(self):
@@ -422,13 +427,46 @@ class Figure:
         c.restore()
 
     def _hair(self):
-        c, s, e, n = self.c, self.s, self.extra, self.pen
-        hair = e.get("hair", "tuft")
-        w = n.width
+        s, e, n = self.s, self.extra, self.pen
+        hair, w = e.get("hair", "tuft"), n.width
+        ink = INK if self.style == "b1" else 0xFF15131A
+        sway = math.sin(self.t * 3.1) * .05 * s
+
+        def blob(*pts):  # mảng tóc: điểm đầu rồi các cặp (điểm kéo, điểm tới)
+            p = skia.Path()
+            p.moveTo(pts[0][0] * s, pts[0][1] * s)
+            for a, b in zip(pts[1::2], pts[2::2]):
+                p.quadTo(a[0] * s + n.j(.5), a[1] * s + n.j(.5), b[0] * s, b[1] * s)
+            p.close()
+            self.c.drawPath(p, paint(e.get("hair_color", ink)))
+            self.c.drawPath(p, paint(ink, w))
+        if hair in ("bun", "ponytail", "long"):
+            fringe = ((-1.0, -.1), (-1.02, -.75), (-.5, -.92), (0, -1.25), (.5, -.92), (1.02, -.75), (1.0, -.1),
+                      (.85, -.6), (.15, -.72), (-.6, -.7), (-1.0, -.1))
         if hair == "tuft":
-            sway = math.sin(self.t * 3.1) * .05 * s
             for a, m, b in (((-.05, -.98), (-.05, -1.42), (.42, -1.5)), ((-.12, -.97), (-.3, -1.3), (.02, -1.42))):
-                n.curve((a[0] * s, a[1] * s), (m[0] * s, m[1] * s), (b[0] * s + sway, b[1] * s), width=w * (1 if self.style == "b1" else 1.1))
+                n.curve((a[0] * s, a[1] * s), (m[0] * s, m[1] * s), (b[0] * s + sway, b[1] * s), width=w)
+        elif hair == "spiky":
+            for x in (-.6, -.3, 0, .3, .6):
+                y = -math.sqrt(1 - x * x)
+                n.line((x * s, y * s), (x * 1.35 * s + sway, (y - .38) * s), width=w * 1.1)
+        elif hair == "short":
+            blob((-.97, -.25), (-.98, -1.1), (-.1, -1.12), (.9, -1.2), (.97, -.25), (.8, -.62), (.3, -.68), (-.5, -.6), (-.97, -.25))
+        elif hair == "curly":
+            for i in range(9):
+                a = math.radians(-172 + i * 20.5)
+                n.oval(math.cos(a) * s * 1.0, math.sin(a) * s * 1.0, s * .25, s * .25, e.get("hair_color", ink), col=ink, width=w * .5)
+        elif hair == "bun":
+            n.oval(0, -1.25 * s, .36 * s, .33 * s, e.get("hair_color", ink), col=ink)
+            blob(*fringe)
+        elif hair == "ponytail":
+            d = -1 if self.p["dir"] >= 0 else 1
+            blob((d * .8, -.6), (d * 1.5, -.95), (d * 1.45, -.1), (d * 1.5 + sway / s, .35), (d * 1.2 + sway / s, .5), (d * 1.25, -.1), (d * .8, -.6))
+            blob(*fringe)
+        elif hair == "long":
+            for d in (-1, 1):
+                blob((d * .7, -.7), (d * 1.25, -.7), (d * 1.17, .2), (d * 1.2, .8), (d * 1.02, 1.05), (d * .8, .9), (d * .87, .4), (d * .98, 0), (d * .7, -.7))
+            blob(*fringe)
         elif hair == "boss":  # đầu hói vuốt mấy sợi ngang + tóc hai bên
             for y0, y1 in ((-1.0, -1.12), (-.96, -1.02), (-.9, -.93)):
                 n.curve((-.62 * s, (y0 + .22) * s), (0, (y1 - .12) * s), (.55 * s, (y0 + .16) * s), width=w * .8)
@@ -436,6 +474,24 @@ class Figure:
                 for k in range(3):
                     n.curve((sg * (.98 - .02 * k) * s, (-.28 + .16 * k) * s), (sg * 1.12 * s, (-.3 + .16 * k) * s),
                             (sg * 1.13 * s, (-.14 + .16 * k) * s), width=w * .8)
+        acc = e.get("accent", RED)
+        if e.get("hat"):  # mũ lưỡi trai
+            d = 1 if self.p["dir"] >= 0 else -1
+            p = skia.Path()
+            p.moveTo(-.95 * s, -.48 * s)
+            p.cubicTo(-.95 * s, -1.5 * s, .95 * s, -1.5 * s, .95 * s, -.48 * s)
+            p.close()
+            self.c.drawPath(p, paint(acc))
+            self.c.drawPath(p, paint(ink, w))
+            n.line((d * .3 * s, -.48 * s), (d * 1.5 * s, -.42 * s), width=w * 2.2)
+        if e.get("helmet"):
+            p = skia.Path()
+            p.moveTo(-1.12 * s, -.42 * s)
+            p.cubicTo(-1.05 * s, -1.6 * s, 1.05 * s, -1.6 * s, 1.12 * s, -.42 * s)
+            p.close()
+            self.c.drawPath(p, paint(0xFFFFC93C))
+            self.c.drawPath(p, paint(ink, w))
+            n.line((-1.25 * s, -.42 * s), (1.25 * s, -.42 * s), width=w * 1.6)
 
     def _face(self):
         c, s, p, n = self.c, self.s, self.p, self.pen
@@ -469,6 +525,21 @@ class Figure:
                 ex = dx + sg * .3 * s * (1 - .22 * abs(p["dir"]))
                 n.rect(ex - .24 * s, ey - .22 * s, .48 * s, .44 * s, r=.1 * s, width=n.width * .7)
             n.line((dx - .06 * s, ey), (dx + .06 * s, ey), width=n.width * .7)
+        if self.extra.get("beard"):
+            p = skia.Path()
+            p.moveTo(dx - .55 * s, .5 * s)
+            p.cubicTo(dx - .5 * s, 1.45 * s, dx + .5 * s, 1.45 * s, dx + .55 * s, .5 * s)
+            p.quadTo(dx, .95 * s, dx - .55 * s, .5 * s)
+            c.drawPath(p, paint(0xFFD9DADF))
+            c.drawPath(p, paint(0xFF15131A, n.width * .8))
+        if self.extra.get("mustache"):
+            for sg in (-1, 1):
+                n.curve((dx, .2 * s), (dx + sg * .22 * s, .1 * s), (dx + sg * .36 * s, .3 * s), width=n.width * 1.7)
+        if p.get("tears"):
+            for i in range(4):
+                u = (self.t * 1.3 + i * .25) % 1
+                sg = -1 if i % 2 else 1
+                c.drawOval(skia.Rect.MakeXYWH(dx + sg * (.32 + .2 * u) * s - .07 * s, (.05 + .75 * u) * s, .14 * s, .2 * s), paint(0xFF6DB9EC, a=p["tears"]))
         # miệng
         mx, my = dx * 1.1, .42 * s
         mo = max(p["mo"], self.talk * .5)

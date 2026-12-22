@@ -5,3 +5,4 @@ pillow
 requests
 numpy
 opencv-python-headless
+skia-python

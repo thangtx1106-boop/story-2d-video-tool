@@ -4026,8 +4026,10 @@ def normalize_story(data) -> dict:
 
 
 def generate_long_story(topic: str, setting_name: str, api_key: str, base_url: str, model: str, hint: str = "",
-                        length: str = "10", log=print) -> dict:
-    """Truyện 10-20 phút: dàn ý trước, rồi viết lần lượt từng phần theo dàn ý và nối vào phần vừa viết."""
+                        length: str = "10", log=print, prompt: str = "", clean=None) -> dict:
+    """Truyện 10-20 phút: dàn ý trước, rồi viết lần lượt từng phần theo dàn ý và nối vào phần vừa viết.
+    prompt, clean: câu lệnh và hàm chuẩn hoá riêng của phong cách khác (stick_story.py)."""
+    clean = clean or (lambda d: story_to_raw(normalize_story(d)))
     n = LONG_CHAPTERS[length]
     ask = f"Bối cảnh: {setting_name}.\nChủ đề / nội dung: {topic}\n{hint}"
     for last in (False, True):
@@ -4037,16 +4039,17 @@ def generate_long_story(topic: str, setting_name: str, api_key: str, base_url: s
             break
         if last:
             raise LLMError("AI viết không lập được dàn ý đủ phần")
-    system = (STORY_PROMPT.replace(STORY_SIZE_LINE, f"{LONG_SIZE}, chỉ cho phần đang viết")
+    system = ((prompt or STORY_PROMPT).replace(STORY_SIZE_LINE, f"{LONG_SIZE}, chỉ cho phần đang viết")
               .replace("ít nhất 70% số khung", "ít nhất 80% số khung").replace("tối đa 30%", "tối đa 20%"))
-    base = {"title": plan.get("title"), "genre": plan.get("genre"), "characters": plan["characters"]}
+    base = {"title": plan.get("title"), "genre": plan.get("genre"), "style": plan.get("style"), "characters": plan["characters"]}
     shots, tail = [], ""
     for k, ch in enumerate(chapters, 1):
         rules = [f"Dàn ý cả truyện:\n{json.dumps(plan, ensure_ascii=False)}",
                  f"Bây giờ chỉ viết PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}",
-                 "Giữ nguyên title, characters trong dàn ý. place chỉ lấy đúng nguyên văn một câu trong places. "
-                 "Bám dàn ý, không kể trước chuyện của phần sau, không để lộ bí mật sớm. Mỗi câu là một chi tiết mới, "
+                 "Giữ nguyên title, characters trong dàn ý. "
+                 + ("" if prompt else "place chỉ lấy đúng nguyên văn một câu trong places. ") + "Bám dàn ý, không kể trước chuyện của phần sau, không để lộ bí mật sớm. Mỗi câu là một chi tiết mới, "
                  "không lặp ý, không tóm tắt lại.",
+                 "Mỗi câu 10-14 từ." if prompt else
                  "Mỗi câu 10-14 từ. Chỉ dùng lại tranh trong kho khi tranh vẽ đúng điều câu đó nói; không đúng thì viết "
                  "image mới. Không dùng một tranh quá hai lần trong truyện."]
         if tail:
@@ -4063,12 +4066,11 @@ def generate_long_story(topic: str, setting_name: str, api_key: str, base_url: s
                 break
         if not got:
             raise LLMError(f"AI viết để trống phần {k}")
-        got = story_to_raw(normalize_story({**base, "shots": [dict(got[0], chapter=ch.get("title") or f"Phần {k}"),
-                                                              *got[1:]]}))["shots"]
+        got = clean({**base, "shots": [dict(got[0], chapter=ch.get("title") or f"Phần {k}"), *got[1:]]})["shots"]
         shots += shift_same_as(got, len(shots))
         tail = " ".join(x["text"] for x in got[-14:])
         log(f"Đã viết phần {k}/{n}: {len(got)} câu", flush=True)
-    return normalize_story({**base, "shots": shots})
+    return {**base, "shots": shots} if prompt else normalize_story({**base, "shots": shots})
 
 
 def shift_same_as(shots: list, by: int, size: int = None) -> list:
@@ -4930,6 +4932,10 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
     lib_text, _ = library_hint([m["id"] for m in picked])
     lib_text = "\n".join(x for x in (lib_text, places_hint()) if x)
     t = job["topic"].strip()
+    if t.startswith("{") and parse_json_loose(t).get("style"):  # kịch bản người que
+        import stick_story
+
+        return stick_story.run_job(job, parse_json_loose(t), started)
     if t.startswith(("{", "[")):
         story = normalize_story(parse_json_loose(t))
     else:

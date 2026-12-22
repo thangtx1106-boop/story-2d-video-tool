@@ -55,13 +55,15 @@ REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID
 HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
-        "Giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
+        "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
         "/app: cách mở giao diện web ngay trong Telegram\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
-DEFAULT_OPTS = {"voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto"}
+DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto"}
+STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
+          "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
 VOICES = {"auto": "Tự động", "nu": "Nữ", "nam": "Nam"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
@@ -368,6 +370,10 @@ class Bot:
             rows = [[btn(("✓ " if v == o["length"] else "") + name, "ld", v)] for v, name in LENGTHS.items()]
             return ("Chọn độ dài. Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu hơn nhiều.",
                     rows + [[btn("Quay lại", "back")]])
+        if d.get("menu") == "style":
+            rows = [[btn(("✓ " if v == o.get("style", "2d") else "") + name, "pd", v)] for v, name in STYLES.items()]
+            return ("Chọn phong cách hình. Người que vẽ bằng máy nên gần như không tốn tiền ảnh, không dùng nhân vật đã lưu.",
+                    rows + [[btn("Quay lại", "back")]])
         if d.get("menu") == "chars":
             rows = []
             for cid, m in self.chars().items():
@@ -385,15 +391,19 @@ class Bot:
                 v, main = narrator(sc, d.get("series"))
                 voice["text"] = f"Giọng: Tự động ({VOICES[v].lower()}{', theo ' + main if main else ''})"
             money = f"{d['new_images'] * IMAGE_PRICE:,}".replace(",", ".")
+            kind = f", {STYLES[sc['style']].split(' (')[0].lower()}" if sc.get("style") else ""
             cost = f"Cần vẽ mới khoảng {d['new_images']} ảnh (~{money}đ)" if d["new_images"] else "Không cần vẽ ảnh mới"
             if d["new_chars"]:
                 cost += f", tính cả nhân vật mới: {', '.join(d['new_chars'])}"
             intro = d.get("note") or "Kịch bản đã xong, bạn xem ở trên."
-            return (f"{intro}\n\n\"{sc['title']}\", {len(sc['shots'])} câu. {cost}.",
+            return (f"{intro}\n\n\"{sc['title']}\", {len(sc['shots'])} câu{kind}. {cost}.",
                     [[btn("Làm video", "go")], [btn("Sửa", "sua"), btn("Viết bản khác", "viet")],
                      [voice], [music], [btn("Bỏ", "bo")]])
-        settings = [[voice, btn(f"Dài: {LENGTHS[o['length']]}", "le")], [music],
-                    [btn(f"Nhân vật: {self.char_names(o['chars'])}", "mc")]]
+        style = o.get("style", "2d")
+        settings = [[btn(f"Phong cách: {STYLES[style].split(' (')[0]}", "ph")],
+                    [voice, btn(f"Dài: {LENGTHS[o['length']]}", "le")], [music]]
+        if style == "2d":
+            settings.append([btn(f"Nhân vật: {self.char_names(o['chars'])}", "mc")])
         if d["stage"] == "next":
             ep = len(d["series"]["past"]) + 1
             return (d.get("note") or f"Truyện \"{d['series']['name']}\" đã xong tập {ep - 1}. Viết tiếp tập {ep} không?",
@@ -529,6 +539,11 @@ class Bot:
             elif act == "ld":
                 o["length"] = arg if arg in LENGTHS else o["length"]
                 d.pop("menu", None)
+            elif act == "ph":
+                d["menu"] = "style"
+            elif act == "pd":
+                o["style"] = arg if arg in STYLES else o.get("style", "2d")
+                d.pop("menu", None)
             elif act == "tap":
                 o["series"] = not o.get("series")
             elif act == "mm":
@@ -617,7 +632,8 @@ class Bot:
         looks = {c["name"]: c for c in [*s.get("characters", []), *script["characters"]]}
         past = [*s["past"], {"ep": ep, "text": " ".join(x["text"] for x in script["shots"])}]
         self.show(self.new_draft(stage="next", text=job["text"], opts=job["opts"], series={
-            "name": name, "past": past, "characters": list(looks.values()), "voice": narrator(script, s)[0]}), new=True)
+            "name": name, "past": past, "characters": list(looks.values()), "voice": narrator(script, s)[0],
+            "style": script.get("style")}), new=True)
 
     def start_task(self, n: str, task: str, auto: bool = False, new: bool = False, **extra):
         with self.cv:
@@ -673,7 +689,7 @@ class Bot:
                 d = self.drafts[n]
                 busy = d["busy"]
                 task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
-                        "setting": d["opts"].get("setting", "auto"),
+                        "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
                         "script": d.get("script"), "avoid": d.get("seen", []),
                         "series": self.series_of(d)}
             try:
@@ -821,6 +837,7 @@ class Bot:
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
                    f"Video {o['length']} phút nên phải chờ lâu, có thể hơn nửa tiếng. Gõ /trangthai để xem đang tới đâu."
                    if any(s.get("chapter") for s in script["shots"]) else
+                   "Kiểu người que thường xong trong vài phút." if script.get("style") else
                    "Thường mất khoảng 10 phút, lâu hơn nếu phải vẽ nhân vật mới.")}
         with open(LOG_FILE, "w", encoding="utf-8") as log:
             with self.cv:
