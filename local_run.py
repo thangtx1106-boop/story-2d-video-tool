@@ -4,6 +4,8 @@ Dùng khi Modal hết hạn mức. Workflow "Tạo video (chạy tạm)" gọi f
 - Key lấy từ biến môi trường (repo secrets); ô nào trống thì thử đọc key đã lưu trên Modal.
 - Nhân vật, nền, tranh đã vẽ được giữ trong thư mục ASSETS (workflow lưu lại bằng cache) để lần sau dùng lại.
 """
+import contextlib
+import fcntl
 import os
 import pickle
 import sys
@@ -24,28 +26,39 @@ class FileDict(dict):
         super().__init__()
         self.path = Path(path)
         self.lock = threading.RLock()  # nhiều ảnh vẽ xong cùng lúc: ghi lần lượt, không thì mất mục trong kho
-        if self.path.exists():
-            try:
-                self.update(pickle.loads(self.path.read_bytes()))
-            except Exception:
-                pass
+        self.update(self.on_disk())
 
-    def save(self):
-        with self.lock:
+    def on_disk(self) -> dict:
+        try:
+            return pickle.loads(self.path.read_bytes())
+        except Exception:
+            return {}
+
+    @contextlib.contextmanager
+    def edit(self):
+        """Sửa bản trên đĩa. Tiến trình khác (video đang làm, thêm nhân vật từ giao diện web) có thể vừa ghi mục mới,
+        nên đọc lại trước khi ghi chứ không chép đè cả kho."""
+        with self.lock, open(self.path.with_suffix(".lock"), "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            data = self.on_disk()
+            yield data
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps(dict(self.items())))
+            tmp.write_bytes(pickle.dumps(data))
             tmp.replace(self.path)
 
-    def __setitem__(self, k, v):
-        with self.lock:
-            super().__setitem__(k, v)
-            self.save()
+    def save(self):
+        with self.edit() as data:
+            data.update(self.items())
 
-    def pop(self, *a):
-        with self.lock:
-            r = super().pop(*a)
-            self.save()
-            return r
+    def __setitem__(self, k, v):
+        with self.edit() as data:
+            super().__setitem__(k, v)
+            data[k] = v
+
+    def pop(self, k, *default):
+        with self.edit() as data:
+            data.pop(k, None)
+            return super().pop(k, *default)
 
     def keys(self):
         with self.lock:
@@ -99,7 +112,7 @@ def pull_volume(dirs=("ai_chars", "bg_tp", "shots", "music", "voices")):
 
 
 def use_store():
-    """Trỏ app.py vào kho trong ASSETS, chỉ đọc: không chép từ Modal, không ghi gì."""
+    """Trỏ app.py vào kho trong ASSETS, không chép từ Modal."""
     app.ASSETS_DIR = ASSETS
     app.chars_store = FileDict(Path(ASSETS, "_chars.pkl"))
     app.shots_store = FileDict(Path(ASSETS, "_shots.pkl"))
@@ -148,6 +161,26 @@ def build_job() -> dict:
         "bg_mode": "topapi", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
         "img_api_key": "", "img_style": "cartoon",
     }
+
+
+def keep_copy():
+    """VIDEO_OUT: giữ lại một bản video trên máy (giao diện web của VPS dùng), kể cả khi gửi Telegram lỗi."""
+    out = os.environ.get("VIDEO_OUT")
+    if not out:
+        return
+    import shutil
+    send = app.tg_send_video
+
+    def wrapped(token, chat_id, path, caption):
+        try:
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, out + ".part")
+            os.replace(out + ".part", out)
+        except OSError as e:
+            print("Không lưu được video trên máy:", e)
+            Path(out + ".part").unlink(missing_ok=True)
+        return send(token, chat_id, path, caption)
+    app.tg_send_video = wrapped
 
 
 def add_preview():
@@ -319,6 +352,7 @@ def main():
     if test_long:
         app.tg_send_message = lambda *a: None
         app.tg_send_video = lambda t, c, path, caption: print("Video:", caption)
+    keep_copy()
     add_preview()
     send_msg = app.tg_send_message
     app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]

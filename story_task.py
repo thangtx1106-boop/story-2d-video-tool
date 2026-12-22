@@ -2,13 +2,18 @@
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
-Vào: {"task": "ideas" | "write" | "edit" | "post", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
-Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Kho nhân vật/tranh chỉ đọc.
+Vào: {"task": "ideas" | "write" | "edit" | "post" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
+Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Chỉ ba việc cuối (thêm nhân vật,
+thêm ảnh nền của người dùng, xoá) mới ghi vào kho nhân vật/tranh.
 """
+import base64
+import io
 import json
 import os
 import re
+import shutil
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -80,7 +85,14 @@ def story_hint(picked: list, series=None) -> str:
     else:
         cast = ""
     lib, _ = app.library_hint([m["id"] for m in known])
-    return "\n".join(x for x in (HOOK_HINT, series_hint(series), cast, lib, app.places_hint()) if x)
+    return "\n".join(x for x in (HOOK_HINT, series_hint(series), cast, lib, app.places_hint(), own_places_hint()) if x)
+
+
+def own_places_hint() -> str:
+    own = [m["place"] for m in (app.shots_store.get(k) for k in app.shots_store.keys())
+           if isinstance(m, dict) and m.get("own") and m.get("place")]
+    return ("Ảnh nền người dùng tự đưa, ưu tiên dùng cho khung scene ở nơi hợp, chép y nguyên vào place:\n"
+            + "\n".join(f"- {p}" for p in own)) if own else ""
 
 
 def episode(series) -> int:
@@ -157,7 +169,7 @@ def write(t: dict) -> dict:
         try:
             length = t.get("length") or "vua"
             story = (app.generate_long_story if length in app.LONG_CHAPTERS else app.generate_story)(
-                t["topic"], "tự chọn cho hợp câu chuyện", os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
+                t["topic"], app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
                 os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], hint=story_hint(picked, series),
                 length=length)
             return describe(mark_episode(story, series, (series or {}).get("name", "")), picked)
@@ -256,11 +268,46 @@ def post(t: dict) -> dict:
         return clean_post({}, title, ep)
 
 
+def char(t: dict) -> dict:
+    """Vẽ dáng gốc của nhân vật mới rồi lưu lại. Các tư thế khác được vẽ khi có video cần tới."""
+    meta = app.new_char_meta(t["name"], t["gender"], t["age"], t["desc"])
+    try:
+        app.build_character(meta, os.environ["TOPAPI_KEY"], poses_wanted={"stand"})
+    except Exception:  # không để lại nhân vật hỏng trong kho
+        app.chars_store.pop(meta["id"], None)
+        raise
+    return {"ok": True, "id": meta["id"]}
+
+
+def bg(t: dict) -> dict:
+    """Ảnh nền của người dùng: lưu như một nơi chốn đã vẽ, AI viết kịch bản sẽ gọi đúng tên để dùng."""
+    from PIL import ImageOps
+
+    im = ImageOps.exif_transpose(app.Image.open(io.BytesIO(base64.b64decode(t["data"])))).convert("RGB")
+    key = app.place_key(t["name"])
+    folder = Path(app.ASSETS_DIR, app.TP_BG_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    app.fit_cover(im, app.W, app.H).save(folder / f"{key}.png")
+    app.shots_store[key] = {"id": key, "place": t["name"], "created": time.time(), "own": True}
+    return {"ok": True, "id": key}
+
+
+def delete(t: dict) -> dict:
+    cid = t["id"]
+    if t["kind"] == "char":
+        app.chars_store.pop(cid, None)
+        shutil.rmtree(Path(app.ASSETS_DIR, app.AI_CHAR_DIR, cid), ignore_errors=True)
+    elif (app.shots_store.get(cid) or {}).get("own"):
+        app.shots_store.pop(cid, None)
+        Path(app.ASSETS_DIR, app.TP_BG_DIR, f"{cid}.png").unlink(missing_ok=True)
+    return {"ok": True}
+
+
 def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"ideas": ideas, "write": write, "edit": edit, "post": post}[task["task"]](task)
+        res = {"ideas": ideas, "write": write, "edit": edit, "post": post, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:
