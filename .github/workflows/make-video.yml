@@ -21,6 +21,10 @@ on:
         description: "In ảnh xem trước vào log (yes/no)"
         required: false
         default: "no"
+      thu_dai:
+        description: "Thử video dài 10, 15 hoặc 20 phút: không vẽ ảnh, không gửi Telegram"
+        required: false
+        default: ""
 
 concurrency:
   group: make-video
@@ -29,7 +33,7 @@ concurrency:
 jobs:
   video:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,6 +57,7 @@ jobs:
           IDEA: ${{ inputs.idea }}
           VOICE: ${{ inputs.voice }}
           PREVIEW: ${{ inputs.preview }}
+          TEST_LONG: ${{ inputs.thu_dai }}
           GIONG: ${{ inputs.giong }}
           TEST_TP_VOICE: ${{ github.event_name == 'push' && 'yes' || 'no' }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}

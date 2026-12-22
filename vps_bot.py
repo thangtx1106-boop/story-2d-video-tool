@@ -37,6 +37,9 @@ TMP = DATA / "tmp"
 TG_API = os.environ.get("TG_API") or "https://api.telegram.org"
 JOB_TIMEOUT = 90 * 60
 TASK_TIMEOUT = 15 * 60
+LONG_JOB_TIMEOUT = 5 * 3600   # video 10-20 phút
+LONG_TASK_TIMEOUT = 60 * 60
+IMAGE_PRICE = 45  # đồng mỗi ảnh, theo bảng giá TopAPI
 MAX_DRAFTS = 20
 
 # tên biến môi trường của local_run.py -> tên trong kho key của web
@@ -54,7 +57,9 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
 DEFAULT_OPTS = {"voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False}
 VOICES = {"auto": "Tự động", "nu": "Nữ", "nam": "Nam"}
-LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)"}
+LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
+           "10": "10 phút", "15": "15 phút", "20": "20 phút"}
+LONG = ("10", "15", "20")
 MUSICS = {"auto": "Tự đổi theo cảm xúc", "mood:normal": "Nhẹ nhàng", "mood:sad": "Buồn (piano)",
           "mood:angry": "Dồn dập", "mood:shock": "Hồi hộp", "mood:horror": "Kinh dị", "mood:ancient": "Đàn tranh",
           "off": "Không nhạc"}
@@ -339,11 +344,18 @@ class Bot:
         o = d["opts"]
         btn = lambda text, act, arg="": {"text": text, "callback_data": f"{act}:{n}" + (f":{arg}" if arg else "")}  # noqa: E731
         if d.get("busy"):
+            if d["busy"]["task"] == "write" and o["length"] in LONG:
+                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng 5-15 phút. "
+                        f"Xong mình nhắn...\n\n{d['text'][:300]}", [])
             what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
             return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []
         if d.get("menu") == "music":
             rows = [[btn(("✓ " if v == o["music"] else "") + name, "mu", k)] for k, (v, name) in self.musics().items()]
             return "Chọn nhạc nền. Muốn dùng nhạc riêng thì gửi file nhạc vào đây.", rows + [[btn("Quay lại", "back")]]
+        if d.get("menu") == "length":
+            rows = [[btn(("✓ " if v == o["length"] else "") + name, "ld", v)] for v, name in LENGTHS.items()]
+            return ("Chọn độ dài. Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu hơn nhiều.",
+                    rows + [[btn("Quay lại", "back")]])
         if d.get("menu") == "chars":
             rows = []
             for cid, m in self.chars().items():
@@ -360,7 +372,8 @@ class Bot:
             if o["voice"] == "auto":
                 v, main = narrator(sc, d.get("series"))
                 voice["text"] = f"Giọng: Tự động ({VOICES[v].lower()}{', theo ' + main if main else ''})"
-            cost = f"Cần vẽ mới khoảng {d['new_images']} ảnh" if d["new_images"] else "Không cần vẽ ảnh mới"
+            money = f"{d['new_images'] * IMAGE_PRICE:,}".replace(",", ".")
+            cost = f"Cần vẽ mới khoảng {d['new_images']} ảnh (~{money}đ)" if d["new_images"] else "Không cần vẽ ảnh mới"
             if d["new_chars"]:
                 cost += f", tính cả nhân vật mới: {', '.join(d['new_chars'])}"
             intro = d.get("note") or "Kịch bản đã xong, bạn xem ở trên."
@@ -497,7 +510,10 @@ class Bot:
             if act == "vo":
                 o["voice"] = after(VOICES, o["voice"])
             elif act == "le":
-                o["length"] = after(LENGTHS, o["length"])
+                d["menu"] = "length"
+            elif act == "ld":
+                o["length"] = arg if arg in LENGTHS else o["length"]
+                d.pop("menu", None)
             elif act == "tap":
                 o["series"] = not o.get("series")
             elif act == "mm":
@@ -528,6 +544,8 @@ class Bot:
                 if self.current:
                     m = int((time.time() - self.started) / 60)
                     s = f"Đang làm video ({m} phút): {self.current['script']['title']}\nHàng chờ: {len(self.queue)}"
+                    step = self.last_step()
+                    s = s.replace("\n", f"\nBước hiện tại: {step}\n", 1) if step else s
                 elif writing:
                     s = "Đang viết ý tưởng hoặc kịch bản."
                 else:
@@ -594,6 +612,15 @@ class Bot:
             self.cv.notify_all()
         self.show(n, new=new)
 
+    @staticmethod
+    def last_step() -> str:
+        """Dòng tiến độ mới nhất trong log của video đang làm."""
+        try:
+            lines = LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            return ""
+        return next((x[7:] for x in reversed(lines) if x.startswith("TIENDO ")), "")
+
     def child_env(self) -> dict:
         return {**os.environ, **{k: v for k, v in self.keys.items() if v}, "ASSETS": str(ASSETS),
                 "PYTHONUNBUFFERED": "1"}
@@ -611,7 +638,7 @@ class Bot:
                 if current:
                     self.task_proc = proc
             try:
-                proc.wait(timeout=TASK_TIMEOUT)
+                proc.wait(timeout=LONG_TASK_TIMEOUT if task.get("length") in LONG else TASK_TIMEOUT)
             except subprocess.TimeoutExpired:
                 self.kill(proc)
                 proc.wait()
@@ -667,7 +694,15 @@ class Bot:
     def send_script(self, d: dict):
         """Gửi lời kịch bản, chia nhỏ nếu dài quá một tin nhắn."""
         parts = [f"KỊCH BẢN: {d['script']['title']}\n"]
+        part = 0
         for i, s in enumerate(d["script"]["shots"], 1):
+            if s.get("chapter"):
+                part += 1
+                head = f"PHẦN {part}: {s['chapter']}\n"
+                if part == 1:
+                    parts[-1] += "\n" + head
+                else:
+                    parts.append(head)
             who = s.get("speaker") or "narrator"
             line = f"\n{i}. " + ("" if who == "narrator" else f"[{who}] ") + s["text"]
             if len(parts[-1]) + len(line) > 3900:
@@ -743,8 +778,10 @@ class Bot:
         env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": voice, "GIONG": "edge",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
-               "START_MSG": f"Bắt đầu làm video \"{script['title']}\". Thường mất khoảng 10 phút, lâu hơn nếu video dài "
-                            "hoặc phải vẽ nhân vật mới."}
+               "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
+                   f"Video {o['length']} phút nên phải chờ lâu, có thể 1-2 tiếng. Gõ /trangthai để xem đang tới đâu."
+                   if any(s.get("chapter") for s in script["shots"]) else
+                   "Thường mất khoảng 10 phút, lâu hơn nếu phải vẽ nhân vật mới.")}
         with open(LOG_FILE, "w", encoding="utf-8") as log:
             with self.cv:
                 if self.cancelled:
@@ -752,7 +789,8 @@ class Bot:
                 self.proc = subprocess.Popen([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
                                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
-                return self.proc.wait(timeout=JOB_TIMEOUT)
+                return self.proc.wait(timeout=LONG_JOB_TIMEOUT if any(s.get("chapter") for s in script["shots"])
+                                      else JOB_TIMEOUT)
             except subprocess.TimeoutExpired:
                 self.kill(self.proc)
                 self.proc.wait()
@@ -780,7 +818,7 @@ class Bot:
             if cancelled:
                 self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
             elif rc:
-                why = {-100: "quá 90 phút chưa xong nên mình đã dừng",
+                why = {-100: "quá lâu chưa xong nên mình đã dừng",
                        -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
                 self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
             else:

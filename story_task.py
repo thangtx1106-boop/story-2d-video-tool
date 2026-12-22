@@ -95,7 +95,7 @@ def series_hint(series) -> str:
     out = [f"Đây là TẬP {k} của một truyện nhiều tập, mỗi tập một video."]
     if k > 1:
         out.append("Các tập trước đã kể:\n" + "\n".join(
-            f"Tập {p['ep']}: {p['text']}" for p in series["past"][-8:]))
+            f"Tập {p['ep']}: {shorten(p['text'], 4000)}" for p in series["past"][-8:]))
         out.append("Bắt buộc giữ nguyên các nhân vật này (đúng tên, tuổi, look): "
                    + json.dumps(series.get("characters") or [], ensure_ascii=False))
         out.append("Kể tiếp ngay sau tập trước, không mâu thuẫn và không kể lại dài dòng. Câu đầu vừa là hook vừa nhắc "
@@ -155,10 +155,11 @@ def write(t: dict) -> dict:
     picked, series = picked_chars(t.get("chars") or []), t.get("series")
     for last in (False, True):
         try:
-            story = app.generate_story(
+            length = t.get("length") or "vua"
+            story = (app.generate_long_story if length in app.LONG_CHAPTERS else app.generate_story)(
                 t["topic"], "tự chọn cho hợp câu chuyện", os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
                 os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], hint=story_hint(picked, series),
-                length=t.get("length") or "vua")
+                length=length)
             return describe(mark_episode(story, series, (series or {}).get("name", "")), picked)
         except ValueError:  # AI trả lời hỏng hoặc rỗng: viết lại một lần
             if last:
@@ -166,15 +167,67 @@ def write(t: dict) -> dict:
 
 
 def edit(t: dict) -> dict:
+    """Sửa theo yêu cầu. Truyện dài thì chỉ đưa cho AI những phần liên quan, các phần khác giữ nguyên."""
     old, want = t["script"], t["request"].strip()
-    data = ask_json(EDIT_PROMPT + app.STORY_PROMPT,
-                    f"Kịch bản hiện tại:\n{json.dumps(old, ensure_ascii=False)}\n\nYêu cầu sửa: {want}", temperature=0.5)
+    starts = app.chapter_starts(old["shots"])
+    ends = starts[1:] + [len(old["shots"])]
+    todo = [0] if len(starts) == 1 else pick_chapters(old, want, starts, ends)
     exact = re.fullmatch(r"câu\s+(\d+)\s*:\s*(.+)", want, re.I | re.S)  # "câu 3: lời mới" -> đúng từng chữ
-    shots = data.get("shots")
-    if exact and isinstance(shots, list) and len(shots) == len(old["shots"]) and 1 <= int(exact[1]) <= len(shots):
-        if isinstance(shots[int(exact[1]) - 1], dict):
-            shots[int(exact[1]) - 1]["text"] = exact[2]
-    return describe(mark_episode(app.normalize_story(data), t.get("series")), picked_chars(t.get("chars") or []))
+    shots = []
+    for k, (a, b) in enumerate(zip(starts, ends)):
+        part = app.shift_same_as(old["shots"][a:b], -a, b - a)
+        if k in todo:
+            note = "" if len(starts) == 1 else (
+                f"\nĐây là phần {k + 1}/{len(starts)} của truyện dài, gồm câu {a + 1} đến câu {b}: câu {a + 1} là shots[0]. "
+                "Chỉ sửa trong phần này, giữ số câu gần như cũ nếu không được yêu cầu khác.")
+            data = ask_json(EDIT_PROMPT + app.STORY_PROMPT, f"Kịch bản hiện tại:\n"
+                            f"{json.dumps({**old, 'shots': part}, ensure_ascii=False)}\n{note}\nYêu cầu sửa: {want}",
+                            temperature=0.5)
+            new = [x for x in data.get("shots") or [] if isinstance(x, dict)]
+            if not new:
+                raise ValueError("AI trả về kịch bản rỗng")
+            if exact and len(new) == b - a and a < int(exact[1]) <= b:
+                new[int(exact[1]) - 1 - a]["text"] = exact[2]
+            for x in new:
+                x.pop("chapter", None)
+            if part[0].get("chapter"):
+                new[0]["chapter"] = part[0]["chapter"]
+            if len(starts) == 1:
+                old = {**data, "characters": data.get("characters") or old["characters"]}
+            part = new
+        shots += app.shift_same_as([{**x, "same_as": _index(x.get("same_as"))} for x in part], len(shots))
+    return describe(mark_episode(app.normalize_story({**old, "shots": shots}), t.get("series")),
+                    picked_chars(t.get("chars") or []))
+
+
+def _index(v) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return -1
+
+
+def pick_chapters(script: dict, want: str, starts: list, ends: list) -> list:
+    """Yêu cầu sửa đụng tới phần nào: theo số câu, số phần người dùng nói; không nói thì hỏi AI."""
+    nums = [int(x) - 1 for x in re.findall(r"câu\s+(\d+)", want, re.I)]
+    hit = {k for k, (a, b) in enumerate(zip(starts, ends)) if any(a <= x < b for x in nums)}
+    hit |= {int(x) - 1 for x in re.findall(r"phần\s+(\d+)", want, re.I) if 1 <= int(x) <= len(starts)}
+    if hit:
+        return sorted(hit)
+    text = "\n".join(f"PHẦN {k + 1}: " + " ".join(x["text"] for x in script["shots"][a:b])
+                     for k, (a, b) in enumerate(zip(starts, ends)))
+    got = ask_json("Người dùng muốn sửa một kịch bản dài. Chỉ trả về JSON {\"chapters\": [số thứ tự các phần phải sửa]}. "
+                   "Chọn ít phần nhất có thể; yêu cầu áp dụng cho cả truyện thì liệt kê tất cả.",
+                   f"{text}\n\nYêu cầu: {want}", temperature=0.2).get("chapters") or []
+    hit = {_index(x) - 1 for x in got} & set(range(len(starts)))
+    if not hit:
+        raise app.LLMError("Chưa rõ cần sửa chỗ nào, bạn ghi thêm số câu hoặc số phần nhé")
+    return sorted(hit)
+
+
+def shorten(text: str, limit: int = 6000) -> str:
+    """Lời kể quá dài thì giữ phần đầu và phần cuối."""
+    return text if len(text) <= limit else text[:limit // 2] + " (...) " + text[-limit // 2:]
 
 
 def clean_post(data: dict, title: str, ep: int = 0) -> dict:
@@ -193,7 +246,7 @@ def clean_post(data: dict, title: str, ep: int = 0) -> dict:
 
 def post(t: dict) -> dict:
     title = t["script"].get("title") or "Video kể chuyện"
-    text = " ".join(s["text"] for s in t["script"]["shots"])
+    text = shorten(" ".join(s["text"] for s in t["script"]["shots"]))
     ep = episode(t.get("series"))
     note = f"\nĐây là tập {ep} của truyện nhiều tập: ghi \"Tập {ep}\" trong tiêu đề." if ep else ""
     try:
