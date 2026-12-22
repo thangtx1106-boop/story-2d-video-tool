@@ -169,8 +169,8 @@ def normalize(data, want: str = "que") -> dict:
             cast = []
         elif item and s.get("title") and view == "close":
             view = "wide"  # cận mặt thì không đủ chỗ cho cả chữ lớn lẫn đồ vật
-        if view != "item" and item == "door" and not s.get("item_text"):
-            item = ""  # cánh cửa trơn bay cạnh người trông lạc lõng
+        if view != "item" and (item == "eyes" or item == "door" and not s.get("item_text")):
+            item = ""  # cánh cửa trơn, đôi mắt trong bóng tối bay cạnh người trông lạc lõng
         out = {"text": text, "speaker": sc["speaker"], "emotion": mood, "highlight": str(s.get("highlight") or "").strip()[:30],
                "cast": cast, "view": view, "place": _place(s.get("place")),
                "poses": {n: _code(poses.get(n.lower()), POSES, POSE_ALIAS, "stand") for n in cast},
@@ -340,6 +340,10 @@ class Painter:
             mood = sc["emotion"] if lead or sc["emotion"] in ("shock", "scared", "happy") else "normal"
             if len(cast) == 1 and what in ("walk", "leave", "run", "sleep", "fall", "creepy", "cheer"):
                 x = 540
+            if what == "leave" and len(cast) > 1:
+                d = -1 if x < 540 else 1  # bỏ đi ra phía mép gần, không đi xuyên người khác
+            if what == "run":
+                d = 1  # chạy cùng một phía
             if len(cast) == 1 and sc.get("item") and sc["view"] == "wide":
                 x = 380  # chừa chỗ cho đồ vật bên phải
             if what == "sneak" and len(cast) > 1:
@@ -400,7 +404,7 @@ class Painter:
             q = self.sm.pop(t, max(.05, S.cue - .12))
             if q:
                 n = len(self.actors)
-                x, y, z = (850, 830, .44) if n == 1 else (540, 640, .36)
+                x, y, z = (850, 830, .44) if n == 1 else (540, 690 if title else 640, .36)
                 if n == 1 and self.actors[0].furn:
                     x, y = 800, 690
                 if sc["view"] == "close":
