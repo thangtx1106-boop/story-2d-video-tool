@@ -297,7 +297,7 @@ def check_long(job, length: str):
     stands = list(Path(copy, app.AI_CHAR_DIR).glob("*/stand.png"))
 
     def fake(key, prompt, *a, **k):
-        is_char = app.TP_SHOT_STYLE[:30] not in prompt and "white background" in prompt
+        is_char = app.TP_CHAR_STYLE in prompt
         im = app.Image.open(random.choice(stands if is_char else pics)).convert("RGBA")
         out = app.Image.new("RGB", im.size, "white")
         out.paste(im, (0, 0), im)
