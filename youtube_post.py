@@ -91,14 +91,15 @@ def next_slot(times: list, taken, now=None) -> int:
 
 
 def metadata(title: str, post: dict, privacy: str) -> dict:
-    """Tiêu đề kèm hashtag, mô tả kèm hashtag và thẻ của video. post là nội dung đăng do story_task viết."""
+    """Tiêu đề kèm hashtag, mô tả kèm hashtag và thẻ của video. post là nội dung đăng do story_task viết.
+    Không gửi mục "Đối tượng người xem" (selfDeclaredMadeForKids): chủ kênh muốn để trống như video tự đăng tay."""
     line = post.get("youtube") or youtube_line(title, [])
     caption = post.get("caption") or f"{title}\n\n{' '.join(FILL_TAGS[:5])}"
     bare = lambda s: re.sub(r"[<>]", "", s)  # noqa: E731  YouTube không nhận hai dấu này
     tags = list(dict.fromkeys(t.lower() for t in re.findall(r"#(\w+)", f"{caption} {line}")))
     return {"snippet": {"title": bare(line)[:100], "description": bare(caption)[:4900], "tags": tags[:15],
                         "categoryId": CATEGORY, "defaultLanguage": "vi", "defaultAudioLanguage": "vi"},
-            "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}}
+            "status": {"privacyStatus": privacy}}
 
 
 class YouTube:
@@ -426,6 +427,7 @@ class YouTube:
     def body(self, vid: str, p: dict) -> dict:
         """Thông tin gửi YouTube, kèm giờ công khai nếu còn ở phía trước."""
         now = time.time()
+        p["meta"]["status"].pop("selfDeclaredMadeForKids", None)  # video xếp hàng từ bản trước
         if p.get("slot") and p["at"] < now + 5 * 60:  # chờ lâu quá nên lỡ khung giờ: lấy khung kế tiếp
             with self.cv:
                 p["at"] = self.next_at(vid)
