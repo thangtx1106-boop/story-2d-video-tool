@@ -366,7 +366,8 @@ def normalize_characters(data) -> list:
         age = str(c.get("age") or "").strip()[:3]
         chars.append({"name": name, "gender": gender, "age": age, "desc": str(c.get("look") or "").strip()[:300],
                       "tag": f"{name} ({age}t)" if age.isdigit() else name,
-                      "look": make_look(name, gender or "male", age, i)})
+                      "look": make_look(name, gender or "male", age, i),
+                      **({"ai_id": ai_id} if (ai_id := re.sub(r"[^\w-]", "", str(c.get("ai_id") or ""))) else {})})
     if not chars:
         chars = [{"name": "Bạn", "gender": "", "age": "", "tag": "Bạn", "look": make_look("Bạn", "male", 30, 0)}]
     return chars
@@ -4230,6 +4231,9 @@ def normalize_story(data) -> dict:
             elif any(w in low for w in EMO_WORDS["shock"]):
                 sc["emotion"] = "shock"
         normalize_cast(sc, chars)
+        if sc["speaker"] != "narrator":  # "Hùng: 'Đi đi'" -> chỉ giữ lời nói, không thì đọc luôn cả tên
+            said = re.fullmatch(rf"(?i:{re.escape(sc['speaker'])}|tôi)(?: nói)?\s*:\s*['\"“‘]?(.{{2,}}?)['\"”’]?", text)
+            sc["voice_text"] = (said[1] if said else text)[:220]
         if not (s.get("cast") or []) and sc["speaker"] == "narrator":
             sc["cast"] = []  # khung chỉ có đồ vật
         shots.append(sc)
@@ -4315,9 +4319,10 @@ def chapter_starts(shots: list) -> list:
 def story_to_raw(story: dict) -> dict:
     """Ngược lại normalize_story: trả về đúng cấu trúc JSON mà AI viết, để lưu, sửa rồi đọc lại không mất gì."""
     keep = ("speaker", "emotion", "highlight", "cast", "kind", "place", "poses", "image", "same_as", "reuse",
-            "time_label", "sign", "events", "chapter")
+            "time_label", "sign", "events", "chapter", "moves")
     return {"title": story["title"], "genre": story["genre"],
-            "characters": [{"name": c["name"], "gender": c["gender"], "age": c["age"], "look": c.get("desc", "")}
+            "characters": [{"name": c["name"], "gender": c["gender"], "age": c["age"], "look": c.get("desc", ""),
+                            **({"ai_id": c["ai_id"]} if c.get("ai_id") else {})}
                            for c in story["characters"]],
             "shots": [{"text": sc["voice_text"], **{k: sc[k] for k in keep if sc.get(k) not in (None, "", [], {})}}
                       for sc in story["shots"]]}
@@ -4325,6 +4330,9 @@ def story_to_raw(story: dict) -> dict:
 
 def link_saved_chars(story: dict, picked: list) -> None:
     """Gắn nhân vật đã chọn, rồi nhân vật trùng tên đã lưu từ trước (dùng lại, không vẽ mới)."""
+    for c in story["characters"]:  # truyện nhiều tập ghi sẵn mặt từng người; ảnh đã bị xoá thì tìm lại từ đầu
+        if c.get("ai_id") and (_char_meta(c["ai_id"]) or {}).get("status") != "ready":
+            del c["ai_id"]
     assign_ai_chars(story, picked)
     saved = {}
     for m in list_chars():

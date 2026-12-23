@@ -2,7 +2,7 @@
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
-Vào: {"task": "ideas" | "write" | "edit" | "post" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
+Vào: {"task": "ideas" | "write" | "edit" | "post" | "remember" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
 Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Chỉ ba việc cuối (thêm nhân vật,
 thêm ảnh nền của người dùng, xoá) mới ghi vào kho nhân vật/tranh.
 """
@@ -21,6 +21,7 @@ from pathlib import Path
 import app
 import local_run
 import stick_story
+from stories import episode, script_text
 from youtube_title import TITLE_MAX, clean, youtube_line
 
 IDEAS_PROMPT = """Bạn là người nghĩ ý tưởng cho một kênh TikTok kể chuyện hoạt hình 2D tiếng Việt có nhiều video triệu view.
@@ -78,8 +79,16 @@ def picked_chars(ids: list) -> list:
 
 def story_hint(picked: list, series=None) -> str:
     """Nhân vật phải dùng (nếu đã chọn), và những thứ đã vẽ sẵn để AI ưu tiên dùng lại cho đỡ tốn tiền ảnh."""
-    known = picked or saved_chars()[:8]
-    if picked:
+    going = bool(series and series.get("past"))
+    if going:  # tập sau: chỉ người của truyện này và người vừa được chọn thêm
+        known = [m for m in (app._char_meta(c["ai_id"]) for c in series["characters"] if c.get("ai_id")) if m]
+        known += [m for m in picked if m not in known]
+    else:
+        known = picked or saved_chars()[:8]
+    if going:
+        cast = ("Người dùng muốn những người này có mặt trong tập, dùng đúng tên: " + ", ".join(m["name"] for m in picked) + "."
+                if picked else "")
+    elif picked:
         cast = app.cast_hint(picked)
     elif known:
         gt = {"male": "nam", "female": "nữ"}
@@ -99,29 +108,185 @@ def own_places_hint() -> str:
             + "\n".join(f"- {p}" for p in own)) if own else ""
 
 
-def episode(series) -> int:
-    """Số tập đang viết; 0 nếu là video lẻ. series: {"past": [các tập trước], "name", "characters", "last"}."""
-    return len(series.get("past") or []) + 1 if series is not None else 0
+def memory_text(series) -> str:
+    """Phần ghi nhớ của truyện, viết ra cho AI đọc."""
+    m = series.get("memory") or {}
+    return "\n".join(f"{title}:\n{m[k]}" for k, title in (
+        ("plot", "CỐT TRUYỆN CẢ BỘ (bắt buộc bám theo; bí mật chưa tới lúc thì không được để lộ)"),
+        ("cast", "NHÂN VẬT VÀ TÌNH TRẠNG HIỆN TẠI"), ("facts", "CHI TIẾT ĐÃ KỂ, KHÔNG ĐƯỢC NÓI KHÁC ĐI"),
+        ("open", "CHUYỆN ĐANG BỎ LỬNG")) if m.get(k))
+
+
+def past_text(series) -> str:
+    """Các tập trước: tập cũ là bản tóm tắt, tập ngay trước là nguyên lời kể."""
+    out = []
+    for p in series["past"]:
+        if p is not series["past"][-1]:
+            out.append(f"Tập {p['ep']}: {p.get('recap') or shorten(p['text'], 4000)}")
+        else:
+            out.append(f"NGUYÊN LỜI TẬP {p['ep']}, tập ngay trước:\n{shorten(p['text'], 26000)}")
+    return "\n".join(out)
 
 
 def series_hint(series) -> str:
     if series is None:
         return ""
-    k = episode(series)
-    out = [f"Đây là TẬP {k} của một truyện nhiều tập, mỗi tập một video."]
-    if k > 1:
-        out.append("Các tập trước đã kể:\n" + "\n".join(
-            f"Tập {p['ep']}: {shorten(p['text'], 4000)}" for p in series["past"][-8:]))
-        out.append("Bắt buộc giữ nguyên các nhân vật này (đúng tên, tuổi, look): "
-                   + json.dumps(series.get("characters") or [], ensure_ascii=False))
-        out.append("Kể tiếp ngay sau tập trước, không mâu thuẫn và không kể lại dài dòng. Câu đầu vừa là hook vừa nhắc "
-                   "đúng chỗ tập trước bỏ lửng, để người chưa xem tập trước vẫn hiểu.")
+    k, past = episode(series), series.get("past") or []
+    out = [f"Đây là TẬP {k} của một truyện nhiều tập, mỗi tập một video.", memory_text(series)]
+    if past:
+        out.append("CÁC TẬP TRƯỚC:\n" + past_text(series))
+        if series.get("characters"):
+            out.append("Nhân vật đã có trong truyện. Ai có mặt trong tập này thì chép lại đúng y tên, tuổi, ngoại hình vào characters, "
+                       "gọi đúng một tên đó trong mọi câu, xưng hô đúng nam nữ, không đặt tên khác cho người cũ: "
+                       + json.dumps([{a: b for a, b in c.items() if a != "ai_id"} for c in series["characters"]],
+                                    ensure_ascii=False))
+        places = list(dict.fromkeys(x for p in reversed(past) for x in p.get("places") or []))[:12]
+        if places:
+            out.append("Nơi chốn đã có trong truyện, cảnh quay lại nơi cũ thì chép y nguyên vào place:\n"
+                       + "\n".join(f"- {x}" for x in places))
+        out.append("Câu đầu nối thẳng vào đúng tình huống ở câu cuối tập trước: cùng người, cùng lúc hoặc nói rõ đã qua bao lâu, "
+                   "vừa là hook vừa nhắc chỗ bỏ lửng để người chưa xem tập trước vẫn hiểu. Không kể lại chuyện cũ quá 2 câu. "
+                   "Ai chưa biết điều gì thì tập này vẫn chưa biết cho tới khi truyện kể ra. Mỗi biến cố mới phải là hậu quả của "
+                   "chuyện đã kể. Nếu tập trước đã kết trọn vẹn thì mở biến cố mới nảy sinh trực tiếp từ cái kết đó.")
+    elif k > 1:
+        out.append("Các tập trước người dùng làm ở nơi khác. Kể sao cho người mới xem vẫn hiểu.")
     if series.get("last"):
-        out.append("Đây là TẬP CUỐI: giải đáp hết các câu hỏi còn treo, có twist mạnh nhất truyện và cái kết trọn vẹn.")
+        out.append("Đây là TẬP CUỐI: giải đáp hết các câu hỏi còn treo, có twist mạnh nhất truyện và cái kết trọn vẹn. "
+                   "Câu cuối mời theo dõi kênh, không hứa hẹn tập sau.")
     else:
         out.append("Tập này CHƯA kết thúc truyện (thay cho quy tắc twist kết ở cuối): vẫn có một cao trào riêng, rồi dừng "
                    f"đúng lúc gay cấn nhất, bỏ lửng một câu hỏi lớn. Câu cuối kêu gọi theo dõi để xem tập {k + 1}.")
-    return "\n".join(out)
+    return "\n".join(x for x in out if x)
+
+
+def topic_of(t: dict) -> str:
+    """Từ tập 2, ý tưởng gốc là chuyện đã kể rồi: đưa làm chủ đề thì AI viết lại tập 1."""
+    s = t.get("series")
+    if not s or not (s.get("past") or (s.get("memory") or {}).get("plot")):
+        return t["topic"]
+    out = f"Viết tập {episode(s)} của truyện \"{s.get('name', '')}\".\nNội dung tập này: " + (
+        s.get("want") or "tự nghĩ diễn biến kế tiếp hợp lý nhất, bám cốt truyện và các chuyện đang bỏ lửng.")
+    if s.get("topic") and not (s.get("memory") or {}).get("plot"):
+        out += f"\nÝ tưởng gốc của cả truyện (các tập trước đã kể một phần, không kể lại): {s['topic']}"
+    return out
+
+
+TITLES = {"anh", "chị", "cô", "chú", "bác", "ông", "bà", "sếp", "thầy", "em", "cậu", "dì", "mẹ", "bố"}
+
+
+def _bare(name: str) -> str:
+    words = name.lower().split()
+    while len(words) > 1 and words[0] in TITLES:
+        words = words[1:]
+    return " ".join(words)
+
+
+def keep_characters(raw: dict, series) -> dict:
+    """AI hay đổi tuổi, quần áo hoặc gọi "Minh" thành "Anh Minh": trả nhân vật cũ về đúng tên, ngoại hình và ảnh đã vẽ."""
+    old = (series or {}).get("characters") or []
+    if not old or not series.get("past"):
+        return raw
+    by_name, names = {c["name"].lower(): c for c in old}, {c["name"].lower() for c in raw["characters"]}
+    bare = {}
+    for c in old:
+        bare.setdefault(_bare(c["name"]), []).append(c)
+    rename = {}
+    for i, c in enumerate(raw["characters"]):
+        was = by_name.get(c["name"].lower())
+        if not was:
+            like = bare.get(_bare(c["name"]), [])
+            if len(like) == 1 and like[0]["name"].lower() not in names:
+                was = like[0]
+                names.add(was["name"].lower())
+        if was:
+            rename[c["name"]] = was["name"]
+            raw["characters"][i] = {**c, **{k: v for k, v in was.items() if v}}
+    for sc in raw["shots"]:
+        if sc.get("speaker") in rename:
+            sc["speaker"] = rename[sc["speaker"]]
+        if sc.get("cast"):
+            sc["cast"] = [rename.get(n, n) for n in sc["cast"]]
+        for k in ("poses", "moves"):
+            if sc.get(k):
+                sc[k] = {rename.get(n, n): v for n, v in sc[k].items()}
+    return raw
+
+
+CHECK_PROMPT = """Bạn soát lỗi mạch truyện cho một truyện nhiều tập. So tập mới với phần ghi nhớ và các tập trước.
+Chỉ trả về MỘT object JSON: {"errors": [{"line": số câu, "why": "mâu thuẫn với chi tiết nào", "text": "câu đã sửa, 5-14 chữ"}]}
+Chỉ báo lỗi chắc chắn: sai tên, quan hệ, con số, mốc thời gian, đồ vật, nơi chốn so với tập trước; người đã đi hoặc đã chết lại xuất hiện vô lý; nhân vật biết điều chưa ai cho họ biết; kể lại như mới một chuyện đã xảy ra; câu đầu không nối với chỗ tập trước dừng.
+Sai cả xưng hô nam nữ cũng là lỗi. Đã sửa một chi tiết thì sửa luôn mọi câu khác nhắc tới chi tiết đó. Câu sửa giữ nguyên người nói, ý chính và độ dài, chỉ đổi chỗ sai, và phải nối được với câu trước và câu sau. Câu chỉ khác cách diễn đạt, hoặc tình tiết mới không mâu thuẫn, thì không phải lỗi. Không có lỗi thì trả về {"errors": []}."""
+MAX_FIXES = 10
+
+
+def check_story(raw: dict, series) -> None:
+    """Soát tập vừa viết với các tập trước, sửa thẳng những câu mâu thuẫn. Soát không được thì giữ nguyên bản viết."""
+    if not series or not series.get("past"):
+        return
+    lines = "\n".join(f"{i}. " + x for i, x in enumerate(script_text(raw).split("\n"), 1))
+    try:
+        got = ask_json(CHECK_PROMPT, f"{memory_text(series)}\n\nCÁC TẬP TRƯỚC:\n{past_text(series)}\n\n"
+                       f"Nhân vật trong hình: {cast_text(raw['characters'])}\n\n"
+                       f"TẬP {episode(series)} VỪA VIẾT:\n{lines}", temperature=0.2).get("errors")
+    except Exception as e:
+        print("Không soát được mạch truyện:", type(e).__name__, str(e)[:200], flush=True)
+        return
+    for x in [x for x in got if isinstance(x, dict)][:MAX_FIXES] if isinstance(got, list) else []:
+        i, text = _index(x.get("line")) - 1, re.sub(r"\s+", " ", str(x.get("text") or "")).strip()
+        if not 0 <= i < len(raw["shots"]) or not 4 <= len(text) <= 160:
+            continue
+        sc = raw["shots"][i]
+        if (sc.get("speaker") or "narrator") != "narrator":
+            text = text.removeprefix(f"{sc['speaker']} nói: ")
+        if text == sc["text"]:
+            continue
+        print(f"Sửa mạch truyện câu {i + 1} ({str(x.get('why'))[:150]}): {sc['text']} -> {text}", flush=True)
+        sc["text"] = text
+        if str(sc.get("highlight") or "").lower() not in text.lower():
+            sc.pop("highlight", None)
+
+
+REMEMBER_PROMPT = """Bạn là người giữ mạch cho một truyện nhiều tập. Đọc tập vừa làm và phần ghi nhớ cũ, rồi cập nhật để người viết tập sau không kể sai.
+Chỉ trả về MỘT object JSON, mọi giá trị là chuỗi tiếng Việt (trừ characters):
+{"recap": "tóm tắt tập này trong 4-7 câu theo đúng thứ tự, giữ tên người, con số, kết quả; câu cuối nói rõ truyện dừng ở tình huống nào, ai đang ở đâu",
+ "plot": "cốt truyện cả bộ trong 5-8 câu: tiền đề, nhân vật chính muốn gì, mâu thuẫn chính, bí mật lớn là gì, truyện đang đi về đâu",
+ "cast": "mỗi dòng một người, dạng Tên: vai trò, quan hệ với người khác, đang muốn gì, đang ở tình trạng nào, đã biết và chưa biết điều gì",
+ "facts": "mỗi dòng một chi tiết các tập sau không được nói khác: số tiền, ngày giờ, đồ vật, nơi chốn, lời hứa, luật lệ",
+ "open": "mỗi dòng một câu hỏi, manh mối hoặc nguy hiểm chưa giải quyết",
+ "characters": [{"name": "tên", "gender": "male | female", "age": 25, "look": "IN ENGLISH: hair, clothes, colors"}]}
+Quy tắc: phần ghi nhớ cũ có thể do chính tác giả sửa, nên giữ mọi dòng còn đúng, chỉ thêm điều mới, sửa tình trạng đã đổi, và bỏ khỏi open những chuyện đã giải đáp. Chỉ ghi điều truyện có kể; riêng plot được dựa vào ý tưởng gốc. Trong facts, giữ lại các chi tiết của những tập cũ, chỉ gộp cho gọn, không bỏ. facts tối đa 25 dòng ngắn, cast và open mỗi mục tối đa 12 dòng. characters là người có mặt trong tập này."""
+
+
+def cast_text(chars: list) -> str:
+    """Nam hay nữ, bao nhiêu tuổi theo đúng hình đã vẽ. Truyện xưng "tôi" không nói rõ thì AI hay đoán sai."""
+    return "; ".join(f"{c['name']} ({'nữ' if c.get('gender') == 'female' else 'nam' if c.get('gender') else 'không rõ'}"
+                     + (f", {c['age']} tuổi" if c.get("age") else "") + ")" for c in chars) + (
+        f". Người kể xưng \"tôi\" hoặc gọi \"bạn\" thường là {chars[0]['name']}. Xưng hô phải đúng nam nữ như trên." if chars else "")
+
+
+def remember(t: dict) -> dict:
+    """Rút phần ghi nhớ từ một tập đã làm. t: name, topic, memory, ep, text, script_characters, style."""
+    m, chars = t["memory"], t.get("script_characters") or []
+    people = f"Nhân vật trong hình: {cast_text(chars)}\n\n" if chars else ""
+    data = ask_json(REMEMBER_PROMPT, f"Truyện: {t['name']}\nÝ tưởng gốc: {t.get('topic') or '(không có)'}\n\nPhần ghi nhớ cũ:\n"
+                    f"{memory_text({'memory': m}) or '(chưa có gì)'}\n\n{people}LỜI TẬP {t['ep']}:\n{shorten(t['text'], 26000)}",
+                    temperature=0.3)
+
+    def text(v) -> str:
+        if isinstance(v, dict):
+            v = [f"{a}: {b}" for a, b in v.items()]
+        return "\n".join(str(x).strip() for x in v) if isinstance(v, list) else str(v or "").strip()
+    out = {k: text(data.get(k)) for k in ("recap", "plot", "cast", "facts", "open")}
+    if not out["recap"]:
+        raise ValueError("AI không tóm tắt được tập này")
+    if not chars:  # tập do người dùng tự kể lại: chỉ có lời, nhân vật do AI rút ra
+        chars = [c for c in data.get("characters") or [] if isinstance(c, dict) and str(c.get("name") or "").strip()]
+    if not t.get("style") and chars:  # ghi luôn mã ảnh của từng người để tập sau không lấy nhầm mặt người trùng tên
+        story = {"characters": app.normalize_characters({"characters": chars}), "shots": []}
+        if t.get("script_characters"):
+            app.link_saved_chars(story, [])
+        chars = app.story_to_raw({"title": "", "genre": "", **story})["characters"]
+    return {"ok": True, **out, "characters": chars}
 
 
 def strip_episode(title: str) -> str:
@@ -170,7 +335,8 @@ def ideas(t: dict) -> dict:
 
 
 def write(t: dict) -> dict:
-    picked, series = picked_chars(t.get("chars") or []), t.get("series")
+    picked, series, topic = picked_chars(t.get("chars") or []), t.get("series"), topic_of(t)
+    going = bool(series and series.get("past"))  # có tập trước để nối theo
     for last in (False, True):
         try:
             length = t.get("length") or "vua"
@@ -179,14 +345,22 @@ def write(t: dict) -> dict:
                 if style == "que":  # các tập sau giữ kiểu của tập đầu
                     style = (series or {}).get("style") or style
                 story = stick_story.generate(
-                    t["topic"], app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), style, length,
+                    topic, app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), style, length,
                     "\n".join(x for x in (HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
                     os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"])
+                if going:
+                    check_story(story, series)
+                    story = stick_story.normalize(keep_characters(story, series), story["style"])
                 return describe(mark_episode(story, series, (series or {}).get("name", "")), [])
             story = (app.generate_long_story if length in app.LONG_CHAPTERS else app.generate_story)(
-                t["topic"], app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
+                topic, app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
                 os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], hint=story_hint(picked, series),
                 length=length)
+            if going:
+                raw = app.story_to_raw(story)
+                check_story(raw, series)
+                # mặt từng người đã ghi sẵn trong truyện: không gán nhân vật đã chọn theo thứ tự nữa
+                story, picked = app.normalize_story(keep_characters(raw, series)), []
             return describe(mark_episode(story, series, (series or {}).get("name", "")), picked)
         except ValueError:  # AI trả lời hỏng hoặc rỗng: viết lại một lần
             if last:
@@ -195,7 +369,10 @@ def write(t: dict) -> dict:
 
 def edit(t: dict) -> dict:
     """Sửa theo yêu cầu. Truyện dài thì chỉ đưa cho AI những phần liên quan, các phần khác giữ nguyên."""
-    old, want = t["script"], t["request"].strip()
+    old, want, series = t["script"], t["request"].strip(), t.get("series")
+    going = bool(series and series.get("past"))
+    names = [{k: v for k, v in c.items() if k != "ai_id"} for c in old["characters"]]
+    mind = f"\nKhông sửa thành mâu thuẫn với các tập trước:\n{memory_text(series)}\n" if going else ""
     starts = app.chapter_starts(old["shots"])
     ends = starts[1:] + [len(old["shots"])]
     todo = [0] if len(starts) == 1 else pick_chapters(old, want, starts, ends)
@@ -208,7 +385,7 @@ def edit(t: dict) -> dict:
                 f"\nĐây là phần {k + 1}/{len(starts)} của truyện dài, gồm câu {a + 1} đến câu {b}: câu {a + 1} là shots[0]. "
                 "Chỉ sửa trong phần này, giữ số câu gần như cũ nếu không được yêu cầu khác.")
             data = ask_json(EDIT_PROMPT + (stick_story.prompt(old["style"]) if old.get("style") else app.STORY_PROMPT), f"Kịch bản hiện tại:\n"
-                            f"{json.dumps({**old, 'shots': part}, ensure_ascii=False)}\n{note}\nYêu cầu sửa: {want}",
+                            f"{json.dumps({**old, 'characters': names, 'shots': part}, ensure_ascii=False)}\n{mind}{note}\nYêu cầu sửa: {want}",
                             temperature=0.5)
             new = [x for x in data.get("shots") or [] if isinstance(x, dict)]
             if not new:
@@ -224,9 +401,12 @@ def edit(t: dict) -> dict:
             part = new
         shots += app.shift_same_as([{**x, "same_as": _index(x.get("same_as"))} for x in part], len(shots))
     old["shots"] = shots
+    if going:
+        old = keep_characters(old, series)
+    name = (series or {}).get("name", "")
     if old.get("style"):
-        return describe(mark_episode(stick_story.normalize(old, old["style"]), t.get("series")), [])
-    return describe(mark_episode(app.normalize_story(old), t.get("series")), picked_chars(t.get("chars") or []))
+        return describe(mark_episode(stick_story.normalize(old, old["style"]), series, name), [])
+    return describe(mark_episode(app.normalize_story(old), series, name), [] if going else picked_chars(t.get("chars") or []))
 
 
 def _index(v) -> int:
@@ -325,7 +505,7 @@ def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"ideas": ideas, "write": write, "edit": edit, "post": post, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
+        res = {"ideas": ideas, "write": write, "edit": edit, "post": post, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:

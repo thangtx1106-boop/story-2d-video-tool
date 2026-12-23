@@ -43,7 +43,7 @@ li.ch{font-weight:700;color:#ffb3c5}.who{color:#ffb3c5}
 video{width:100%;max-height:62vh;background:#000;border-radius:12px;display:block;margin:8px 0}
 .empty{text-align:center;color:var(--mut);padding:36px 12px}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:2}
-nav button{flex:1;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
+nav button{flex:1 1 auto;padding:11px 4px;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
 nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px;margin-left:5px}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:488px;background:#fff;color:#111;border-radius:12px;padding:12px 14px;font-size:15px;z-index:3}
 details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2px}
@@ -78,12 +78,24 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
     <div class="g"><button class="pri" id="b-auto">Tạo video</button><button class="sec" id="b-write">Viết kịch bản cho mình duyệt trước</button></div>
     <p class="hint">"Tạo video" làm luôn không cần duyệt và tính tiền vẽ ảnh mới. Duyệt trước thì bạn xem được lời kể và số tiền rồi mới làm.</p>
   </section>
+  <section id="p-stories" hidden>
+    <h1>Truyện nhiều tập</h1><p class="sub">Mỗi truyện được nhớ cốt truyện, nhân vật và các tập đã làm. Tập sau viết theo đúng những gì ghi ở đây.</p>
+    <details class="card" id="s-new"><summary style="padding:0;color:var(--txt);font-size:16px;font-weight:600">+ Truyện mới</summary>
+      <label class="lb" for="s-name" style="margin-top:14px">Tên truyện</label><input id="s-name" maxlength="60" placeholder="VD: Người mẹ ở tầng 14">
+      <label class="lb" for="s-plot">Cốt truyện</label><textarea id="s-plot" maxlength="4000" placeholder="Nhân vật chính là ai, muốn gì, bí mật lớn là gì, truyện sẽ kết ra sao..."></textarea>
+      <details><summary>Đã làm vài tập rồi?</summary>
+        <label class="lb" for="s-ep">Đã làm tới tập mấy</label><input id="s-ep" inputmode="numeric" maxlength="3" placeholder="VD: 2">
+        <label class="lb" for="s-past">Kể lại các tập đó, càng rõ thì tập sau càng khớp</label><textarea id="s-past" maxlength="20000" placeholder="Dán lời kể của tập cũ vào đây, hoặc tóm tắt: ai làm gì, dừng lại ở đâu"></textarea>
+      </details>
+      <button class="pri act" id="b-story">Lưu truyện</button>
+    </details>
+    <div id="stories"></div></section>
   <section id="p-drafts" hidden><div id="drafts"></div></section>
   <section id="p-videos" hidden><div id="videos"></div></section>
 </main>
 <div id="gate" class="empty">Đang mở...</div>
 <nav id="nav" hidden role="tablist">
-  <button role="tab" data-p="new">Tạo mới</button><button role="tab" data-p="drafts">Kịch bản<b hidden></b></button><button role="tab" data-p="videos">Video<b hidden></b></button>
+  <button role="tab" data-p="new">Tạo mới</button><button role="tab" data-p="stories">Truyện</button><button role="tab" data-p="drafts">Kịch bản<b hidden></b></button><button role="tab" data-p="videos">Video<b hidden></b></button>
 </nav>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -158,7 +170,8 @@ function optsUI(o,change,parts,auto){
   if(auto&&o.voice==="auto")out.push(h("p",{class:"hint"},auto));
   if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
     if(+o.length)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu"+(stick?" hơn.":" và cần vẽ nhiều ảnh hơn.")))}
-  if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"))}
+  if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"));
+    if(o.series)out.push(h("p",{class:"hint"},"Làm xong tập đầu, truyện nằm ở mục Truyện để viết tiếp."))}
   lb("Nhạc nền");
   const sel=h("select",{"aria-label":"Nhạc nền",onchange:e=>set({music:e.target.value})},S.musics.map(([v,n])=>h("option",{value:v},n)));
   sel.value=S.musics.some(m=>m[0]===o.music)?o.music:"auto";out.push(sel);
@@ -239,7 +252,7 @@ function draftCard(d){
   const c=h("div",{class:"card"}),drop=h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ mục này?"))go("drop")}},"Bỏ");
   const head=t=>c.append(h("div",{class:"top"},h("h2",{},t),!d.busy&&drop));
   const short=d.text.length>140?d.text.slice(0,140)+"...":d.text;
-  head(d.stage==="script"?d.title:d.stage==="next"?d.name:short);
+  head(d.stage==="script"?d.title:short);
   if(d.note)c.append(h("p",{class:"warn"},d.note));
   if(d.busy){
     c.append(h("div",{class:"busy"},BUSY[d.busy]||(+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
@@ -265,18 +278,58 @@ function draftCard(d){
         h("button",{class:"sec",onclick:()=>ta.value.trim()?go("edit",ta.value,()=>{delete EDIT[d.n]}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
         h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Bản hiện tại sẽ mất."))go("write")}},"Viết bản khác")))),
       fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.voices[d.auto_voice]+(d.main?", theo "+d.main:""))));
-  }else if(d.stage==="next"){
-    c.append(h("p",{class:"hint"},`Đã xong tập ${d.ep-1}. Viết tiếp tập ${d.ep} không?`),
-      ...label(),
-      h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},`Viết tập ${d.ep}`),
-        h("button",{class:"sec",onclick:()=>go("last")},`Viết tập ${d.ep} và kết thúc truyện`)),
-      fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length","chars"])));
   }else{
     c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},"Viết kịch bản"),
-        h("button",{class:"sec",onclick:()=>go("ideas")},"Gợi ý 5 ý tưởng")),
-      fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length","series","chars"])));
+        !d.sid&&h("button",{class:"sec",onclick:()=>go("ideas")},"Gợi ý 5 ý tưởng")),
+      fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length",!d.sid&&"series","chars"])));
   }
   return c;
+}
+// --- mục Truyện
+const TYPED={};  // chữ đang gõ dở trong từng truyện: {mã truyện: {ô: chữ}}
+const MEMORY=[["plot","Cốt truyện","Nhân vật chính muốn gì, bí mật lớn là gì, truyện đi về đâu"],["cast","Nhân vật","Mỗi dòng một người. VD: Minh: con trai út, chưa biết mẹ còn sống"],
+  ["facts","Chi tiết phải nhớ","Mỗi dòng một điều. VD: Minh nợ 50 triệu, hạn cuối tháng"],["open","Đang bỏ lửng","VD: Ai đã gửi bức thư?"]];
+function storyCard(s){
+  const t=TYPED[s.id]=TYPED[s.id]||{},c=h("div",{class:"card"});
+  const go=(action,more,done)=>act("api/story",{action,id:s.id,...more},done);
+  const memory=()=>Object.fromEntries(MEMORY.map(m=>m[0]).filter(k=>k in t).map(k=>[k,t[k]]));
+  const kept=()=>{for(const [k] of MEMORY)delete t[k]};
+  const box=(k,label,hint,cls)=>{const a=h("textarea",{class:cls??"s","aria-label":label,maxlength:k==="want"?2000:4000,placeholder:hint,oninput:e=>{t[k]=e.target.value;if(k!=="want")save.hidden=false}});
+    a.value=k in t?t[k]:s[k]||"";return [h("span",{class:"lb"},label),a]};
+  const save=h("button",{class:"sec act",style:"width:100%",hidden:!Object.keys(memory()).length,onclick:()=>go("save",{memory:memory()},()=>{kept();$("stories")._k=null;draw();toast("Đã lưu.")})},"Lưu phần vừa sửa");
+  const n=s.eps.length,last=s.eps[n-1];
+  c.append(h("div",{class:"top"},h("h2",{},s.name),h("button",{class:"link",onclick:async()=>{
+      if(await ask("Xoá truyện \""+s.name+"\" và mọi thứ đã nhớ về nó? Video đã làm và nhân vật đã vẽ vẫn còn."))go("delete",{},()=>{delete TYPED[s.id]})}},"Xoá")),
+    h("p",{class:"hint",style:"margin:0"},(last?`Đã làm tới tập ${last.ep}`:"Chưa làm tập nào")+(s.done?", truyện đã kết thúc":"")+(s.chars.length?". Nhân vật: "+s.chars.join(", "):"")+"."));
+  if(s.learning)c.append(h("div",{class:"busy"},"Đang đọc lại tập vừa rồi để ghi nhớ..."));
+  if(s.busy)c.append(h("p",{class:"warn"},s.busy==="video"?`Tập ${s.ep} đang làm video.`:`Tập ${s.ep} đang ở mục Kịch bản.`));
+  else{
+    const write=last=>go("write",{last,want:t.want||"",memory:memory(),opts:t.opts},()=>{delete TYPED[s.id];show("drafts")});
+    const setOpts=o=>{t.opts=Object.assign({},o,{label:(t.opts||s.opts).label});fill()};
+    const opts=h("div"),fill=()=>{const o=t.opts||s.opts;swap(opts,[...optsUI(o,setOpts,["style","setting","length","chars"]),
+      ...labelUI(o,v=>{t.opts=Object.assign({},t.opts||s.opts,{label:v})},()=>{},v=>{t.opts=Object.assign({},t.opts||s.opts,{label_pos:v});fill()})])};
+    fill();
+    c.append(...box("want",`Tập ${s.ep} kể gì?`,"Để trống thì AI tự nghĩ tiếp theo cốt truyện"),
+      h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>write(false)},`Viết tập ${s.ep}`),
+        h("button",{class:"sec",onclick:()=>write(true)},`Viết tập ${s.ep} và kết thúc truyện`)),
+      fold("so"+s.id,"Phong cách, độ dài, giọng, nhạc, ghi tập ở góc",opts));
+  }
+  c.append(fold("sm"+s.id,"Cốt truyện đã nhớ (sửa được)",h("div",{},...MEMORY.flatMap(([k,label,hint])=>box(k,label,hint,k==="open"?"s":"")),save)));
+  if(n)c.append(fold("se"+s.id,"Các tập đã làm",h("div",{},...s.eps.map(e=>h("div",{},h("span",{class:"lb"},"Tập "+e.ep),
+      h("div",{style:"font-size:15px"},e.recap||(s.learning?"Đang đọc...":"Chưa tóm tắt, sẽ làm khi viết tập sau.")))),
+    last.redo&&!s.busy&&h("button",{class:"link",onclick:async()=>{if(await ask(`Quên tập ${last.ep} để viết lại tập này? Video đã làm vẫn còn.`))go("redo")}},`Quên tập ${last.ep} để viết lại`))));
+  return c;
+}
+$("b-story").onclick=()=>{
+  const v=k=>$("s-"+k).value.trim();
+  if(!v("plot")&&!v("past")){toast("Bạn ghi cốt truyện hoặc kể lại tập đã làm nhé.");return}
+  act("api/story",{action:"create",name:v("name"),plot:v("plot"),ep:v("ep"),past:v("past")},()=>{
+    for(const k of ["name","plot","ep","past"])$("s-"+k).value="";$("s-new").open=false;toast("Đã lưu truyện.")})};
+function continueVideo(v){
+  if(v.script||v.sid)return act("api/story",{action:"video",vid:v.id},()=>show("stories"));
+  show("stories");$("s-new").open=true;$("s-past").closest("details").open=true;
+  $("s-name").value=v.title.replace(/\s*-\s*Tập \d+.*$/,"").slice(0,60);$("s-ep").value=(/Tập (\d+)/.exec(v.title)||[0,1])[1];$("s-past").focus();
+  toast("Video này làm trước khi có mục Truyện nên máy không còn lưu lời kể. Bạn kể lại ngắn gọn giúp nhé.");
 }
 const OPEN=new Set();
 function fold(key,title,body){return h("details",{open:OPEN.has(key),ontoggle:e=>OPEN[e.target.open?"add":"delete"](key)},h("summary",{},title),body)}
@@ -296,6 +349,7 @@ function videoCard(v){
     h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
     p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),
+    h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
 function jobCard(j){
@@ -312,6 +366,7 @@ function draw(){
     h("div",{class:"card top"},h("span",{},`Chờ tới lượt ${x.i+1}: ${x.title}`),h("button",{class:"link",onclick:()=>act("api/job",{action:"unqueue",id:x.id})},"Bỏ ra")));
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));
+  list($("stories"),S.stories.map(s=>[s.id,s]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");
   list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
   list($("videos"),S.videos.map(v=>[v.id,v]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
   const n=document.querySelectorAll("nav b");

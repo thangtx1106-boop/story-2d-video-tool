@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 import requests
 
 import logo
+import stories
 import vps_tunnel
 from youtube_title import youtube_line
 
@@ -30,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 SDK_URL = "https://telegram.org/js/telegram-web-app.js"
 LOGIN_MAX_AGE = 24 * 3600   # chữ ký của Telegram cũ hơn thì phải mở lại app
 SESSION = 12 * 3600
-MAX_BODY = 64 * 1024
+MAX_BODY = 128 * 1024
 MAX_PHOTO = 4 * 1024 * 1024  # trang đã thu nhỏ ảnh trước khi gửi
 MAX_TEXT = 6000
 CHUNK = 256 * 1024
@@ -121,31 +122,38 @@ class Web:
                     post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
                 out.append({"id": f.stem, "title": info.get("title") or "Video", "created": info.get("created", 0),
                             "mb": round(f.stat().st_size / 1048576, 1), "post": post,
+                            "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
 
     def draft(self, n: str, d: dict) -> dict:
-        out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "note": d.get("note", ""),
+        out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
                "busy": (d.get("busy") or {}).get("task", "")}
         if d["stage"] == "ideas":
             out["ideas"] = d["ideas"]
         elif d["stage"] == "script":
             sc = d["script"]
-            voice, main = self.vb.narrator(sc, d.get("series"))
+            voice, main = self.vb.narrator(sc, self.b.series_of(d))
             out.update(title=sc["title"], style=self.vb.STYLES.get(sc.get("style"), "").split(" (")[0], new_images=d["new_images"], new_chars=d["new_chars"],
                        cost=d["new_images"] * self.vb.IMAGE_PRICE, auto_voice=voice, main=main,
                        shots=[{"t": s["text"], "c": s.get("chapter") or "",
                                "s": "" if (s.get("speaker") or "narrator") == "narrator" else s["speaker"]}
                               for s in sc["shots"]])
-        elif d["stage"] == "next":
-            out.update(name=d["series"]["name"], ep=len(d["series"]["past"]) + 1)
         return out
+
+    def story(self, sid: str, st: dict) -> dict:
+        return {"id": sid, "name": st["name"], "done": st["done"], "opts": st["opts"], "busy": self.b.story_busy(sid),
+                "learning": sid in self.b.learning, "ep": stories.episode(stories.series(st)),
+                **{k: st[k] for k in stories.FIELDS}, "chars": [c["name"] for c in st["characters"]],
+                "eps": [{"ep": e["ep"], "recap": e.get("recap", ""), "redo": "before" in e} for e in st["episodes"]]}
 
     def state(self) -> dict:
         b = self.b
         with b.cv:
             cur = b.current
-            st = {"opts": b.opts, "drafts": [self.draft(n, d) for n, d in reversed(list(b.drafts.items()))],
+            st = {"opts": b.opts, "drafts": [self.draft(n, d) for n, d in reversed(list(b.drafts.items()))
+                                               if d["stage"] != "next" or d.get("busy")],  # lời mời viết tập sau nằm ở mục Truyện
+                  "stories": [self.story(k, x) for k, x in sorted(b.stories.items(), key=lambda x: -x[1]["updated"])],
                   "job": cur and {"title": cur["script"]["title"], "started": int(b.started), "step": b.last_step()},
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
@@ -174,7 +182,7 @@ class Web:
     def act(self, path: str, q: dict):
         with self.act_lock:  # bấm hai lần liền: lần sau thấy trạng thái mới
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
-             "/api/video": self.on_video, "/api/library": self.on_library}[path](q)
+             "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -204,18 +212,17 @@ class Web:
                 raise Bad("Mục này đang được viết, chờ chút nhé.", 409)
             if isinstance(q.get("opts"), dict):
                 d["opts"] = self.clean_opts(q["opts"], d["opts"])
-                self.remember(d["opts"])
+                if not d.get("sid"):  # lựa chọn của một truyện chỉ dùng cho truyện đó
+                    self.remember(d["opts"])
                 b.save()
         stage = d["stage"]
         if what == "opts":
             b.show(n)
-        elif what == "ideas" and stage in ("idea", "ideas"):
+        elif what == "ideas" and not d.get("sid") and stage in ("idea", "ideas"):
             b.start_task(n, "ideas")
         elif what == "pick" and stage == "ideas" and isinstance(arg, int) and 0 <= arg < len(d["ideas"]):
             b.pick_idea(n, d["ideas"][arg])
-        elif what in ("write", "last"):
-            if stage == "next":
-                d["series"]["last"] = what == "last"
+        elif what == "write":
             b.start_task(n, "write")
         elif what == "edit" and stage == "script" and str(arg or "").strip():
             b.start_task(n, "edit", request=str(arg).strip()[:2000])
@@ -253,6 +260,69 @@ class Web:
             raise Bad("Thao tác không đúng.")
         for ext in (".mp4", ".json"):
             (self.vb.VIDEOS / (vid + ext)).unlink(missing_ok=True)
+
+    def on_story(self, q: dict):
+        """Mục Truyện: lập truyện, sửa phần ghi nhớ, viết tập kế tiếp, quên tập mới nhất, xoá truyện."""
+        b, what, sid = self.b, q.get("action"), str(q.get("id"))
+        text = lambda k, n=stories.FIELD_MAX: str(q.get(k) or "").strip()[:n]  # noqa: E731
+        if what == "create":
+            plot, past, ep = text("plot"), text("past", stories.PAST_MAX), text("ep", 3)
+            if not plot and not past:
+                raise Bad("Bạn ghi cốt truyện hoặc kể lại tập đã làm nhé.")
+            if past and not (ep.isdecimal() and int(ep)):
+                raise Bad("Bạn ghi đã làm tới tập mấy nhé.")
+            with b.cv:
+                st = stories.new(text("name", stories.NAME_MAX) or " ".join((plot or past).split()[:6]), {**b.opts, "label": ""}, plot)
+                if past:
+                    stories.add_episode(st, int(ep), text=past)
+                b.stories[st["id"]] = st
+                b.save_stories()
+            self.learn(st["id"])
+            return
+        if what == "video":
+            sid = b.story_from_video(str(q.get("vid")))
+            if not sid:
+                raise Bad("Video này làm trước khi có mục Truyện nên không còn lưu lời kể. Bạn bấm \"Truyện mới\" rồi kể lại giúp nhé.")
+            with b.cv:
+                b.stories[sid]["updated"] = time.time()  # đưa lên đầu danh sách
+                b.save_stories()
+            self.learn(sid)
+            return
+        with b.cv:
+            st = b.stories.get(sid)
+            if st is None:
+                raise Bad("Truyện này không còn nữa.", 409)
+            if what in ("save", "write") and isinstance(q.get("memory"), dict):
+                for k in stories.FIELDS:
+                    if isinstance(q["memory"].get(k), str):
+                        st[k] = q["memory"][k].strip()[:stories.FIELD_MAX]
+                b.save_stories()
+            if what == "save":
+                return
+            if what == "opts":
+                st["opts"] = {**self.clean_opts(q.get("opts"), st["opts"]), "series": True}
+                b.save_stories()
+                return
+            if what in ("write", "redo") and b.story_busy(sid):
+                raise Bad("Truyện này đang có một tập ở mục Kịch bản hoặc đang làm video.", 409)
+            if what == "write":
+                if isinstance(q.get("opts"), dict):
+                    st["opts"] = {**self.clean_opts(q["opts"], st["opts"]), "series": True}
+                    b.save_stories()
+                b.write_episode(sid, bool(q.get("last")), text("want", 2000))
+            elif what == "redo" and st["episodes"] and "before" in st["episodes"][-1]:
+                stories.drop_last(st)
+                b.save_stories()
+                b.drop_next(sid)
+            elif what == "delete":  # video đã làm và nhân vật đã vẽ vẫn giữ nguyên
+                b.drop_next(sid)
+                del b.stories[sid]
+                b.save_stories()
+            else:
+                raise Bad("Thao tác không đúng.")
+
+    def learn(self, sid: str):
+        threading.Thread(target=self.b.learn, args=(sid,), daemon=True).start()
 
     def on_library(self, q: dict):
         """Thêm hoặc xoá nhân vật, ảnh nền của người dùng. Chạy ngầm, trang tự thấy khi xong."""
@@ -537,7 +607,7 @@ class Handler(BaseHTTPRequestHandler):
             if not w.valid("session", self.headers.get("X-Session") or ""):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
-            if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/library"):
+            if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)
