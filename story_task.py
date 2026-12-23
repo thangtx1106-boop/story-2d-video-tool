@@ -137,7 +137,7 @@ def series_hint(series) -> str:
         out.append("CÁC TẬP TRƯỚC:\n" + past_text(series))
         if series.get("characters"):
             out.append("Nhân vật đã có trong truyện. Ai có mặt trong tập này thì chép lại đúng y tên, tuổi, ngoại hình vào characters, "
-                       "gọi đúng một tên đó trong mọi câu, không đặt tên khác cho người cũ: "
+                       "gọi đúng một tên đó trong mọi câu, xưng hô đúng nam nữ, không đặt tên khác cho người cũ: "
                        + json.dumps([{a: b for a, b in c.items() if a != "ai_id"} for c in series["characters"]],
                                     ensure_ascii=False))
         places = list(dict.fromkeys(x for p in reversed(past) for x in p.get("places") or []))[:12]
@@ -151,7 +151,8 @@ def series_hint(series) -> str:
     elif k > 1:
         out.append("Các tập trước người dùng làm ở nơi khác. Kể sao cho người mới xem vẫn hiểu.")
     if series.get("last"):
-        out.append("Đây là TẬP CUỐI: giải đáp hết các câu hỏi còn treo, có twist mạnh nhất truyện và cái kết trọn vẹn.")
+        out.append("Đây là TẬP CUỐI: giải đáp hết các câu hỏi còn treo, có twist mạnh nhất truyện và cái kết trọn vẹn. "
+                   "Câu cuối mời theo dõi kênh, không hứa hẹn tập sau.")
     else:
         out.append("Tập này CHƯA kết thúc truyện (thay cho quy tắc twist kết ở cuối): vẫn có một cao trào riêng, rồi dừng "
                    f"đúng lúc gay cấn nhất, bỏ lửng một câu hỏi lớn. Câu cuối kêu gọi theo dõi để xem tập {k + 1}.")
@@ -214,7 +215,7 @@ def keep_characters(raw: dict, series) -> dict:
 CHECK_PROMPT = """Bạn soát lỗi mạch truyện cho một truyện nhiều tập. So tập mới với phần ghi nhớ và các tập trước.
 Chỉ trả về MỘT object JSON: {"errors": [{"line": số câu, "why": "mâu thuẫn với chi tiết nào", "text": "câu đã sửa, 5-14 chữ"}]}
 Chỉ báo lỗi chắc chắn: sai tên, quan hệ, con số, mốc thời gian, đồ vật, nơi chốn so với tập trước; người đã đi hoặc đã chết lại xuất hiện vô lý; nhân vật biết điều chưa ai cho họ biết; kể lại như mới một chuyện đã xảy ra; câu đầu không nối với chỗ tập trước dừng.
-Câu sửa giữ nguyên người nói, ý chính và độ dài, chỉ đổi chỗ sai, và phải nối được với câu trước và câu sau. Câu chỉ khác cách diễn đạt, hoặc tình tiết mới không mâu thuẫn, thì không phải lỗi. Không có lỗi thì trả về {"errors": []}."""
+Sai cả xưng hô nam nữ cũng là lỗi. Đã sửa một chi tiết thì sửa luôn mọi câu khác nhắc tới chi tiết đó. Câu sửa giữ nguyên người nói, ý chính và độ dài, chỉ đổi chỗ sai, và phải nối được với câu trước và câu sau. Câu chỉ khác cách diễn đạt, hoặc tình tiết mới không mâu thuẫn, thì không phải lỗi. Không có lỗi thì trả về {"errors": []}."""
 MAX_FIXES = 10
 
 
@@ -225,6 +226,7 @@ def check_story(raw: dict, series) -> None:
     lines = "\n".join(f"{i}. " + x for i, x in enumerate(script_text(raw).split("\n"), 1))
     try:
         got = ask_json(CHECK_PROMPT, f"{memory_text(series)}\n\nCÁC TẬP TRƯỚC:\n{past_text(series)}\n\n"
+                       f"Nhân vật trong hình: {cast_text(raw['characters'])}\n\n"
                        f"TẬP {episode(series)} VỪA VIẾT:\n{lines}", temperature=0.2).get("errors")
     except Exception as e:
         print("Không soát được mạch truyện:", type(e).__name__, str(e)[:200], flush=True)
@@ -236,6 +238,8 @@ def check_story(raw: dict, series) -> None:
         sc = raw["shots"][i]
         if (sc.get("speaker") or "narrator") != "narrator":
             text = text.removeprefix(f"{sc['speaker']} nói: ")
+        if text == sc["text"]:
+            continue
         print(f"Sửa mạch truyện câu {i + 1} ({str(x.get('why'))[:150]}): {sc['text']} -> {text}", flush=True)
         sc["text"] = text
         if str(sc.get("highlight") or "").lower() not in text.lower():
@@ -250,14 +254,22 @@ Chỉ trả về MỘT object JSON, mọi giá trị là chuỗi tiếng Việt 
  "facts": "mỗi dòng một chi tiết các tập sau không được nói khác: số tiền, ngày giờ, đồ vật, nơi chốn, lời hứa, luật lệ",
  "open": "mỗi dòng một câu hỏi, manh mối hoặc nguy hiểm chưa giải quyết",
  "characters": [{"name": "tên", "gender": "male | female", "age": 25, "look": "IN ENGLISH: hair, clothes, colors"}]}
-Quy tắc: phần ghi nhớ cũ có thể do chính tác giả sửa, nên giữ mọi dòng còn đúng, chỉ thêm điều mới, sửa tình trạng đã đổi, và bỏ khỏi open những chuyện đã giải đáp. Chỉ ghi điều truyện có kể; riêng plot được dựa vào ý tưởng gốc. cast, facts, open mỗi mục tối đa 15 dòng ngắn, chi tiết quan trọng nhất đứng đầu. characters là người có mặt trong tập này."""
+Quy tắc: phần ghi nhớ cũ có thể do chính tác giả sửa, nên giữ mọi dòng còn đúng, chỉ thêm điều mới, sửa tình trạng đã đổi, và bỏ khỏi open những chuyện đã giải đáp. Chỉ ghi điều truyện có kể; riêng plot được dựa vào ý tưởng gốc. Trong facts, giữ lại các chi tiết của những tập cũ, chỉ gộp cho gọn, không bỏ. facts tối đa 25 dòng ngắn, cast và open mỗi mục tối đa 12 dòng. characters là người có mặt trong tập này."""
+
+
+def cast_text(chars: list) -> str:
+    """Nam hay nữ, bao nhiêu tuổi theo đúng hình đã vẽ. Truyện xưng "tôi" không nói rõ thì AI hay đoán sai."""
+    return "; ".join(f"{c['name']} ({'nữ' if c.get('gender') == 'female' else 'nam' if c.get('gender') else 'không rõ'}"
+                     + (f", {c['age']} tuổi" if c.get("age") else "") + ")" for c in chars) + (
+        f". Người kể xưng \"tôi\" hoặc gọi \"bạn\" thường là {chars[0]['name']}. Xưng hô phải đúng nam nữ như trên." if chars else "")
 
 
 def remember(t: dict) -> dict:
     """Rút phần ghi nhớ từ một tập đã làm. t: name, topic, memory, ep, text, script_characters, style."""
-    m = t["memory"]
+    m, chars = t["memory"], t.get("script_characters") or []
+    people = f"Nhân vật trong hình: {cast_text(chars)}\n\n" if chars else ""
     data = ask_json(REMEMBER_PROMPT, f"Truyện: {t['name']}\nÝ tưởng gốc: {t.get('topic') or '(không có)'}\n\nPhần ghi nhớ cũ:\n"
-                    f"{memory_text({'memory': m}) or '(chưa có gì)'}\n\nLỜI TẬP {t['ep']}:\n{shorten(t['text'], 26000)}",
+                    f"{memory_text({'memory': m}) or '(chưa có gì)'}\n\n{people}LỜI TẬP {t['ep']}:\n{shorten(t['text'], 26000)}",
                     temperature=0.3)
 
     def text(v) -> str:
@@ -267,7 +279,6 @@ def remember(t: dict) -> dict:
     out = {k: text(data.get(k)) for k in ("recap", "plot", "cast", "facts", "open")}
     if not out["recap"]:
         raise ValueError("AI không tóm tắt được tập này")
-    chars = t.get("script_characters")
     if not chars:  # tập do người dùng tự kể lại: chỉ có lời, nhân vật do AI rút ra
         chars = [c for c in data.get("characters") or [] if isinstance(c, dict) and str(c.get("name") or "").strip()]
     if not t.get("style") and chars:  # ghi luôn mã ảnh của từng người để tập sau không lấy nhầm mặt người trùng tên

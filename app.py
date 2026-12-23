@@ -4231,6 +4231,9 @@ def normalize_story(data) -> dict:
             elif any(w in low for w in EMO_WORDS["shock"]):
                 sc["emotion"] = "shock"
         normalize_cast(sc, chars)
+        if sc["speaker"] != "narrator":  # "Hùng: 'Đi đi'" -> chỉ giữ lời nói, không thì đọc luôn cả tên
+            said = re.fullmatch(rf"(?i:{re.escape(sc['speaker'])}|tôi)(?: nói)?\s*:\s*['\"“‘]?(.{{2,}}?)['\"”’]?", text)
+            sc["voice_text"] = (said[1] if said else text)[:220]
         if not (s.get("cast") or []) and sc["speaker"] == "narrator":
             sc["cast"] = []  # khung chỉ có đồ vật
         shots.append(sc)

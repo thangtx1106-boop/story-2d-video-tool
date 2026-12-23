@@ -294,9 +294,9 @@ function storyCard(s){
   const go=(action,more,done)=>act("api/story",{action,id:s.id,...more},done);
   const memory=()=>Object.fromEntries(MEMORY.map(m=>m[0]).filter(k=>k in t).map(k=>[k,t[k]]));
   const kept=()=>{for(const [k] of MEMORY)delete t[k]};
-  const box=(k,label,hint,cls)=>{const a=h("textarea",{class:cls||"s","aria-label":label,maxlength:k==="want"?2000:4000,placeholder:hint,oninput:e=>{t[k]=e.target.value;if(k!=="want")save.hidden=false}});
+  const box=(k,label,hint,cls)=>{const a=h("textarea",{class:cls??"s","aria-label":label,maxlength:k==="want"?2000:4000,placeholder:hint,oninput:e=>{t[k]=e.target.value;if(k!=="want")save.hidden=false}});
     a.value=k in t?t[k]:s[k]||"";return [h("span",{class:"lb"},label),a]};
-  const save=h("button",{class:"sec act",style:"width:100%",hidden:!Object.keys(memory()).length,onclick:()=>go("save",{memory:memory()},()=>{kept();draw();toast("Đã lưu.")})},"Lưu phần vừa sửa");
+  const save=h("button",{class:"sec act",style:"width:100%",hidden:!Object.keys(memory()).length,onclick:()=>go("save",{memory:memory()},()=>{kept();$("stories")._k=null;draw();toast("Đã lưu.")})},"Lưu phần vừa sửa");
   const n=s.eps.length,last=s.eps[n-1];
   c.append(h("div",{class:"top"},h("h2",{},s.name),h("button",{class:"link",onclick:async()=>{
       if(await ask("Xoá truyện \""+s.name+"\" và mọi thứ đã nhớ về nó? Video đã làm và nhân vật đã vẽ vẫn còn."))go("delete",{},()=>{delete TYPED[s.id]})}},"Xoá")),
