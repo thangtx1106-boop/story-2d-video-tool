@@ -1,0 +1,393 @@
+"""Đăng video lên kênh YouTube của chủ máy qua YouTube Data API.
+
+- Mã ứng dụng Google và quyền đăng chỉ nằm trên VPS (data/youtube.json, chỉ tài khoản chạy tool đọc được).
+- Đăng nhập kiểu ứng dụng máy tính: Google chuyển về http://localhost nên trình duyệt báo không mở được trang; người dùng
+  chép địa chỉ trang đó dán vào app. Nhờ vậy không cần tên miền, và địa chỉ app đổi cũng không ảnh hưởng.
+- Đăng theo phiên (resumable upload), mã phiên được lưu lại: rớt mạng hay khởi động lại thì tải tiếp phần còn thiếu,
+  không đăng trùng.
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+import requests
+
+from youtube_title import FILL_TAGS, youtube_line
+
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+OAUTH = os.environ.get("YT_OAUTH") or "https://oauth2.googleapis.com"
+API = os.environ.get("YT_API") or "https://www.googleapis.com"
+REDIRECT = "http://localhost"
+UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+SCOPES = UPLOAD_SCOPE + " https://www.googleapis.com/auth/youtube.readonly"  # readonly: để hiện đúng tên kênh
+SETUP_URL = "https://console.cloud.google.com/auth/overview/personal?clientType=desktop"
+PRIVACY = {"public": "Công khai", "unlisted": "Ai có link mới xem", "private": "Chỉ mình tôi"}
+CATEGORY = "24"  # Giải trí
+CHUNK = 8 * 1024 * 1024  # phải là bội số của 256 KB
+TRIES = 8
+KEEP = 200  # số lần đăng được nhớ
+
+REASONS = {
+    "quotaExceeded": "hôm nay đã hết lượt đăng Google cho phép, mai bạn bấm đăng lại",
+    "dailyLimitExceeded": "hôm nay đã hết lượt đăng Google cho phép, mai bạn bấm đăng lại",
+    "rateLimitExceeded": "đăng quá nhanh, chờ ít phút rồi bấm đăng lại",
+    "uploadLimitExceeded": "kênh đã đăng quá số video YouTube cho phép trong ngày, mai bạn bấm đăng lại",
+    "youtubeSignupRequired": "tài khoản Google này chưa có kênh YouTube",
+    "accessNotConfigured": "chưa bật YouTube Data API",
+    "SERVICE_DISABLED": "chưa bật YouTube Data API",
+    "insufficientPermissions": "thiếu quyền đăng video, bạn ngắt kết nối rồi kết nối lại và tích đủ các ô quyền",
+}
+
+
+class YouTubeError(Exception):
+    """Lỗi báo thẳng cho người dùng."""
+
+
+class SessionGone(Exception):
+    """Phiên tải lên đã hết hạn, phải bắt đầu lại."""
+
+
+def reason(r) -> str:
+    """Lý do Google từ chối, bằng lời dễ hiểu. Không chứa mã bí mật nào."""
+    try:
+        err = r.json()["error"]
+        if isinstance(err, str):
+            return err
+        for x in [*err.get("errors", []), *err.get("details", [])]:
+            if x.get("reason") in REASONS:
+                return REASONS[x["reason"]]
+        return str(err.get("message") or r.status_code)[:200]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return f"mã lỗi {r.status_code}"
+
+
+def metadata(title: str, post: dict, privacy: str) -> dict:
+    """Tiêu đề kèm hashtag, mô tả kèm hashtag và thẻ của video. post là nội dung đăng do story_task viết."""
+    line = post.get("youtube") or youtube_line(title, [])
+    caption = post.get("caption") or f"{title}\n\n{' '.join(FILL_TAGS[:5])}"
+    bare = lambda s: re.sub(r"[<>]", "", s)  # noqa: E731  YouTube không nhận hai dấu này
+    tags = list(dict.fromkeys(t.lower() for t in re.findall(r"#(\w+)", f"{caption} {line}")))
+    return {"snippet": {"title": bare(line)[:100], "description": bare(caption)[:4900], "tags": tags[:15],
+                        "categoryId": CATEGORY, "defaultLanguage": "vi", "defaultAudioLanguage": "vi"},
+            "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}}
+
+
+class YouTube:
+    def __init__(self, bot, data: Path, videos: Path, read_json, write_json):
+        self.b, self.videos, self.read, self.write = bot, videos, read_json, write_json
+        self.file, self.posts_file = data / "youtube.json", data / "youtube_posts.json"
+        self.conf = {"auto": True, "privacy": "public", **read_json(self.file, {})}
+        self.posts = read_json(self.posts_file, {})  # {mã video: {state: wait|up|done|error, ...}}
+        self.cv = threading.Condition(threading.RLock())
+        self.access, self.access_until = "", 0.0
+
+    def save(self):
+        with self.cv:
+            self.write(self.file, self.conf)
+
+    def save_posts(self):
+        with self.cv:
+            for k in sorted(self.posts, key=int)[:-KEEP]:
+                if self.posts[k]["state"] in ("done", "error"):
+                    del self.posts[k]
+            self.write(self.posts_file, self.posts)
+
+    @property
+    def connected(self) -> bool:
+        return bool(self.conf.get("refresh_token"))
+
+    # --- kết nối kênh ----------------------------------------------------
+
+    def set_client(self, cid: str, secret: str):
+        m = re.search(r"\d+-[\w-]+\.apps\.googleusercontent\.com", cid)
+        secret = secret.strip()
+        if not m:
+            raise YouTubeError("Client ID chưa đúng, nó có đuôi .apps.googleusercontent.com.")
+        if not re.fullmatch(r"[\w-]{10,200}", secret):
+            raise YouTubeError("Client secret chưa đúng, thường bắt đầu bằng GOCSPX-.")
+        with self.cv:
+            self.forget()
+            self.conf.update(client_id=m.group(), client_secret=secret, state=secrets.token_urlsafe(24),
+                             verifier=secrets.token_urlsafe(64))
+            self.save()
+
+    def forget(self):
+        for k in ("client_id", "client_secret", "refresh_token", "channel", "state", "verifier"):
+            self.conf.pop(k, None)
+        self.access = ""
+        for p in self.posts.values():  # phiên tải dở thuộc về kênh cũ
+            p.pop("session", None)
+
+    def login_url(self) -> str:
+        c = self.conf
+        if not c.get("client_id") or self.connected:
+            return ""
+        digest = hashlib.sha256(c["verifier"].encode()).digest()
+        return AUTH_URL + "?" + urlencode({
+            "client_id": c["client_id"], "redirect_uri": REDIRECT, "response_type": "code", "scope": SCOPES,
+            "access_type": "offline", "prompt": "consent", "state": c["state"], "code_challenge_method": "S256",
+            "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode()})
+
+    def api_url(self) -> str:
+        """Trang bật YouTube Data API của đúng dự án: phần số đầu Client ID là số dự án."""
+        return ("https://console.cloud.google.com/apis/library/youtube.googleapis.com?project="
+                + self.conf.get("client_id", "").split("-")[0])
+
+    @staticmethod
+    def is_answer(text: str) -> bool:
+        return bool(re.match(r"\s*(https?://)?localhost/?\?\S*\b(code|error)=", text))
+
+    def finish(self, text: str) -> str:
+        """Nhận địa chỉ trang localhost người dùng dán vào, đổi lấy quyền đăng. Trả về tên kênh."""
+        with self.cv:
+            c = dict(self.conf)
+        if not c.get("client_id"):
+            raise YouTubeError("Bạn lưu Client ID và Client secret trước nhé.")
+        q = parse_qs(urlsplit(text.strip()).query)
+        if q.get("error"):
+            raise YouTubeError("Google báo bạn chưa cho phép. Bạn bấm Đăng nhập lại và chọn Cho phép nhé.")
+        if not q.get("code"):
+            raise YouTubeError("Địa chỉ chưa đúng. Bạn chép cả dòng bắt đầu bằng http://localhost nhé.")
+        if q.get("state", [""])[0] != c.get("state"):
+            raise YouTubeError("Địa chỉ này của lần đăng nhập cũ. Bạn bấm Đăng nhập lại rồi chép địa chỉ mới nhé.")
+        r = self.call("post", f"{OAUTH}/token", data={
+            "client_id": c["client_id"], "client_secret": c["client_secret"], "code": q["code"][0],
+            "code_verifier": c["verifier"], "redirect_uri": REDIRECT, "grant_type": "authorization_code"})
+        if r.status_code != 200:
+            why = reason(r)
+            raise YouTubeError({"invalid_grant": "Mã đăng nhập đã hết hạn hoặc dùng rồi. Bạn bấm Đăng nhập lại nhé.",
+                                "invalid_client": "Client ID hoặc Client secret không đúng. Bạn nhập lại nhé."}
+                               .get(why, f"Google từ chối: {why}"))
+        got = r.json()
+        if UPLOAD_SCOPE not in got.get("scope", "").split() or not got.get("refresh_token"):
+            raise YouTubeError("Thiếu quyền đăng video. Bạn bấm Đăng nhập lại và tích đủ các ô quyền nhé.")
+        channel = self.channel(got["access_token"])
+        with self.cv:
+            self.conf.update(refresh_token=got["refresh_token"], channel=channel)
+            self.conf.pop("state", None)
+            self.conf.pop("verifier", None)
+            self.access, self.access_until = got["access_token"], time.time() + int(got.get("expires_in", 3600)) - 120
+            self.save()
+        return channel
+
+    def renew_login(self):
+        """Lần đăng nhập mới, mã cũ hết tác dụng."""
+        with self.cv:
+            if self.conf.get("client_id") and not self.connected:
+                self.conf.update(state=secrets.token_urlsafe(24), verifier=secrets.token_urlsafe(64))
+                self.save()
+
+    def channel(self, token: str) -> str:
+        r = self.call("get", f"{API}/youtube/v3/channels", params={"part": "snippet", "mine": "true"},
+                      headers={"Authorization": f"Bearer {token}"})
+        if r.status_code != 200:
+            self.renew_login()  # mã vừa dán đã dùng rồi
+            raise YouTubeError(f"Chưa đọc được kênh: {reason(r)}. Bạn xử lý xong rồi bấm Đăng nhập lại nhé.")
+        items = r.json().get("items") or []
+        if not items:
+            self.renew_login()
+            raise YouTubeError("Tài khoản Google này chưa có kênh YouTube. Bạn tạo kênh rồi bấm Đăng nhập lại nhé.")
+        return items[0]["snippet"]["title"]
+
+    def disconnect(self):
+        token = self.conf.get("refresh_token")
+        with self.cv:
+            self.forget()
+            self.save()
+        if token:
+            try:
+                requests.post(f"{OAUTH}/revoke", data={"token": token}, timeout=20)
+            except requests.RequestException:
+                pass  # quyền đã xoá khỏi máy, phần còn lại gỡ được trong tài khoản Google
+
+    def set_opts(self, auto=None, privacy=None):
+        with self.cv:
+            if isinstance(auto, bool):
+                self.conf["auto"] = auto
+            if privacy in list(PRIVACY):
+                self.conf["privacy"] = privacy
+            self.save()
+
+    @staticmethod
+    def call(method: str, url: str, **kw):
+        try:
+            return requests.request(method, url, timeout=kw.pop("timeout", 30), **kw)
+        except requests.RequestException as e:  # nội dung lỗi có thể chứa địa chỉ kèm mã
+            raise YouTubeError(f"Không kết nối được Google ({type(e).__name__}). Bạn thử lại nhé.") from None
+
+    def token(self) -> str:
+        with self.cv:
+            if self.access and time.time() < self.access_until:
+                return self.access
+            c = dict(self.conf)
+        if not c.get("refresh_token"):
+            raise YouTubeError("chưa kết nối kênh YouTube")
+        r = requests.post(f"{OAUTH}/token", timeout=30, data={
+            "client_id": c["client_id"], "client_secret": c["client_secret"], "refresh_token": c["refresh_token"],
+            "grant_type": "refresh_token"})
+        if r.status_code >= 500:
+            raise requests.ConnectionError("Google tạm lỗi")
+        if r.status_code != 200:
+            why = reason(r)
+            if why == "invalid_grant":  # người dùng gỡ quyền hoặc đổi mật khẩu
+                with self.cv:
+                    if self.conf.get("refresh_token") == c["refresh_token"]:
+                        self.conf.pop("refresh_token")
+                        self.renew_login()
+                raise YouTubeError("quyền đăng đã hết hạn hoặc bị gỡ, bạn mở app, mục Video để đăng nhập lại")
+            raise YouTubeError(f"Google từ chối: {why}")
+        got = r.json()
+        with self.cv:
+            self.access, self.access_until = got["access_token"], time.time() + int(got.get("expires_in", 3600)) - 120
+            return self.access
+
+    # --- đăng video ------------------------------------------------------
+
+    def status(self, vid: str) -> dict:
+        """Cho giao diện: không kèm mã phiên."""
+        p = self.posts.get(vid)
+        return {k: p[k] for k in ("state", "percent", "url", "error", "privacy") if k in p} if p else {}
+
+    def add(self, vid: str, info: dict):
+        """Xếp video vào hàng chờ đăng. Đã đăng hoặc đang đăng thì thôi."""
+        with self.cv:
+            old = self.posts.get(vid, {})
+            if old.get("state") in ("wait", "up", "done"):
+                return
+            if not self.connected:
+                raise YouTubeError("Chưa kết nối kênh YouTube. Bạn mở app, vào mục Video để kết nối.")
+            if not (self.videos / f"{vid}.mp4").exists():
+                raise YouTubeError("Video này không còn trong máy.")
+            title = info.get("title") or "Video"
+            if old.get("session"):  # lần trước rớt giữa chừng: tải tiếp đúng video đó
+                self.posts[vid] = {**old, "state": "wait"}
+            else:
+                self.posts[vid] = {"state": "wait", "title": title, "privacy": self.conf["privacy"],
+                                   "meta": metadata(title, info.get("post") or {}, self.conf["privacy"])}
+            self.posts[vid].pop("error", None)
+            self.save_posts()
+            self.cv.notify_all()
+
+    def start(self):
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def loop(self):
+        while True:
+            with self.cv:
+                while not (vid := next((k for k, p in self.posts.items() if p["state"] in ("wait", "up")), None)):
+                    self.cv.wait()
+                p = self.posts[vid]
+                p.update(state="up", percent=p.get("percent", 0))
+                self.save_posts()
+            try:
+                got = self.upload(vid, p)
+                real = (got.get("status") or {}).get("privacyStatus") or p["privacy"]
+                end = {"state": "done", "url": f"https://youtu.be/{got['id']}", "privacy": real}
+            except YouTubeError as e:
+                end = {"state": "error", "error": str(e)}
+            except Exception as e:  # không in nội dung: địa chỉ phiên là mã bí mật
+                print("Lỗi đăng YouTube:", type(e).__name__, flush=True)
+                end = {"state": "error", "error": f"máy gặp lỗi {type(e).__name__}"}
+            asked = p["privacy"]
+            with self.cv:
+                p.update(end)
+                if end["state"] == "done":
+                    for k in ("session", "meta", "percent"):
+                        p.pop(k, None)
+                self.save_posts()
+            try:
+                self.tell(vid, p, asked)
+            except Exception as e:
+                print("Lỗi báo kết quả đăng YouTube:", type(e).__name__, flush=True)
+
+    def tell(self, vid: str, p: dict, asked: str):
+        if p["state"] == "done":
+            note = ("" if p["privacy"] == asked else
+                    f"\nBạn chọn {PRIVACY[asked].lower()} nhưng YouTube để thành {PRIVACY.get(p['privacy'], p['privacy']).lower()}. "
+                    "Bạn kiểm tra trong YouTube Studio nhé.")
+            self.b.say(f"Đã đăng lên YouTube ({PRIVACY.get(p['privacy'], p['privacy']).lower()}): \"{p['title']}\"\n{p['url']}{note}")
+        else:
+            self.b.say(f"Chưa đăng được \"{p['title']}\" lên YouTube: {p['error']}.",
+                       reply_markup={"inline_keyboard": [[{"text": "Đăng lại", "callback_data": f"yt:{vid}"}]]})
+
+    def upload(self, vid: str, p: dict) -> dict:
+        """Tải video lên, trả về video YouTube vừa tạo. Lỗi mạng và lỗi tạm thời của Google thì thử lại phần còn thiếu."""
+        try:
+            fh = open(self.videos / f"{vid}.mp4", "rb")
+        except OSError:
+            raise YouTubeError("video không còn trong máy")
+        with fh:
+            size, fails = os.fstat(fh.fileno()).st_size, 0
+            at = None if p.get("session") else 0  # None: phải hỏi Google đã nhận tới đâu
+            while True:
+                try:
+                    if not p.get("session"):
+                        self.open_session(p, size)
+                        at = 0
+                    done, at2 = self.send(p["session"], fh, at, size)
+                    if done:
+                        return done
+                    asked, sent = at is None, at is not None and at2 > at
+                    at = at2
+                    p["percent"] = int(at * 100 / size)
+                    if sent:
+                        fails = 0
+                    if sent or asked:
+                        continue
+                    why = "YouTube không nhận thêm dữ liệu"
+                except SessionGone:
+                    p.pop("session", None)
+                    why = "phiên tải lên hết hạn"
+                except requests.RequestException as e:
+                    at, why = None, f"mạng chập chờn ({type(e).__name__})"
+                fails += 1
+                if fails >= TRIES:
+                    raise YouTubeError(f"{why}, đã thử {TRIES} lần")
+                time.sleep(min(2 ** fails, 60))
+
+    def open_session(self, p: dict, size: int):
+        r = requests.post(f"{API}/upload/youtube/v3/videos", params={"uploadType": "resumable", "part": "snippet,status"},
+                          json=p["meta"], timeout=60, headers={
+                              "Authorization": f"Bearer {self.token()}", "X-Upload-Content-Type": "video/mp4",
+                              "X-Upload-Content-Length": str(size)})
+        self.check(r)
+        with self.cv:
+            p["session"] = r.headers["Location"]
+            self.save_posts()
+
+    def check(self, r):
+        if r.status_code < 400:
+            return
+        if r.status_code >= 500 or r.status_code == 429:
+            raise requests.ConnectionError("Google tạm lỗi")
+        if r.status_code == 401:
+            self.access = ""  # lần thử sau xin mã mới
+            raise requests.ConnectionError("mã truy cập hết hạn")
+        raise YouTubeError(reason(r))
+
+    def send(self, session: str, fh, at, size: int) -> tuple:
+        """Gửi một đoạn, hoặc hỏi tiến độ nếu at là None. Trả về (video đã tạo hoặc None, số byte Google đã nhận)."""
+        if at is None or at >= size:
+            data, span = b"", f"bytes */{size}"
+        else:
+            fh.seek(at)
+            data = fh.read(CHUNK)
+            span = f"bytes {at}-{at + len(data) - 1}/{size}"
+        r = requests.put(session, data=data, timeout=(20, 300), allow_redirects=False,
+                         headers={"Authorization": f"Bearer {self.token()}", "Content-Range": span})
+        if r.status_code in (200, 201):
+            return r.json(), size
+        if r.status_code == 308:
+            m = re.fullmatch(r"bytes=0-(\d+)", r.headers.get("Range") or "")
+            return None, int(m[1]) + 1 if m else 0
+        if r.status_code in (404, 410):
+            raise SessionGone()
+        self.check(r)
+        raise YouTubeError(f"mã lỗi {r.status_code}")
