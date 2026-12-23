@@ -10,7 +10,8 @@ import re
 import subprocess
 import sys
 
-VOICES = {"kimoanh": ("Kim Oanh", "female"), "quangminh": ("Quang Minh", "male")}  # giọng người dùng chọn 22/12/2026
+VOICES = {"kimoanh": ("Kim Oanh", "female"), "quangminh": ("Quang Minh", "male"),
+          "huuduc": ("Hữu Đức", "male")}  # giọng kể người dùng chọn
 OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat", "huuduc")}  # cho nhân vật trong truyện
 SR = 48000
 
@@ -200,13 +201,13 @@ def cast_voices(story: dict, narrator: str) -> dict:
         if c.get("name") not in talks:
             continue
         g = "female" if c.get("gender") == "female" else "male"
-        pool = [v for v, (_, vg) in VOICES.items() if vg == g] + list(OTHERS[g])
+        pool = [v for v, (_, vg) in VOICES.items() if vg == g and v not in OTHERS[g]] + list(OTHERS[g])
         try:
             if int(c.get("age")) >= 55 and g == "male":
                 pool.insert(0, "huuduc")
         except (TypeError, ValueError):
             pass
-        out[c["name"]] = next((v for v in pool if v not in used), pool[-1])
+        out[c["name"]] = next((v for v in pool if v not in used), next(v for v in reversed(pool) if v != narrator))
         used.add(out[c["name"]])
     return out
 

@@ -75,8 +75,8 @@ DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto"
                 "label": "", "label_pos": "tl"}  # label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
-VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
-          "nam": "Nam (giọng cũ)"}
+VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "huuduc": "Nam Hữu Đức",
+          "nu": "Nữ (giọng cũ)", "nam": "Nam (giọng cũ)"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 LONG = ("10", "15", "20")
@@ -1154,8 +1154,8 @@ class Bot:
         voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" else o["voice"]
         script_file = TMP / "script.json"
         script_file.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
-        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
-               "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
+        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": {"kimoanh": "nu", "quangminh": "nam", "huuduc": "nam"}.get(voice, voice),
+               "GIONG": voice if voice in ("kimoanh", "quangminh", "huuduc") else "edge",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
                "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"),
