@@ -1,12 +1,14 @@
-"""Logo của chủ kênh, gắn vào mọi video từ đầu đến cuối.
+"""Logo của chủ kênh, gắn vào mọi video từ đầu đến cuối, và chữ ở góc (số tập) nếu người dùng có ghi.
 
 Mặc định logo chạy chéo chậm qua vùng giữa khung và nảy lại ở mép, để người lấy lại video không cắt hay che được.
 logo-kenh.png là logo của kênh; ảnh gửi qua bot thì lưu trong ASSETS/logo cùng các lựa chọn và được dùng thay.
-Lúc dựng hình, mark() cho ra dấu logo đã thu nhỏ, stamp() dán lên từng khung. Mọi vị trí đều tránh phụ đề và nút của TikTok.
+Lúc dựng hình, mark() cho ra dấu logo đã thu nhỏ, label() cho ra chữ ở góc, stamp() dán chúng lên từng khung. Mọi vị trí đều tránh phụ đề và nút của TikTok.
 """
 import io
 import json
 import os
+import re
+import unicodedata
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
@@ -20,6 +22,8 @@ POS = {"run": "Chạy", "tl": "Trên trái", "tr": "Trên phải", "bl": "Dướ
 SIZES = {"nho": ("Nhỏ", 130), "vua": ("Vừa", 160), "to": ("To", 215)}
 ALPHAS = {"ro": ("Rõ", 1.0), "hoi": ("Hơi mờ", 0.85), "mo": ("Mờ", 0.55)}
 BACKS = {"auto": "Tự bỏ nền trắng", "tron": "Lấy hình tròn", "giu": "Giữ nền"}
+LABEL_POS = {"tl": "Trên trái", "tr": "Trên phải", "bl": "Dưới trái"}
+LABEL_MAX, LABEL_WIDTH = 24, 560     # số ký tự, bề ngang tối đa trong khung
 DEFAULT = {"on": True, "pos": "run", "size": "vua", "alpha": "hoi", "back": "auto"}
 CHOICES = {"pos": POS, "size": SIZES, "alpha": ALPHAS, "back": BACKS}
 
@@ -139,8 +143,41 @@ def mark(assets):
     return out, o["pos"], pad
 
 
+def clean_label(text) -> str:
+    """Chữ ở góc: một dòng, bỏ emoji và ký tự lạ mà phông chữ không có."""
+    s = re.sub(r"[^\w\s.,:;!?/()&+#%'\"|–-]", "", unicodedata.normalize("NFC", str(text or "")))
+    return " ".join(s.split())[:LABEL_MAX].strip()
+
+
+def next_label(text: str) -> str:
+    """Chữ ở góc cho tập sau: "Tập 1" thành "Tập 2", giữ nguyên phần còn lại."""
+    return re.sub(r"\b((?:tập|phần)\s*)(\d+)", lambda m: m[1] + str(int(m[2]) + 1).zfill(len(m[2])), text, count=1, flags=re.I)
+
+
+def label(text: str, pos: str, font, under=None):
+    """Chữ ở góc, cùng dạng với mark(); None nếu không có chữ. font: hàm cỡ chữ -> phông.
+    under: dấu logo; logo đứng yên cùng góc thì chữ xếp sát cạnh nó, không đè lên."""
+    text = clean_label(text)
+    if not text:
+        return None
+    size = 60
+    while size > 30 and font(size).getlength(text) > LABEL_WIDTH - 56:
+        size -= 2
+    f, h = font(size), round(size * 1.5)
+    pill = Image.new("RGBA", (round(f.getlength(text)) + 56, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(pill)
+    d.rounded_rectangle((0, 0, pill.width - 1, h - 1), h // 3, fill=(16, 18, 28, 190))
+    d.text((pill.width / 2, h / 2), text, font=f, fill=(255, 255, 255, 255), anchor="mm")
+    gap = under[0].height - 2 * under[2] + 14 if under and under[1] == pos else 0
+    if not gap:
+        return pill, pos, 0
+    out = Image.new("RGBA", (pill.width, h + gap), (0, 0, 0, 0))
+    out.paste(pill, (0, 0 if pos == "bl" else gap))
+    return out, pos, 0
+
+
 def place(m, f: int) -> tuple:
-    """Góc trên trái của dấu logo ở khung thứ f, đếm từ đầu video."""
+    """Góc trên trái của dấu logo (hoặc chữ ở góc) ở khung thứ f, đếm từ đầu video."""
     im, pos, pad = m
     w, h = im.width - 2 * pad, im.height - 2 * pad
     if pos == "run":
@@ -152,12 +189,13 @@ def place(m, f: int) -> tuple:
     return x - pad, y - pad
 
 
-def stamp(frame: Image.Image, m, f: int = 0) -> Image.Image:
-    """Khung thứ f của video, có logo. Trả về bản mới, vì khung gốc có thể được dùng lại cho khung sau."""
-    if not m:
+def stamp(frame: Image.Image, marks: list, f: int = 0) -> Image.Image:
+    """Khung thứ f của video, có logo và chữ ở góc (cái sau nằm trên cái trước). Trả về bản mới, vì khung gốc có thể được dùng lại cho khung sau."""
+    if not marks:
         return frame
     frame = frame.copy()
-    frame.paste(m[0], place(m, f), m[0])
+    for m in marks:
+        frame.paste(m[0], place(m, f), m[0])
     return frame
 
 
@@ -169,6 +207,7 @@ def preview(assets) -> bytes:
     except (IndexError, OSError):
         frame = ImageChops.offset(Image.linear_gradient("L").resize((W, H)), 0, H // 2)
         frame = ImageOps.colorize(frame, (52, 64, 110), (226, 232, 244))
+    m = mark(assets)
     buf = io.BytesIO()
-    stamp(frame, mark(assets), 150).resize((W // 2, H // 2), Image.LANCZOS).save(buf, "JPEG", quality=88)
+    stamp(frame, [m] if m else [], 150).resize((W // 2, H // 2), Image.LANCZOS).save(buf, "JPEG", quality=88)
     return buf.getvalue()

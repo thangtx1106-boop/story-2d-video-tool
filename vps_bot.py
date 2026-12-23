@@ -63,7 +63,8 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
-DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto"}
+DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto",
+                "label": "", "label_pos": "tl"}  # label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
 VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
@@ -639,7 +640,7 @@ class Bot:
                 elif arg in have and len(chosen) < 3:
                     chosen.append(arg)
                 o["chars"] = chosen
-            self.opts = {**o, "chars": list(o["chars"])}
+            self.opts = {**o, "chars": list(o["chars"]), "label": ""}  # số tập chỉ cho video này
             self.save()
 
     def on_text(self, text: str, reply_to=None):
@@ -709,7 +710,8 @@ class Bot:
         name = s.get("name") or re.sub(rf"\s*- Tập {ep}$", "", script["title"])
         looks = {c["name"]: c for c in [*s.get("characters", []), *script["characters"]]}
         past = [*s["past"], {"ep": ep, "text": " ".join(x["text"] for x in script["shots"])}]
-        self.show(self.new_draft(stage="next", text=job["text"], opts=job["opts"], series={
+        self.show(self.new_draft(stage="next", text=job["text"], opts={
+            **job["opts"], "label": logo.next_label(job["opts"].get("label", ""))}, series={
             "name": name, "past": past, "characters": list(looks.values()), "voice": narrator(script, s)[0],
             "style": script.get("style")}), new=True)
 
@@ -913,7 +915,7 @@ class Bot:
         env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
                "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
-               "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
+               "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
                "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"),
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
                    f"Video {o['length']} phút nên phải chờ lâu, có thể hơn nửa tiếng. Gõ /trangthai để xem đang tới đâu."

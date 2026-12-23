@@ -161,6 +161,7 @@ def build_job() -> dict:
         "tp_tts_service": "voice" if giong in ("that2", "v2") else "chatgpt-tts",
         "tp_voice": "" if giong in ("", "that", "that2", "v2", "mau") else giong,
         "bg_mode": "topapi", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
+        "label": env("LABEL") or "", "label_pos": env("LABEL_POS") or "tl",
         "img_api_key": "", "img_style": "cartoon",
     }
 
