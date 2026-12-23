@@ -5,6 +5,8 @@
   chép địa chỉ trang đó dán vào app. Nhờ vậy không cần tên miền, và địa chỉ app đổi cũng không ảnh hưởng.
 - Đăng theo phiên (resumable upload), mã phiên được lưu lại: rớt mạng hay khởi động lại thì tải tiếp phần còn thiếu,
   không đăng trùng.
+- Hẹn giờ dùng tính năng của YouTube (status.publishAt): video được tải lên ngay ở chế độ riêng tư, tới giờ YouTube tự mở
+  công khai, kể cả khi VPS đang tắt. Quyền đã xin không sửa được video đã đăng, nên đổi giờ sau đó thì làm trong YouTube Studio.
 """
 import base64
 import hashlib
@@ -14,6 +16,7 @@ import re
 import secrets
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -33,6 +36,9 @@ CATEGORY = "24"  # Giải trí
 CHUNK = 8 * 1024 * 1024  # phải là bội số của 256 KB
 TRIES = 8
 KEEP = 200  # số lần đăng được nhớ
+VN = timezone(timedelta(hours=7))
+LEAD = 30 * 60  # hẹn cách lúc này ít nhất chừng này, để YouTube kịp xử lý video
+MAX_TIMES = 6   # số khung giờ mỗi ngày
 
 REASONS = {
     "quotaExceeded": "hôm nay đã hết lượt đăng Google cho phép, mai bạn bấm đăng lại",
@@ -68,6 +74,22 @@ def reason(r) -> str:
         return f"mã lỗi {r.status_code}"
 
 
+def when(at: float) -> str:
+    return datetime.fromtimestamp(at, VN).strftime("%H:%M ngày %d/%m")
+
+
+def next_slot(times: list, taken, now=None) -> int:
+    """Khung giờ gần nhất (giờ Việt Nam) còn trống."""
+    now, taken = now or time.time(), {int(t) // 60 for t in taken}
+    day = datetime.fromtimestamp(now, VN).replace(hour=0, minute=0, second=0, microsecond=0)
+    while True:
+        for t in sorted(times):
+            at = int(day.timestamp()) + int(t[:2]) * 3600 + int(t[3:]) * 60
+            if at >= now + LEAD and at // 60 not in taken:
+                return at
+        day += timedelta(days=1)
+
+
 def metadata(title: str, post: dict, privacy: str) -> dict:
     """Tiêu đề kèm hashtag, mô tả kèm hashtag và thẻ của video. post là nội dung đăng do story_task viết."""
     line = post.get("youtube") or youtube_line(title, [])
@@ -83,7 +105,10 @@ class YouTube:
     def __init__(self, bot, data: Path, videos: Path, read_json, write_json):
         self.b, self.videos, self.read, self.write = bot, videos, read_json, write_json
         self.file, self.posts_file = data / "youtube.json", data / "youtube_posts.json"
-        self.conf = {"auto": True, "privacy": "public", **read_json(self.file, {})}
+        old = read_json(self.file, {})
+        if "schedule" not in old:  # bản đầu tự đăng ngay; chủ máy muốn tự chọn giờ cho từng video
+            old.pop("auto", None)
+        self.conf = {"auto": False, "privacy": "public", "schedule": False, "times": ["19:00"], **old}
         self.posts = read_json(self.posts_file, {})  # {mã video: {state: wait|up|done|error, ...}}
         self.cv = threading.Condition(threading.RLock())
         self.access, self.access_until = "", 0.0
@@ -207,12 +232,30 @@ class YouTube:
             except requests.RequestException:
                 pass  # quyền đã xoá khỏi máy, phần còn lại gỡ được trong tài khoản Google
 
-    def set_opts(self, auto=None, privacy=None):
+    def next_at(self, skip: str = "") -> int:
+        """Giờ công khai của video đăng kế tiếp, 0 là công khai ngay. skip: video đang được xếp lại."""
+        with self.cv:
+            c = self.conf
+            if not (c["auto"] and c["schedule"] and c["times"] and c["privacy"] == "public"):
+                return 0
+            return next_slot(c["times"], [p["at"] for k, p in self.posts.items()
+                                          if p.get("at") and k != skip and (p["state"] != "error" or p.get("session"))])
+
+    def set_opts(self, auto=None, privacy=None, schedule=None, times=None):
         with self.cv:
             if isinstance(auto, bool):
                 self.conf["auto"] = auto
             if privacy in list(PRIVACY):
                 self.conf["privacy"] = privacy
+            if isinstance(times, list):
+                good = {t for t in times if isinstance(t, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t)}
+                if not good:
+                    raise YouTubeError("Cần ít nhất một khung giờ.")
+                if len(good) > MAX_TIMES:
+                    raise YouTubeError(f"Mỗi ngày tối đa {MAX_TIMES} khung giờ.")
+                self.conf["times"] = sorted(good)
+            if isinstance(schedule, bool):
+                self.conf["schedule"] = schedule
             self.save()
 
     @staticmethod
@@ -253,10 +296,24 @@ class YouTube:
     def status(self, vid: str) -> dict:
         """Cho giao diện: không kèm mã phiên."""
         p = self.posts.get(vid)
-        return {k: p[k] for k in ("state", "percent", "url", "error", "privacy") if k in p} if p else {}
+        return {k: p[k] for k in ("state", "percent", "url", "error", "privacy", "at") if p.get(k)} if p else {}
 
-    def add(self, vid: str, info: dict):
-        """Xếp video vào hàng chờ đăng. Đã đăng hoặc đang đăng thì thôi."""
+    @staticmethod
+    def parse_time(text: str) -> int:
+        """Giờ người dùng chọn trong app, luôn hiểu là giờ Việt Nam."""
+        try:
+            at = int(datetime.strptime(text[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=VN).timestamp())
+        except ValueError:
+            raise YouTubeError("Bạn chọn ngày và giờ trước nhé.") from None
+        if at < time.time() + LEAD:
+            raise YouTubeError(f"Giờ hẹn phải cách lúc này ít nhất {LEAD // 60} phút.")
+        if at > time.time() + 365 * 86400:
+            raise YouTubeError("Giờ hẹn xa quá, bạn chọn trong vòng một năm nhé.")
+        return at
+
+    def add(self, vid: str, info: dict, pick: str = ""):
+        """Xếp video vào hàng chờ đăng. Đã đăng hoặc đang đăng thì thôi.
+        pick: rỗng là theo lựa chọn chung, "now" là không hẹn giờ, còn lại là giờ riêng của video này."""
         with self.cv:
             old = self.posts.get(vid, {})
             if old.get("state") in ("wait", "up", "done"):
@@ -266,11 +323,16 @@ class YouTube:
             if not (self.videos / f"{vid}.mp4").exists():
                 raise YouTubeError("Video này không còn trong máy.")
             title = info.get("title") or "Video"
+            at = self.parse_time(pick) if pick not in ("", "now") else 0
+            if pick:  # chọn giờ khác lần trước: không tải tiếp phiên cũ
+                old.pop("session", None)
             if old.get("session"):  # lần trước rớt giữa chừng: tải tiếp đúng video đó
                 self.posts[vid] = {**old, "state": "wait"}
             else:
-                self.posts[vid] = {"state": "wait", "title": title, "privacy": self.conf["privacy"],
-                                   "meta": metadata(title, info.get("post") or {}, self.conf["privacy"])}
+                privacy = "public" if at else self.conf["privacy"]
+                slot = 0 if pick else self.next_at(vid)
+                self.posts[vid] = {"state": "wait", "title": title, "privacy": privacy, "at": at or slot, "slot": bool(slot),
+                                   "meta": metadata(title, info.get("post") or {}, privacy)}
             self.posts[vid].pop("error", None)
             self.save_posts()
             self.cv.notify_all()
@@ -288,7 +350,12 @@ class YouTube:
                 self.save_posts()
             try:
                 got = self.upload(vid, p)
-                real = (got.get("status") or {}).get("privacyStatus") or p["privacy"]
+                st = got.get("status") or {}
+                real = st.get("privacyStatus") or p["privacy"]
+                if p.get("at") and real == "private" and st.get("publishAt"):
+                    real = p["privacy"]  # riêng tư chỉ là tạm, tới giờ sẽ công khai
+                elif real != "public" or p.get("at", 0) > time.time():
+                    p.pop("at", None)    # YouTube không nhận giờ hẹn
                 end = {"state": "done", "url": f"https://youtu.be/{got['id']}", "privacy": real}
             except YouTubeError as e:
                 end = {"state": "error", "error": str(e)}
@@ -308,7 +375,11 @@ class YouTube:
                 print("Lỗi báo kết quả đăng YouTube:", type(e).__name__, flush=True)
 
     def tell(self, vid: str, p: dict, asked: str):
-        if p["state"] == "done":
+        if p["state"] == "done" and p.get("at", 0) > time.time():
+            studio = p["url"].replace("https://youtu.be/", "https://studio.youtube.com/video/") + "/edit"
+            self.b.say(f"Đã tải lên YouTube và hẹn công khai lúc {when(p['at'])}: \"{p['title']}\"\n{p['url']}\n\n"
+                       f"Muốn đổi giờ thì mở YouTube Studio: {studio}")
+        elif p["state"] == "done":
             note = ("" if p["privacy"] == asked else
                     f"\nBạn chọn {PRIVACY[asked].lower()} nhưng YouTube để thành {PRIVACY.get(p['privacy'], p['privacy']).lower()}. "
                     "Bạn kiểm tra trong YouTube Studio nhé.")
@@ -329,7 +400,7 @@ class YouTube:
             while True:
                 try:
                     if not p.get("session"):
-                        self.open_session(p, size)
+                        self.open_session(vid, p, size)
                         at = 0
                     done, at2 = self.send(p["session"], fh, at, size)
                     if done:
@@ -352,9 +423,21 @@ class YouTube:
                     raise YouTubeError(f"{why}, đã thử {TRIES} lần")
                 time.sleep(min(2 ** fails, 60))
 
-    def open_session(self, p: dict, size: int):
+    def body(self, vid: str, p: dict) -> dict:
+        """Thông tin gửi YouTube, kèm giờ công khai nếu còn ở phía trước."""
+        now = time.time()
+        if p.get("slot") and p["at"] < now + 5 * 60:  # chờ lâu quá nên lỡ khung giờ: lấy khung kế tiếp
+            with self.cv:
+                p["at"] = self.next_at(vid)
+        if p.get("at", 0) <= now:
+            p.pop("at", None)
+            return p["meta"]
+        iso = datetime.fromtimestamp(p["at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {**p["meta"], "status": {**p["meta"]["status"], "privacyStatus": "private", "publishAt": iso}}
+
+    def open_session(self, vid: str, p: dict, size: int):
         r = requests.post(f"{API}/upload/youtube/v3/videos", params={"uploadType": "resumable", "part": "snippet,status"},
-                          json=p["meta"], timeout=60, headers={
+                          json=self.body(vid, p), timeout=60, headers={
                               "Authorization": f"Bearer {self.token()}", "X-Upload-Content-Type": "video/mp4",
                               "X-Upload-Content-Length": str(size)})
         self.check(r)

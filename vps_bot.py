@@ -746,16 +746,17 @@ class Bot:
         text = "Chưa kết nối kênh YouTube. Bạn mở app, vào mục Video, bấm \"Tự đăng lên YouTube\" rồi làm theo từng bước."
         if y.connected:
             text = (f"Kênh YouTube: {y.conf.get('channel')}\n"
-                    + ("Video làm xong sẽ tự đăng" if y.conf["auto"] else "Video chỉ đăng khi bạn bấm nút")
-                    + f", chế độ {youtube_post.PRIVACY[y.conf['privacy']].lower()}. Đổi trong app, mục Video.")
+                    + ("Video làm xong sẽ tự đăng" if y.conf["auto"] else "Bạn tự chọn giờ đăng cho từng video")
+                    + f", chế độ {youtube_post.PRIVACY[y.conf['privacy']].lower()}"
+                    + (f", hẹn giờ {', '.join(y.conf['times'])} (giờ Việt Nam)" if y.next_at() else "") + ". Đổi trong app, mục Video.")
         self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
 
-    def post_youtube(self, vid: str):
+    def post_youtube(self, vid: str, pick: str = ""):
         """Đăng một video đã làm, kèm tiêu đề, mô tả và hashtag đã viết."""
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
-        self.youtube.add(vid, info)
+        self.youtube.add(vid, info, pick)
 
     # --- viết lách -------------------------------------------------------
 
@@ -1015,7 +1016,8 @@ class Bot:
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
         if vid and self.youtube.connected and not self.youtube.conf["auto"]:
-            copy.append([{"text": "Đăng lên YouTube", "callback_data": f"yt:{vid}"}])
+            copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
+                         *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
             copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"

@@ -154,7 +154,8 @@ class Web:
         y = self.b.youtube
         with y.cv:
             return {"on": y.connected, "channel": y.conf.get("channel", ""), "auto": y.conf["auto"],
-                    "privacy": y.conf["privacy"], "choices": youtube_post.PRIVACY, "setup": youtube_post.SETUP_URL,
+                    "privacy": y.conf["privacy"], "schedule": y.conf["schedule"], "times": y.conf["times"],
+                    "next": y.next_at(), "choices": youtube_post.PRIVACY, "setup": youtube_post.SETUP_URL,
                     "client": bool(y.conf.get("client_id")), "api": y.api_url(), "login": y.login_url()}
 
     def state(self) -> dict:
@@ -281,11 +282,11 @@ class Web:
             elif what == "finish":
                 y.finish(str(q.get("url") or "")[:4000])
             elif what == "opts":
-                y.set_opts(q.get("auto"), q.get("privacy"))
+                y.set_opts(q.get("auto"), q.get("privacy"), q.get("schedule"), q.get("times"))
             elif what == "disconnect":
                 y.disconnect()
             elif what == "post":
-                self.b.post_youtube(str(q.get("id")))
+                self.b.post_youtube(str(q.get("id")), str(q.get("when") or ""))
             else:
                 raise Bad("Thao tác không đúng.")
         except youtube_post.YouTubeError as e:
