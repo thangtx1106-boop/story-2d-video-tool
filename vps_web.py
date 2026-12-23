@@ -127,7 +127,7 @@ class Web:
                             "mb": round(f.stat().st_size / 1048576, 1), "post": post,
                             "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")),
                             "yt": self.b.youtube.status(f.stem),
-                            "fb": self.b.facebook.status(f.stem),
+                            "fb": self.b.facebook_status(f.stem),
                             "tk": self.b.tiktok.status(f.stem),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
@@ -171,9 +171,14 @@ class Web:
 
     def facebook(self) -> dict:
         """Tình trạng kết nối Facebook. Không bao giờ gửi mã bí mật ra trang."""
-        f = self.b.facebook
+        f, buf = self.b.facebook, self.b.facebook_buffer
+        if buf.connected:
+            with buf.cv:
+                return {"on": True, "via": "buffer", "name": buf.conf["name"], "page": buf.conf["channel"],
+                        "pages": [[p["id"], p["name"]] for p in buf.conf["pages"]]}
         with f.cv:
-            return {"on": f.connected, "client": bool(f.conf.get("app_id")), "page": f.conf.get("page", ""),
+            return {"on": f.connected, "via": "meta", "key": self.b.tiktok.connected, "keys": tiktok_post.KEY_URL,
+                    "channels": tiktok_post.CHANNELS_URL, "client": bool(f.conf.get("app_id")), "page": f.conf.get("page", ""),
                     "name": f.page().get("name", ""), "pages": [[p["id"], p["name"]] for p in f.conf.get("pages", [])],
                     "until": f.conf.get("until", 0), "apps": facebook_post.APPS_URL, "explorer": facebook_post.EXPLORER_URL,
                     "policy": facebook_post.PRIVACY_URL}
@@ -335,22 +340,26 @@ class Web:
 
     def on_facebook(self, q: dict):
         """Kết nối Trang Facebook, chọn Trang, đăng một video."""
-        f, what = self.b.facebook, q.get("action")
+        f, buf, what = self.b.facebook, self.b.facebook_buffer, q.get("action")
         try:
-            if what == "client":
+            if what == "buffer":
+                buf.connect(str(q.get("key") or "")[:600])
+            elif what == "cancel":
+                buf.cancel(str(q.get("id")))
+            elif what == "client":
                 f.set_client(str(q.get("id") or "")[:200], str(q.get("secret") or "")[:200])
             elif what == "finish":
                 f.finish(str(q.get("token") or "")[:4000])
             elif what == "page":
-                f.choose(str(q.get("id")))
+                (buf if buf.connected else f).choose(str(q.get("id")))
             elif what == "disconnect":
-                f.disconnect()
+                (buf if buf.connected else f).disconnect()
             elif what == "post":
                 self.b.post_facebook(str(q.get("id")), str(q.get("when") or "now"))
             else:
                 raise Bad("Thao tác không đúng.")
-        except facebook_post.FacebookError as e:
-            raise Bad(str(e), 409)
+        except (facebook_post.FacebookError, tiktok_post.TikTokError) as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 
     def on_story(self, q: dict):
         """Mục Truyện: lập truyện, sửa phần ghi nhớ, viết tập kế tiếp, quên tập mới nhất, xoá truyện."""

@@ -143,7 +143,7 @@ async function refresh(){
   if(document.hidden)return;
   try{if(!busy)take(await api("api/state",{v:V}));fails=0}
   catch(e){if(++fails===3)toast(e.message)}
-  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
+  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.fb.state==="sched"&&v.fb.at*1000<Date.now()||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
@@ -434,15 +434,21 @@ const FB={};  // chữ đang gõ dở khi kết nối Trang
 function fbCard(f){
   const go=(action,more,done)=>act("api/facebook",{action,...more},done),c=h("div"),p=t=>h("p",{class:"hint"},t);
   if(f.on){c.append(h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Facebook: "+f.name),
-      h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối Facebook? Video đã đăng vẫn còn trên Trang."))go("disconnect")}},"Ngắt")),
+      h("button",{class:"link",onclick:async()=>{if(await ask(f.via==="buffer"?"Ngắt kết nối Facebook? Video đã hẹn giờ vẫn nằm trong Buffer và vẫn sẽ đăng.":"Ngắt kết nối Facebook? Video đã đăng vẫn còn trên Trang."))go("disconnect")}},"Ngắt")),
     f.pages.length>1&&[h("span",{class:"lb"},"Đăng lên Trang nào"),h("div",{class:"g"},f.pages.map(([id,name])=>h("button",{type:"button",class:id===f.page&&"on","aria-pressed":String(id===f.page),onclick:()=>go("page",{id})},name)))],
     f.until>0&&h("p",{class:"warn"},`Quyền đăng hết hạn lúc ${vnTime(f.until)}, khi đó bạn kết nối lại nhé.`),
-    p("Đăng kèm mô tả và hashtag. Video tới 90 giây lên Reels, dài hơn thì lên dạng video.")));return c}
+    p("Đăng kèm mô tả và hashtag. Video tới 90 giây lên Reels, dài hơn thì lên dạng video."+(f.via==="buffer"?" Đăng qua Buffer, gói miễn phí giữ được 10 video chờ giờ cùng lúc.":"")),
+    f.via==="buffer"&&h("button",{class:"link",onclick:()=>go("buffer",{},()=>toast("Đã tìm lại các Trang trong Buffer."))},"Tìm lại Trang trong Buffer")));return c}
   const inp=(k,label,hint)=>{const e=h("input",{"aria-label":label,placeholder:hint,autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>FB[k]=e.target.value});e.value=FB[k]||"";return [h("span",{class:"lb"},label),e]};
   const open=(t,url)=>h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(url)},t),h("button",{onclick:()=>copy(url)},"Chép link"));
   const step=(n,t,...kids)=>h("div",{style:"border-top:1px solid var(--line);margin-top:16px;padding-top:12px"},h("b",{},`Bước ${n}. ${t}`),kids.flat());
   c.append(h("div",{class:"card"},fold("fb","Đăng lên Facebook (chưa kết nối)",h("div",{},
-    p("Làm một lần, khoảng 10 phút. Cần có Trang (Page) do bạn quản lý, Facebook không cho đăng tự động lên trang cá nhân. Trang của Meta chữ nhỏ: trong Safari bấm nút cạnh thanh địa chỉ, chọn Yêu cầu trang web cho máy tính."),
+    p("Cần có Trang (Page) do bạn quản lý, Facebook không cho đăng tự động lên trang cá nhân. Chưa có thì tạo trong ứng dụng Facebook, miễn phí."),
+    step(1,"Nối Trang vào Buffer",p("Trong Buffer bấm Connect ở Facebook, chọn Facebook Page, đăng nhập Facebook, giữ nguyên các quyền rồi chọn Trang của bạn."),open("Mở trang kênh Buffer",f.channels)),
+    step(2,"Kết nối với bot",f.key?p("Dùng luôn khoá Buffer bạn đã dán cho TikTok, không phải nhập gì thêm."):[p("Mở trang này, tạo khoá mới, chép rồi dán vào đây. Khoá chỉ lưu trên máy của bạn."),open("Mở trang khoá API",f.keys),inp("key","Khoá API của Buffer","Dán khoá vào đây")],
+      h("button",{class:"pri act",onclick:()=>go("buffer",{key:FB.key||""},()=>{delete FB.key;toast("Đã kết nối Trang.")})},"Kết nối Trang Facebook")),
+    h("div",{style:"margin-top:14px"},fold("fbm","Cách khác, khó hơn: tự tạo ứng dụng Meta",h("div",{},
+    p("Làm một lần, khoảng 10 phút. Trang của Meta chữ nhỏ: trong Safari bấm nút cạnh thanh địa chỉ, chọn Yêu cầu trang web cho máy tính."),
     step(1,"Tạo ứng dụng",p("Đăng nhập Facebook, bấm Create App (lần đầu Meta bắt xác nhận tài khoản nhà phát triển). Đặt tên bất kỳ, chọn mục đích Manage everything on your Page, phần Business cứ bỏ qua, rồi tạo."),
       open("Mở trang tạo ứng dụng",f.apps),
       p("Trong ứng dụng, mở Use cases, bấm Customize, thêm (Add) đủ 3 quyền: pages_show_list, pages_read_engagement, pages_manage_posts.")),
@@ -453,14 +459,16 @@ function fbCard(f){
       h("button",{class:"sec act",style:"width:100%",onclick:()=>go("client",{id:FB.id||"",secret:FB.secret||""},()=>{delete FB.id;delete FB.secret;$("fb")._k=null;draw();toast("Đã lưu, làm tiếp bước 4.")})},f.client?"Lưu mã khác":"Lưu")),
     f.client&&step(4,"Cho phép đăng lên Trang",p("Ở ô Meta App chọn ứng dụng vừa tạo, ô User or Page chọn User Token. Thêm 3 quyền như ở bước 1, bấm Generate Access Token, chọn Trang của bạn và đồng ý. Chép mã trong ô Access Token rồi dán vào đây trong vòng một giờ."),
       open("Mở trang lấy mã",f.explorer),inp("token","Access Token","EAA..."),
-      h("button",{class:"pri act",onclick:()=>go("finish",{token:FB.token||""},()=>{delete FB.token;toast("Đã kết nối Trang.")})},"Kết nối"))))));
+      h("button",{class:"pri act",onclick:()=>go("finish",{token:FB.token||""},()=>{delete FB.token;toast("Đã kết nối Trang.")})},"Kết nối")))))))));
   return c;
 }
 function fbButton(v){
   const s=v.fb,f=S.facebook,k="w"+v.id;
   if(s.state==="done")return [s.at>Date.now()/1000?h("p",{class:"hint"},`Đã tải lên Facebook, tự đăng lúc ${vnTime(s.at)}. Đổi giờ trong Meta Business Suite.`):
-    h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>outside(s.url)},"Xem trên Facebook")];
+    s.url?h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>outside(s.url)},"Xem trên Facebook"):h("p",{class:"hint"},s.unsure?"Đã gửi đăng Facebook, chưa rõ kết quả. Bạn xem trong Trang hoặc Buffer.":"Đã đăng lên Facebook.")];
   if(["wait","up","check"].includes(s.state))return h("div",{class:"busy"},{wait:"Chờ đăng lên Facebook",up:`Đang đăng lên Facebook (${s.percent||0}%)`,check:"Facebook đang xử lý video"}[s.state]);
+  if(s.state==="sched")return s.at>Date.now()/1000?h("div",{class:"top"},h("p",{class:"hint"},`Đã hẹn đăng Facebook lúc ${vnTime(s.at)}.`),
+    h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ hẹn đăng Facebook của video này?"))act("api/facebook",{action:"cancel",id:v.id})}},"Bỏ hẹn")):h("div",{class:"busy"},"Facebook đang xử lý video");
   if(!f.on)return s.error&&h("p",{class:"warn"},`Chưa đăng được lên Facebook: ${s.error}.`);
   FB[k]=FB[k]||evening();
   const post=async(when,how)=>{if(await ask(`Đăng video này lên Trang ${f.name}, ${how}?`))act("api/facebook",{action:"post",id:v.id,when},()=>{delete FB[k]})};
