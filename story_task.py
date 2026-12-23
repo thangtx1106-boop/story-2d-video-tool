@@ -1,4 +1,4 @@
-"""Việc viết lách cho bot Telegram: gợi ý ý tưởng, viết/sửa kịch bản, viết tiêu đề và hashtag TikTok.
+"""Việc viết lách cho bot Telegram: gợi ý ý tưởng, viết/sửa kịch bản, viết tiêu đề và hashtag YouTube/TikTok.
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
@@ -15,11 +15,13 @@ import shutil
 import sys
 import time
 import traceback
+import unicodedata
 from pathlib import Path
 
 import app
 import local_run
 import stick_story
+from youtube_title import TITLE_MAX, clean, youtube_line
 
 IDEAS_PROMPT = """Bạn là người nghĩ ý tưởng cho một kênh TikTok kể chuyện hoạt hình 2D tiếng Việt có nhiều video triệu view.
 Đưa ra 5 ý tưởng thật cuốn, đủ sức giữ người xem tới giây cuối.
@@ -48,9 +50,9 @@ Người dùng đưa nguyên văn lời mới thì dùng đúng từng chữ. N�
 Cấu trúc và quy tắc của kịch bản gốc:
 """
 
-POST_PROMPT = """Bạn viết nội dung đăng TikTok cho một video kể chuyện tiếng Việt. Chỉ trả về MỘT object JSON:
-{"title": "tiêu đề gây tò mò, dưới 80 ký tự", "description": "1-2 câu mời xem, không lộ twist, kết bằng một câu hỏi để người xem bình luận", "hashtags": ["#..."]}
-Đúng 5 hashtag, viết liền không dấu cách: 2-3 cái sát nội dung video, còn lại là hashtag kể chuyện phổ biến ở Việt Nam. Không emoji, không hứa hẹn sai nội dung video."""
+POST_PROMPT = """Bạn viết nội dung đăng YouTube và TikTok cho một video kể chuyện tiếng Việt. Chỉ trả về MỘT object JSON:
+{"titles": ["3 tiêu đề gây tò mò khác nhau, hay nhất đứng đầu, mỗi cái 8-14 chữ, tối đa 65 ký tự, là câu trọn ý"], "description": "1-2 câu mời xem, không lộ twist, kết bằng một câu hỏi để người xem bình luận", "hashtags": ["#..."]}
+Đúng 5 hashtag, viết liền không dấu cách, mỗi cái dưới 18 ký tự, sát nội dung nhất đứng đầu: 2-3 cái sát nội dung video, còn lại là hashtag kể chuyện phổ biến ở Việt Nam. Không emoji, không hứa hẹn sai nội dung video."""
 DEFAULT_TAGS = ["#kechuyen", "#hoathinh2d", "#chuyendoithuong", "#truyenngan", "#xuhuong"]
 MAX_TAGS = 5  # TikTok chỉ nhận tối đa 5 hashtag mỗi bài
 
@@ -259,15 +261,16 @@ def shorten(text: str, limit: int = 6000) -> str:
 
 def clean_post(data: dict, title: str, ep: int = 0) -> dict:
     tags = data.get("hashtags")
+    titles = data.get("titles")
+    titles = [x for x in map(clean, titles if isinstance(titles, list) else [titles or data.get("title") or ""]) if x]
     out = []
     for h in (tags if isinstance(tags, list) else str(tags or "").split()) + DEFAULT_TAGS:
-        h = "#" + re.sub(r"\W", "", str(h))
+        h = "#" + re.sub(r"\W", "", unicodedata.normalize("NFC", str(h)))
         if len(h) > 1 and h.lower() not in [x.lower() for x in out]:
             out.append(h)
-    name = str(data.get("title") or title).strip()[:130]
-    if ep and not re.search(rf"tập\s+{ep}\b", name, re.I):
-        name += f" - Tập {ep}"
-    return {"ok": True, "title": name,
+    names = [x if not ep or re.search(rf"tập\s+{ep}\b", x, re.I) else f"{x} - Tập {ep}" for x in titles or [clean(title)]]
+    name = next((x for x in names if len(x) <= TITLE_MAX), names[0])
+    return {"ok": True, "title": name, "youtube": youtube_line(name, out[:MAX_TAGS]),
             "description": str(data.get("description") or "").strip()[:1000], "hashtags": out[:MAX_TAGS]}
 
 

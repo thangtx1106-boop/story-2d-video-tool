@@ -301,6 +301,9 @@ def check_writer(job):
         print(f"Sửa kịch bản: OK {time.time() - t0:.0f}s, giữ nguyên {same}/{len(old)} câu, còn {len(new)} câu")
         print("\n".join([r2["script"]["title"]] + [s_["text"] for s_ in new]))
         print("Nội dung đăng:", story_task.post({"script": r2["script"], "series": {"past": []}}))
+        for x in got:
+            p = story_task.post({"script": {"title": x["title"], "shots": [{"text": x["hook"]}, {"text": x["idea"]}]}})
+            print(f"Dòng dán YouTube ({len(p['youtube'])} ký tự):", p["youtube"])
     except Exception as e:
         print("AI viết LỖI:", str(e)[:300])
 
