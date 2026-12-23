@@ -302,11 +302,34 @@ def check_writer(job):
         print(f"Sửa kịch bản: OK {time.time() - t0:.0f}s, giữ nguyên {same}/{len(old)} câu, còn {len(new)} câu")
         print("\n".join([r2["script"]["title"]] + [s_["text"] for s_ in new]))
         print("Nội dung đăng:", story_task.post({"script": r2["script"], "series": {"past": []}}))
+        check_series(story_task, r2["script"], got[0])
         for x in got:
             p = story_task.post({"script": {"title": x["title"], "shots": [{"text": x["hook"]}, {"text": x["idea"]}]}})
             print(f"Dòng dán YouTube ({len(p['youtube'])} ký tự):", p["youtube"])
     except Exception as e:
         print("AI viết LỖI:", str(e)[:300])
+
+
+def check_series(story_task, script: dict, idea: dict):
+    """Thử truyện nhiều tập với AI viết thật: ghi nhớ tập 1, viết tập 2 rồi in ra để đọc xem có khớp không."""
+    import stories
+
+    st = stories.new(stories.base_name(script["title"]), {"chars": []}, topic=idea["idea"])
+    for last in (False, True):
+        e = stories.add_episode(st, len(st["episodes"]) + 1, script)
+        asked = {k: st[k] for k in stories.FIELDS}
+        t0 = time.time()
+        stories.learn(st, e, asked, story_task.remember(
+            {"name": st["name"], "topic": st["topic"], "memory": asked, "ep": e["ep"], "text": e["text"],
+             "style": st["style"], "script_characters": e["characters"]}))
+        print(f"Ghi nhớ tập {e['ep']}: OK {time.time() - t0:.0f}s\nTóm tắt: {e['recap']}")
+        print("\n".join(f"[{k}]\n{st[k]}" for k in stories.FIELDS))
+        t0 = time.time()
+        r = story_task.write({"topic": "x", "series": stories.series(st, last)})
+        script = r["script"]
+        print(f"Viết tập {e['ep'] + 1}: OK {time.time() - t0:.0f}s, vẽ mới {r['new_images']} ảnh, nhân vật mới {r['new_chars']}")
+        print("Nhân vật trong truyện:", st["characters"], "\nNhân vật tập này:", script["characters"])
+        print(script["title"] + "\n" + stories.script_text(script))
 
 
 def check_long(job, length: str):

@@ -27,6 +27,7 @@ from pathlib import Path
 import requests
 
 import logo
+import stories
 import vps_web
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -36,6 +37,7 @@ DATA = Path(os.environ.get("DATA_DIR") or HERE.parent / "data")
 ASSETS = DATA / "assets"
 KEYS_FILE = DATA / "keys.json"
 STATE_FILE = DATA / "state.json"
+STORIES_FILE = DATA / "stories.json"  # sổ truyện nhiều tập, xem stories.py
 LOG_FILE = DATA / "last_job.log"
 TMP = DATA / "tmp"
 VIDEOS = DATA / "videos"     # video đã làm, để xem lại trong giao diện web
@@ -235,7 +237,8 @@ def narrator(script: dict, series=None) -> tuple:
 class Bot:
     """Mỗi ý tưởng là một "nháp" (draft) có một thẻ kèm nút trong chat:
     stage "idea" (vừa nhắn) -> "ideas" (5 gợi ý) -> "script" (đã có kịch bản, chờ duyệt) -> hàng chờ làm video.
-    Truyện nhiều tập: làm xong một tập thì có nháp mới, stage "next", mang theo draft["series"] để viết tập sau.
+    Truyện nhiều tập: làm xong một tập thì truyện được ghi vào self.stories và có nháp mới, stage "next". Nháp và video của
+    truyện mang mã truyện "sid", kèm "last" (tập cuối) và "want" (người dùng dặn tập này kể gì).
     draft["busy"] là việc viết lách đang chờ hoặc đang chạy; khởi động lại máy thì tự làm tiếp.
     """
 
@@ -252,6 +255,9 @@ class Bot:
         self.interrupted = st.get("current")  # đang làm dở lúc máy tắt
         self.editing = st.get("editing")    # nháp đang chờ người dùng nhắn điều muốn sửa
         self.seq = st.get("seq", 0)
+        self.stories = read_json(STORIES_FILE, {})
+        self.learning = set()               # truyện đang được đọc lại để ghi nhớ
+        self.learn_lock = threading.Lock()  # đọc từng truyện một, và viết tập sau phải chờ đọc xong tập trước
         self.upgrade(st)
         self.current = None
         self.started = 0.0
@@ -273,6 +279,15 @@ class Bot:
         if self.interrupted and "script" not in self.interrupted:
             old.insert(0, self.interrupted)
             self.interrupted = None
+        for x in [*self.drafts.values(), *self.queue, *([self.interrupted] if self.interrupted else [])]:
+            s = x.pop("series", None)  # bản trước cất truyện ngay trong nháp
+            if s and s.get("past"):
+                story = stories.new(s["name"], {**DEFAULT_OPTS, **x["opts"]}, topic=x.get("text", ""))
+                story.update(characters=s.get("characters") or [], voice=s.get("voice") or "", style=s.get("style") or "",
+                             episodes=[{"ep": p["ep"], "title": f"{s['name']} - Tập {p['ep']}", "text": p["text"]} for p in s["past"]])
+                self.stories[story["id"]] = story
+                x.update(sid=story["id"], last=bool(s.get("last")))
+                self.save_stories()
         self.queue = [j for j in self.queue if "script" in j]
         for j in old:  # đã bấm làm video rồi: viết kịch bản xong thì làm luôn
             self.seq += 1
@@ -285,6 +300,9 @@ class Bot:
                                     "queue": self.queue, "current": self.current, "editing": self.editing,
                                     "seq": self.seq, "auto_voice": True, "app_msg": self.app_msg,
                                     "app_url": self.app_url, "logo_told": self.logo_told})
+
+    def save_stories(self):
+        write_json(STORIES_FILE, self.stories)
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)
@@ -462,7 +480,7 @@ class Bot:
         if d["stage"] == "script":
             sc = d["script"]
             if o["voice"] == "auto":
-                v, main = narrator(sc, d.get("series"))
+                v, main = narrator(sc, self.series_of(d))
                 voice["text"] = f"Giọng: Tự động ({VOICES[v]}{', theo ' + main if main else ''})"
             money = f"{d['new_images'] * IMAGE_PRICE:,}".replace(",", ".")
             kind = f", {STYLES[sc['style']].split(' (')[0].lower()}" if sc.get("style") else ""
@@ -479,8 +497,10 @@ class Bot:
         if style == "2d":
             settings.append([btn(f"Nhân vật: {self.char_names(o['chars'])}", "mc")])
         if d["stage"] == "next":
-            ep = len(d["series"]["past"]) + 1
-            return (d.get("note") or f"Truyện \"{d['series']['name']}\" đã xong tập {ep - 1}. Viết tiếp tập {ep} không?",
+            s = self.series_of(d)
+            ep = stories.episode(s)
+            return (d.get("note") or f"Truyện \"{s['name']}\" đã xong tập {ep - 1}. Viết tiếp tập {ep} không?\n\nMuốn tự chọn "
+                    f"chuyện xảy ra trong tập {ep} thì trả lời (reply) tin này. Xem và sửa cốt truyện đã nhớ: mở app, mục Truyện.",
                     [[btn(f"Viết tập {ep}", "viet")], [btn(f"Viết tập {ep} và kết thúc truyện", "cuoi")],
                      *settings, [btn("Dừng ở đây", "bo")]])
         settings.append([btn("Kiểu: " + ("Truyện nhiều tập" if o.get("series") else "Một video trọn vẹn"), "tap")])
@@ -541,6 +561,9 @@ class Bot:
         if act == "lg":
             self.on_logo_button(n, arg, mid)
             return
+        if act == "tt":
+            self.continue_video(n)
+            return
         with self.cv:
             d = self.drafts.get(n)
             if d is None:
@@ -573,11 +596,11 @@ class Bot:
         elif act == "goiy":
             self.start_task(n, "ideas")
         elif act == "cuoi" and d["stage"] == "next":
-            d["series"]["last"] = True
+            d["last"] = True
             self.start_task(n, "write")
         elif act in ("viet", "luon"):
             if d["stage"] == "next":
-                d["series"]["last"] = False
+                d["last"] = False
             self.start_task(n, "write", auto=act == "luon")
         elif act == "pick" and d["stage"] == "ideas" and arg.isdigit() and 1 <= int(arg) <= len(d["ideas"]):
             self.pick_idea(n, d["ideas"][int(arg) - 1])
@@ -640,7 +663,8 @@ class Bot:
                 elif arg in have and len(chosen) < 3:
                     chosen.append(arg)
                 o["chars"] = chosen
-            self.opts = {**o, "chars": list(o["chars"]), "label": ""}  # số tập chỉ cho video này
+            self.opts = {**o, "chars": list(o["chars"]), "label": "",  # số tập chỉ cho video này
+                         **({"series": self.opts["series"]} if d.get("sid") else {})}
             self.save()
 
     def on_text(self, text: str, reply_to=None):
@@ -685,35 +709,144 @@ class Bot:
             self.say(HELP)
         else:
             with self.cv:
-                n = self.editing or next((k for k, d in self.drafts.items() if reply_to and d["stage"] == "script"
+                n = self.editing or next((k for k, d in self.drafts.items() if reply_to and d["stage"] in ("script", "next")
                                           and reply_to in (d.get("msg"), *d.get("body", []))), None)
                 self.editing = None
                 ready = n in self.drafts and not self.drafts[n].get("busy")
-            if ready:
+            if ready and self.drafts[n]["stage"] == "next":
+                self.drafts[n].update(want=text[:2000], last=False)
+                self.start_task(n, "write", new=True)
+            elif ready:
                 self.start_task(n, "edit", new=True, request=text[:2000])
             else:
                 self.show(self.new_draft(text=text), new=True)
 
     # --- viết lách -------------------------------------------------------
 
-    @staticmethod
-    def series_of(d: dict):
-        """Thông tin truyện nhiều tập của nháp; None nếu là video lẻ."""
-        return d.get("series") or ({"past": []} if d["opts"].get("series") else None)
+    def series_of(self, d: dict):
+        """Những gì cần nhớ của truyện nhiều tập, cho một nháp hoặc một video; None nếu là video lẻ hoặc truyện đã xoá."""
+        if d.get("sid"):
+            st = self.stories.get(d["sid"])
+            return stories.series(st, d.get("last"), d.get("want", "")) if st else None
+        if not d["opts"].get("series"):
+            return None
+        return {"past": [], "start": stories.label_number(d["opts"].get("label", "")) or 1}
 
-    def offer_next(self, job: dict):
-        """Làm xong một tập: mời viết tập sau, trừ khi vừa làm tập cuối."""
-        s, script = job.get("series"), job["script"]
-        if not s or s.get("last"):
+    def story_busy(self, sid: str) -> str:
+        """Tập đang viết, chờ duyệt hoặc đang làm video của truyện này; rỗng nếu không có."""
+        jobs = [*self.queue, *([self.current] if self.current else [])]
+        if any(j.get("sid") == sid for j in jobs):
+            return "video"
+        return "draft" if any(d.get("sid") == sid and (d["stage"] != "next" or d.get("busy"))
+                              for d in self.drafts.values()) else ""
+
+    def drop_next(self, sid: str):
+        """Gỡ lời mời viết tập sau của một truyện."""
+        with self.cv:
+            gone = [k for k, d in self.drafts.items() if d.get("sid") == sid and d["stage"] == "next" and not d.get("busy")]
+            old = [self.drafts.pop(k).get("msg") for k in gone]
+            self.save()
+        for mid in old:
+            if mid:
+                self.strip(mid)
+
+    def write_episode(self, sid: str, last: bool, want: str):
+        """Viết tập kế tiếp của một truyện, từ mục Truyện trong giao diện web."""
+        self.drop_next(sid)
+        st = self.stories[sid]
+        ep = stories.episode(self.series_of({"sid": sid}))
+        n = self.new_draft(text=f"{st['name']}, tập {ep}" + (f": {want}" if want else ""), sid=sid, last=last, want=want,
+                           opts={**st["opts"], "chars": list(st["opts"]["chars"])}, web=True)
+        self.start_task(n, "write")
+
+    def learn(self, sid: str):
+        """Đọc các tập chưa ghi nhớ của một truyện. Lỗi thì thôi, lần viết tập sau sẽ thử lại."""
+        with self.learn_lock:
+            while True:
+                with self.cv:
+                    st = self.stories.get(sid)
+                    e = next((x for x in st["episodes"] if not x.get("recap")), None) if st else None
+                    if not e:
+                        return
+                    asked = {k: st[k] for k in stories.FIELDS}
+                    task = {"task": "remember", "name": st["name"], "topic": st["topic"], "memory": asked, "ep": e["ep"],
+                            "text": e["text"], "style": st["style"], "script_characters": e.get("characters") or
+                            (st["characters"] if len(st["episodes"]) == 1 else None)}
+                    self.learning.add(sid)
+                try:
+                    res = self.run_task(task)
+                except Exception as x:
+                    res = {"ok": False, "error": type(x).__name__}
+                with self.cv:
+                    self.learning.discard(sid)
+                    st = self.stories.get(sid)
+                    if not res.get("ok"):
+                        print("Chưa ghi nhớ được truyện:", res.get("error"), flush=True)
+                        return
+                    if st and any(x is e for x in st["episodes"]):  # có thể vừa bị xoá trong lúc chờ
+                        stories.learn(st, e, asked, res)
+                        self.save_stories()
+
+    def finish_episode(self, job: dict, vid: str):
+        """Làm xong một tập: ghi vào sổ truyện, rồi mời viết tập sau, trừ khi vừa làm tập cuối."""
+        script, s = job["script"], self.series_of(job)
+        if not s:
             return
-        ep = len(s["past"]) + 1
-        name = s.get("name") or re.sub(rf"\s*- Tập {ep}$", "", script["title"])
-        looks = {c["name"]: c for c in [*s.get("characters", []), *script["characters"]]}
-        past = [*s["past"], {"ep": ep, "text": " ".join(x["text"] for x in script["shots"])}]
-        self.show(self.new_draft(stage="next", text=job["text"], opts={
-            **job["opts"], "label": logo.next_label(job["opts"].get("label", ""))}, series={
-            "name": name, "past": past, "characters": list(looks.values()), "voice": narrator(script, s)[0],
-            "style": script.get("style")}), new=True)
+        o = job["opts"]
+        with self.cv:
+            st = self.stories.get(job.get("sid"))
+            if not st:
+                st = stories.new(stories.base_name(script["title"]), o, topic=job["text"])
+                self.stories[st["id"]] = st
+            stories.add_episode(st, stories.episode(s), script, last=s.get("last"))
+            st["voice"] = st["voice"] or narrator(script)[0]
+            st["opts"] = {**o, "chars": list(o["chars"]), "series": True, "label": logo.next_label(o.get("label", ""))}
+            self.save_stories()
+        self.tag_video(vid, st["id"])
+        if not s.get("last"):
+            self.show(self.new_draft(stage="next", text=job["text"], sid=st["id"], opts=dict(st["opts"])), new=True)
+        self.learn(st["id"])
+
+    @staticmethod
+    def tag_video(vid: str, sid: str):
+        f = VIDEOS / f"{vid}.json"
+        info = read_json(f, None)
+        if info:
+            write_json(f, {**info, "sid": sid})
+
+    def story_from_video(self, vid: str) -> str:
+        """Truyện của một video đã làm. Video lẻ thì lập truyện mới, coi video đó là tập đã kể. Trả về mã truyện, rỗng nếu
+        video cũ không còn lưu kịch bản."""
+        info = read_json(VIDEOS / f"{vid}.json", {}) if re.fullmatch(r"\d{1,20}", vid) else {}
+        script = info.get("script")
+        with self.cv:
+            if info.get("sid") in self.stories:
+                return info["sid"]
+            if not script:
+                return ""
+            o = {**DEFAULT_OPTS, **info.get("opts", {})}
+            st = stories.new(stories.base_name(script["title"]), o, topic=info.get("text", ""))
+            ep = stories.label_number(o["label"]) or stories.label_number(script["title"]) or 1
+            stories.add_episode(st, ep, script)
+            st["voice"] = narrator(script)[0]
+            st["opts"]["label"] = logo.next_label(o["label"])
+            self.stories[st["id"]] = st
+            self.save_stories()
+        self.tag_video(vid, st["id"])
+        return st["id"]
+
+    def continue_video(self, vid: str):
+        """Nút "Viết tập tiếp theo" dưới một video trong chat."""
+        sid = self.story_from_video(vid)
+        if not sid:
+            self.say("Video này không còn trong máy. Bạn mở app, vào mục Truyện, bấm \"Truyện mới\" rồi kể lại tập đã làm nhé.")
+        elif self.story_busy(sid):
+            self.say("Tập tiếp theo của truyện này đang được viết hoặc đang làm rồi.")
+        else:
+            self.drop_next(sid)
+            st = self.stories[sid]
+            self.show(self.new_draft(stage="next", text=st["name"], sid=sid,
+                                     opts={**st["opts"], "chars": list(st["opts"]["chars"])}), new=True)
 
     def start_task(self, n: str, task: str, auto: bool = False, new: bool = False, **extra):
         with self.cv:
@@ -768,6 +901,9 @@ class Bot:
                     self.cv.wait()
                 d = self.drafts[n]
                 busy = d["busy"]
+            if d.get("sid"):  # tập trước phải được ghi nhớ xong đã
+                self.learn(d["sid"])
+            with self.cv:
                 task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
                         "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
                         "script": d.get("script"), "avoid": d.get("seen", []),
@@ -833,7 +969,7 @@ class Bot:
         with self.cv:
             d["body"] = [i for i in ids if i]
 
-    def send_post(self, script: dict, series=None) -> dict:
+    def send_post(self, script: dict, series=None, vid: str = "") -> dict:
         """Nội dung đăng YouTube/TikTok: chạm là chép được."""
         res = self.run_task({"task": "post", "script": script, "series": series})
         if not res.get("ok"):
@@ -842,6 +978,8 @@ class Bot:
         caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
+        if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
+            copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
                  f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n"
                  f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
@@ -853,7 +991,7 @@ class Bot:
             d = self.drafts.pop(n)
             self.queue.append({"id": n, "script": d["script"], "opts": d["opts"], "text": d["text"],
                                "new_images": d["new_images"], "new_chars": d["new_chars"],
-                               "series": self.series_of(d)})
+                               **{k: d[k] for k in ("sid", "last", "want") if k in d}})
             ahead = len(self.queue) - 1 + (1 if self.current else 0)
             self.save()
             self.cv.notify_all()
@@ -909,7 +1047,7 @@ class Bot:
         shutil.rmtree(TMP, ignore_errors=True)
         TMP.mkdir(parents=True, exist_ok=True)
         script, o = job["script"], {**DEFAULT_OPTS, **job["opts"]}
-        voice = narrator(script, job.get("series"))[0] if o["voice"] == "auto" else o["voice"]
+        voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" else o["voice"]
         script_file = TMP / "script.json"
         script_file.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
         env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
@@ -947,7 +1085,8 @@ class Bot:
                 self.started, self.cancelled = time.time(), False
                 self.save()
             vid = str(int(self.started * 1000))
-            info = {"title": job["script"]["title"], "created": int(self.started)}
+            info = {"title": job["script"]["title"], "created": int(self.started), "script": job["script"],
+                    "opts": job["opts"], "text": job["text"], "sid": job.get("sid", "")}
             try:
                 rc = self.run_job(job, vid)
             except Exception as e:
@@ -966,8 +1105,8 @@ class Bot:
                 self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
             else:
                 try:
-                    self.keep_video(vid, **info, post=self.send_post(job["script"], job.get("series")))
-                    self.offer_next(job)
+                    self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid))
+                    self.finish_episode(job, vid)
                 except Exception as e:
                     print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
 
