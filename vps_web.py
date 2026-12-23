@@ -25,6 +25,7 @@ import requests
 import logo
 import stories
 import vps_tunnel
+import facebook_post
 import youtube_post
 from youtube_title import youtube_line
 
@@ -125,6 +126,7 @@ class Web:
                             "mb": round(f.stat().st_size / 1048576, 1), "post": post,
                             "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")),
                             "yt": self.b.youtube.status(f.stem),
+                            "fb": self.b.facebook.status(f.stem),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
 
@@ -158,6 +160,15 @@ class Web:
                     "next": y.next_at(), "choices": youtube_post.PRIVACY, "setup": youtube_post.SETUP_URL,
                     "client": bool(y.conf.get("client_id")), "api": y.api_url(), "login": y.login_url()}
 
+    def facebook(self) -> dict:
+        """Tình trạng kết nối Facebook. Không bao giờ gửi mã bí mật ra trang."""
+        f = self.b.facebook
+        with f.cv:
+            return {"on": f.connected, "client": bool(f.conf.get("app_id")), "page": f.conf.get("page", ""),
+                    "name": f.page().get("name", ""), "pages": [[p["id"], p["name"]] for p in f.conf.get("pages", [])],
+                    "until": f.conf.get("until", 0), "apps": facebook_post.APPS_URL, "explorer": facebook_post.EXPLORER_URL,
+                    "policy": facebook_post.PRIVACY_URL}
+
     def state(self) -> dict:
         b = self.b
         with b.cv:
@@ -168,7 +179,8 @@ class Web:
                   "job": cur and {"title": cur["script"]["title"], "started": int(b.started), "step": b.last_step()},
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
-        return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube()}
+        return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
+                "facebook": self.facebook()}
 
     # --- thao tác --------------------------------------------------------
 
@@ -194,7 +206,7 @@ class Web:
         with self.act_lock:  # bấm hai lần liền: lần sau thấy trạng thái mới
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
-             "/api/youtube": self.on_youtube}[path](q)
+             "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -290,6 +302,25 @@ class Web:
             else:
                 raise Bad("Thao tác không đúng.")
         except youtube_post.YouTubeError as e:
+            raise Bad(str(e), 409)
+
+    def on_facebook(self, q: dict):
+        """Kết nối Trang Facebook, chọn Trang, đăng một video."""
+        f, what = self.b.facebook, q.get("action")
+        try:
+            if what == "client":
+                f.set_client(str(q.get("id") or "")[:200], str(q.get("secret") or "")[:200])
+            elif what == "finish":
+                f.finish(str(q.get("token") or "")[:4000])
+            elif what == "page":
+                f.choose(str(q.get("id")))
+            elif what == "disconnect":
+                f.disconnect()
+            elif what == "post":
+                self.b.post_facebook(str(q.get("id")), str(q.get("when") or "now"))
+            else:
+                raise Bad("Thao tác không đúng.")
+        except facebook_post.FacebookError as e:
             raise Bad(str(e), 409)
 
     def on_story(self, q: dict):
@@ -638,7 +669,8 @@ class Handler(BaseHTTPRequestHandler):
             if not w.valid("session", self.headers.get("X-Session") or ""):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
-            if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube"):
+            if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
+                             "/api/facebook"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)

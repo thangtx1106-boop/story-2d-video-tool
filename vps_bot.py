@@ -29,6 +29,7 @@ import requests
 import logo
 import stories
 import vps_web
+import facebook_post
 import youtube_post
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -63,6 +64,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
         "/logo: xem và chỉnh logo gắn trên video\n"
         "/youtube: tự đăng video lên kênh YouTube của bạn\n"
+        "/facebook: đăng video lên Trang Facebook của bạn\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
@@ -272,6 +274,7 @@ class Bot:
         self.logo_told = st.get("logo_told", False)  # đã báo cho người dùng biết video có logo
         self.logo_lock = threading.Lock()
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
+        self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
         self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
@@ -567,6 +570,13 @@ class Bot:
         if act == "tt":
             self.continue_video(n)
             return
+        if act == "fb":
+            try:
+                self.post_facebook(n)
+                self.say("Đang đăng lên Facebook, xong mình gửi link.")
+            except facebook_post.FacebookError as e:
+                self.say(str(e))
+            return
         if act == "yt":
             try:
                 self.post_youtube(n)
@@ -711,6 +721,8 @@ class Bot:
             self.send_logo()
         elif cmd == "/youtube":
             self.send_youtube()
+        elif cmd == "/facebook":
+            self.send_facebook()
         elif youtube_post.YouTube.is_answer(text):  # dán địa chỉ đăng nhập vào chat thay vì vào app
             try:
                 self.say(f"Đã kết nối kênh YouTube \"{self.youtube.finish(text)}\".")
@@ -757,6 +769,22 @@ class Bot:
         if not info:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
         self.youtube.add(vid, info, pick)
+
+    # --- Facebook --------------------------------------------------------
+
+    def send_facebook(self):
+        f = self.facebook
+        text = "Chưa kết nối Trang Facebook. Bạn mở app, vào mục Video, bấm \"Đăng lên Facebook\" rồi làm theo từng bước."
+        if f.connected:
+            text = f"Trang Facebook: {f.page()['name']}\nBạn chọn giờ đăng cho từng video trong app, mục Video."
+        self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
+
+    def post_facebook(self, vid: str, pick: str = "now"):
+        """Đăng một video đã làm lên Trang, kèm mô tả và hashtag đã viết."""
+        info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
+        if not info:
+            raise facebook_post.FacebookError("Video này không còn trong máy.")
+        self.facebook.add(vid, info, pick)
 
     # --- viết lách -------------------------------------------------------
 
@@ -1018,6 +1046,9 @@ class Bot:
         if vid and self.youtube.connected and not self.youtube.conf["auto"]:
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
+        if vid and self.facebook.connected:
+            copy.append([{"text": "Đăng Facebook ngay", "callback_data": f"fb:{vid}"},
+                         *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
             copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
@@ -1169,6 +1200,7 @@ class Bot:
             {"command": "ytuong", "description": "Gợi ý 5 ý tưởng video"},
             {"command": "logo", "description": "Xem và chỉnh logo trên video"},
             {"command": "youtube", "description": "Tự đăng video lên YouTube"},
+            {"command": "facebook", "description": "Đăng video lên Trang Facebook"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
@@ -1176,6 +1208,7 @@ class Bot:
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.writer, daemon=True).start()
         self.youtube.start()
+        self.facebook.start()
         self.web.start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
