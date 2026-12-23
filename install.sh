@@ -18,11 +18,37 @@ trap 'printf "\n\033[1;31mLỖI ở dòng %s. Chụp màn hình này gửi mình
 command -v apt-get >/dev/null || die "Bộ cài này chỉ dùng cho Ubuntu/Debian."
 : >"$LOG"
 
-say "1/4 Cài phần mềm cần thiết (3-5 phút)..."
+installed() { [ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; }
+# Chạy apt và báo đều đặn đang làm gì. Ubuntu đang tự cập nhật thì chờ, không được dừng nó giữa chừng (dễ hỏng máy).
+apt_run() {
+  local t0=$SECONDS next=20 pid
+  apt-get -o DPkg::Lock::Timeout=3600 "$@" >>"$LOG" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    [ $((SECONDS - t0)) -ge "$next" ] || continue
+    if tail -n 1 "$LOG" | tr '\r' '\n' | grep -q 'Waiting for cache lock'; then
+      echo "   Ubuntu đang tự cập nhật, chờ nó xong rồi cài tiếp ($((SECONDS - t0)) giây). Đừng tắt máy."
+    else
+      echo "   Vẫn đang cài ($((SECONDS - t0)) giây)..."
+    fi
+    next=$((next + 30))
+  done
+  wait "$pid"
+}
+
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
-apt-get -o DPkg::Lock::Timeout=600 update >>"$LOG" 2>&1
-apt-get -o DPkg::Lock::Timeout=600 install -y ffmpeg git curl ca-certificates python3 python3-venv \
-  fonts-dejavu-core fonts-liberation libegl1 libgl1 >>"$LOG" 2>&1
+MISSING=()
+for p in ffmpeg git curl ca-certificates python3 python3-venv fonts-dejavu-core fonts-liberation libegl1 libgl1; do
+  installed "$p" || MISSING+=("$p")
+done
+if [ "${#MISSING[@]}" = 0 ]; then
+  say "1/4 Phần mềm cần thiết đã có đủ, bỏ qua bước này."
+else
+  say "1/4 Cài phần mềm còn thiếu: ${MISSING[*]} (thường 1-5 phút)..."
+  apt_run update || true   # không làm mới được danh sách thì vẫn thử cài
+  apt_run install -y "${MISSING[@]}"
+fi
 FONT=/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf
 if [ ! -s "$FONT" ]; then
   mkdir -p "$(dirname "$FONT")"
