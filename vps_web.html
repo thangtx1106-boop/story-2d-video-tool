@@ -360,7 +360,7 @@ function ytCard(y){
         h("div",{class:"g",style:"grid-template-columns:1fr auto;margin-top:8px"},h("input",{type:"time","aria-label":"Khung giờ mới",value:YT.time,oninput:e=>YT.time=e.target.value}),
           h("button",{class:"sec",onclick:()=>YT.time?go("opts",{times:[...y.times,YT.time]},()=>{delete YT.time}):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
         h("p",{class:"hint"},`Mỗi khung giờ công khai một video. Khung trống kế tiếp: ${vnTime(y.next)}.`))].filter(Boolean),
-    h("p",{class:"hint"},"Đăng kèm tiêu đề, mô tả và hashtag. Mục Đối tượng người xem để trống.")].flat().filter(Boolean);
+    h("p",{class:"hint"},"Đăng kèm tiêu đề và hashtag. Mô tả và Đối tượng người xem để trống.")].flat().filter(Boolean);
   if(y.on){c.append(h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"YouTube: "+y.channel),
       h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối kênh này? Video đã đăng vẫn còn trên YouTube."))go("disconnect")}},"Ngắt")),opts));return c}
   const inp=(k,label,hint)=>{const e=h("input",{"aria-label":label,placeholder:hint,autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>YT[k]=e.target.value});e.value=YT[k]||"";return [h("span",{class:"lb"},label),e]};

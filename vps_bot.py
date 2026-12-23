@@ -776,7 +776,7 @@ class Bot:
         self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
 
     def post_youtube(self, vid: str, pick: str = ""):
-        """Đăng một video đã làm, kèm tiêu đề, mô tả và hashtag đã viết."""
+        """Đăng một video đã làm, kèm tiêu đề và hashtag đã viết."""
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
