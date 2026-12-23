@@ -28,6 +28,7 @@ import requests
 
 import logo
 import stories
+import tiktok_post
 import vps_web
 import youtube_post
 
@@ -63,6 +64,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
         "/logo: xem và chỉnh logo gắn trên video\n"
         "/youtube: tự đăng video lên kênh YouTube của bạn\n"
+        "/tiktok: tự đăng video lên TikTok của bạn\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
@@ -272,6 +274,7 @@ class Bot:
         self.logo_told = st.get("logo_told", False)  # đã báo cho người dùng biết video có logo
         self.logo_lock = threading.Lock()
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
+        self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
         self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
@@ -574,6 +577,13 @@ class Bot:
             except youtube_post.YouTubeError as e:
                 self.say(str(e))
             return
+        if act == "tk":
+            try:
+                self.post_tiktok(n, "now")
+                self.say("Đang gửi video để đăng TikTok, xong mình báo.")
+            except tiktok_post.TikTokError as e:
+                self.say(str(e))
+            return
         with self.cv:
             d = self.drafts.get(n)
             if d is None:
@@ -711,6 +721,8 @@ class Bot:
             self.send_logo()
         elif cmd == "/youtube":
             self.send_youtube()
+        elif cmd == "/tiktok":
+            self.send_tiktok()
         elif youtube_post.YouTube.is_answer(text):  # dán địa chỉ đăng nhập vào chat thay vì vào app
             try:
                 self.say(f"Đã kết nối kênh YouTube \"{self.youtube.finish(text)}\".")
@@ -757,6 +769,24 @@ class Bot:
         if not info:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
         self.youtube.add(vid, info, pick)
+
+    # --- TikTok ----------------------------------------------------------
+
+    def send_tiktok(self):
+        t = self.tiktok
+        text = "Chưa kết nối TikTok. Bạn mở app, vào mục Video, bấm \"Tự đăng lên TikTok\" rồi làm theo từng bước."
+        if t.connected:
+            how = "Bạn tự chọn giờ đăng cho từng video"
+            if t.conf["auto"]:
+                how = "Video làm xong sẽ tự đăng" + (f" vào khung {', '.join(t.conf['times'])} (giờ Việt Nam)" if t.conf["times"] else " ngay")
+            text = f"TikTok: {t.conf['name']}\n{how}. Đổi trong app, mục Video."
+        self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
+
+    def post_tiktok(self, vid: str, pick: str = ""):
+        info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
+        if not info:
+            raise tiktok_post.TikTokError("Video này không còn trong máy.")
+        self.tiktok.add(vid, info, pick)
 
     # --- viết lách -------------------------------------------------------
 
@@ -1018,6 +1048,9 @@ class Bot:
         if vid and self.youtube.connected and not self.youtube.conf["auto"]:
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
+        if vid and self.tiktok.connected and not self.tiktok.conf["auto"]:
+            copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
+                         *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
             copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
@@ -1151,6 +1184,11 @@ class Bot:
                             self.post_youtube(vid)
                         except youtube_post.YouTubeError as e:
                             self.say(f"Chưa đăng được lên YouTube: {e}")
+                    if self.tiktok.connected and self.tiktok.conf["auto"]:
+                        try:
+                            self.post_tiktok(vid)
+                        except tiktok_post.TikTokError as e:
+                            self.say(f"Chưa đăng được lên TikTok: {e}")
                     self.finish_episode(job, vid)
                 except Exception as e:
                     print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
@@ -1169,6 +1207,7 @@ class Bot:
             {"command": "ytuong", "description": "Gợi ý 5 ý tưởng video"},
             {"command": "logo", "description": "Xem và chỉnh logo trên video"},
             {"command": "youtube", "description": "Tự đăng video lên YouTube"},
+            {"command": "tiktok", "description": "Tự đăng video lên TikTok"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
@@ -1176,6 +1215,7 @@ class Bot:
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.writer, daemon=True).start()
         self.youtube.start()
+        self.tiktok.start()
         self.web.start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
