@@ -92,7 +92,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
     </details>
     <div id="stories"></div></section>
   <section id="p-drafts" hidden><div id="drafts"></div></section>
-  <section id="p-videos" hidden><div id="yt"></div><div id="tt"></div><div id="videos"></div></section>
+  <section id="p-videos" hidden><div id="yt"></div><div id="fb"></div><div id="tt"></div><div id="videos"></div></section>
 </main>
 <div id="gate" class="empty">Đang mở...</div>
 <nav id="nav" hidden role="tablist">
@@ -143,7 +143,7 @@ async function refresh(){
   if(document.hidden)return;
   try{if(!busy)take(await api("api/state",{v:V}));fails=0}
   catch(e){if(++fails===3)toast(e.message)}
-  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
+  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
@@ -429,12 +429,52 @@ function ttButton(v){
     h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>{const w=TT[k];if(!w)return toast("Bạn chọn ngày và giờ trước nhé.");post(w,"lúc "+w.slice(11,16)+" ngày "+w.slice(8,10)+"/"+w.slice(5,7)+" (giờ Việt Nam)")}},"Hẹn giờ TikTok"),
       h("button",{class:"sec",onclick:()=>post("now","ngay bây giờ")},"Đăng TikTok ngay"))];
 }
+// --- Facebook
+const FB={};  // chữ đang gõ dở khi kết nối Trang
+function fbCard(f){
+  const go=(action,more,done)=>act("api/facebook",{action,...more},done),c=h("div"),p=t=>h("p",{class:"hint"},t);
+  if(f.on){c.append(h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Facebook: "+f.name),
+      h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối Facebook? Video đã đăng vẫn còn trên Trang."))go("disconnect")}},"Ngắt")),
+    f.pages.length>1&&[h("span",{class:"lb"},"Đăng lên Trang nào"),h("div",{class:"g"},f.pages.map(([id,name])=>h("button",{type:"button",class:id===f.page&&"on","aria-pressed":String(id===f.page),onclick:()=>go("page",{id})},name)))],
+    f.until>0&&h("p",{class:"warn"},`Quyền đăng hết hạn lúc ${vnTime(f.until)}, khi đó bạn kết nối lại nhé.`),
+    p("Đăng kèm mô tả và hashtag. Video tới 90 giây lên Reels, dài hơn thì lên dạng video.")));return c}
+  const inp=(k,label,hint)=>{const e=h("input",{"aria-label":label,placeholder:hint,autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>FB[k]=e.target.value});e.value=FB[k]||"";return [h("span",{class:"lb"},label),e]};
+  const open=(t,url)=>h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(url)},t),h("button",{onclick:()=>copy(url)},"Chép link"));
+  const step=(n,t,...kids)=>h("div",{style:"border-top:1px solid var(--line);margin-top:16px;padding-top:12px"},h("b",{},`Bước ${n}. ${t}`),kids.flat());
+  c.append(h("div",{class:"card"},fold("fb","Đăng lên Facebook (chưa kết nối)",h("div",{},
+    p("Làm một lần, khoảng 10 phút. Cần có Trang (Page) do bạn quản lý, Facebook không cho đăng tự động lên trang cá nhân. Trang của Meta chữ nhỏ: trong Safari bấm nút cạnh thanh địa chỉ, chọn Yêu cầu trang web cho máy tính."),
+    step(1,"Tạo ứng dụng",p("Đăng nhập Facebook, bấm Create App (lần đầu Meta bắt xác nhận tài khoản nhà phát triển). Đặt tên bất kỳ, chọn mục đích Manage everything on your Page, phần Business cứ bỏ qua, rồi tạo."),
+      open("Mở trang tạo ứng dụng",f.apps),
+      p("Trong ứng dụng, mở Use cases, bấm Customize, thêm (Add) đủ 3 quyền: pages_show_list, pages_read_engagement, pages_manage_posts.")),
+    step(2,"Công khai ứng dụng",p("Mở App settings, Basic. Dán link dưới đây vào ô Privacy policy URL, ô xoá dữ liệu (User data deletion) nếu bị hỏi cũng dán link này. Lưu lại, rồi vào mục Publish bấm Publish. Bỏ bước này thì người khác không xem được video."),
+      h("button",{class:"sec act",style:"width:100%",onclick:()=>copy(f.policy)},"Chép link chính sách")),
+    step(3,"Dán mã ứng dụng",p("Cũng ở App settings, Basic: chép App ID, bấm Show để chép App secret."),
+      inp("id","App ID","Dãy số"),inp("secret","App secret","32 chữ và số"),
+      h("button",{class:"sec act",style:"width:100%",onclick:()=>go("client",{id:FB.id||"",secret:FB.secret||""},()=>{delete FB.id;delete FB.secret;$("fb")._k=null;draw();toast("Đã lưu, làm tiếp bước 4.")})},f.client?"Lưu mã khác":"Lưu")),
+    f.client&&step(4,"Cho phép đăng lên Trang",p("Ở ô Meta App chọn ứng dụng vừa tạo, ô User or Page chọn User Token. Thêm 3 quyền như ở bước 1, bấm Generate Access Token, chọn Trang của bạn và đồng ý. Chép mã trong ô Access Token rồi dán vào đây trong vòng một giờ."),
+      open("Mở trang lấy mã",f.explorer),inp("token","Access Token","EAA..."),
+      h("button",{class:"pri act",onclick:()=>go("finish",{token:FB.token||""},()=>{delete FB.token;toast("Đã kết nối Trang.")})},"Kết nối"))))));
+  return c;
+}
+function fbButton(v){
+  const s=v.fb,f=S.facebook,k="w"+v.id;
+  if(s.state==="done")return [s.at>Date.now()/1000?h("p",{class:"hint"},`Đã tải lên Facebook, tự đăng lúc ${vnTime(s.at)}. Đổi giờ trong Meta Business Suite.`):
+    h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>outside(s.url)},"Xem trên Facebook")];
+  if(["wait","up","check"].includes(s.state))return h("div",{class:"busy"},{wait:"Chờ đăng lên Facebook",up:`Đang đăng lên Facebook (${s.percent||0}%)`,check:"Facebook đang xử lý video"}[s.state]);
+  if(!f.on)return s.error&&h("p",{class:"warn"},`Chưa đăng được lên Facebook: ${s.error}.`);
+  FB[k]=FB[k]||evening();
+  const post=async(when,how)=>{if(await ask(`Đăng video này lên Trang ${f.name}, ${how}?`))act("api/facebook",{action:"post",id:v.id,when},()=>{delete FB[k]})};
+  return [s.error&&h("p",{class:"warn"},`Chưa đăng được lên Facebook: ${s.error}.`),h("span",{class:"lb",style:"margin-top:12px"},"Giờ đăng Facebook (giờ Việt Nam)"),
+    h("input",{type:"datetime-local","aria-label":"Giờ đăng Facebook",value:FB[k],oninput:e=>FB[k]=e.target.value}),
+    h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>{const w=FB[k];if(!w)return toast("Bạn chọn ngày và giờ trước nhé.");post(w,"lúc "+w.slice(11,16)+" ngày "+w.slice(8,10)+"/"+w.slice(5,7)+" (giờ Việt Nam)")}},"Hẹn giờ này"),
+      h("button",{class:"sec",onclick:()=>post("now","đăng ngay bây giờ")},"Đăng ngay"))];
+}
 function videoCard(v){
   const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
     h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
-    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),ytButton(v),ttButton(v),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),ytButton(v),fbButton(v),ttButton(v),
     h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
@@ -455,8 +495,9 @@ function draw(){
   list($("stories"),S.stories.map(s=>[s.id,s]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");
   list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
   list($("yt"),[["yt",S.youtube]],ytCard);
+  list($("fb"),[["fb",S.facebook]],fbCard);
   list($("tt"),[["tt",S.tiktok]],ttCard);
-  list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube,t:S.tiktok}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+  list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube,f:S.facebook,t:S.tiktok}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
   const n=document.querySelectorAll("nav b");
   [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
 }
