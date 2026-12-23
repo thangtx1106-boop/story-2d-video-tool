@@ -456,13 +456,15 @@ class Painter:
 
 def render_shot(job) -> str:
     """Chạy trong tiến trình riêng."""
-    S, out = job
+    S, out, mark, first = job
+    import numpy as np
     import skia
 
     if len(CACHE) > 14:
         CACHE.clear()  # nền đã vẽ chiếm 8 MB mỗi cái
     surf = skia.Surface(app.W, app.H)
     paint = Painter(S)
+    sign = mark and skia.Image.fromarray(np.array(mark[0]), colorType=skia.kRGBA_8888_ColorType)
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{app.W}x{app.H}", "-r", str(app.FPS),
                           "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "1", "-g", "60",
                           "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out], stdin=subprocess.PIPE)
@@ -472,6 +474,8 @@ def render_shot(job) -> str:
             c.save()
             paint.frame(c, i / app.FPS)
             c.restore()
+            if sign:
+                c.drawImage(sign, *app.logo.place(mark, first + i))
             p.stdin.write(surf.toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
         p.stdin.close()
     except BrokenPipeError:
@@ -672,7 +676,8 @@ def build_shots(story: dict, wd: str, marks: list, images: dict) -> tuple:
 
 def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = True, music_pick: str = "", log=print) -> str:
     shots, audio = build_shots(story, wd, marks, images)
-    jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4")) for S in shots]
+    mark = app.load_logo(log)
+    jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), mark, sum(x.frames for x in shots[:S.i])) for S in shots]
     clips = []
     with ProcessPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 1))) as ex:
         for i, path in enumerate(ex.map(render_shot, jobs), 1):

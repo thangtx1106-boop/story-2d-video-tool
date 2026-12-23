@@ -12,9 +12,10 @@ Quy trình: LLM (chuẩn OpenAI SDK, mặc định DeepSeek) sinh 5–7 cảnh J
 bash <(curl -fsSL https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-xqaawd/install.sh)
 ```
 
-Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không có thì tự nhập từng key), rồi bật bot. Sau đó nhắn chủ đề hoặc ý tưởng cho bot Telegram rồi bấm nút. Lệnh trong chat: `/app`, `/ytuong` (kèm chủ đề hoặc không), `/trangthai`, `/huy`.
+Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không có thì tự nhập từng key), rồi bật bot. Sau đó nhắn chủ đề hoặc ý tưởng cho bot Telegram rồi bấm nút. Lệnh trong chat: `/app`, `/logo`, `/ytuong` (kèm chủ đề hoặc không), `/trangthai`, `/huy`.
 - **Giao diện web trong Telegram**: bấm nút **Mở app** ở góc trái ô nhập chữ. Có đủ ý tưởng, bối cảnh, giọng, độ dài, nhạc, nhân vật đã lưu, tạo nhân vật mới, ảnh nền riêng, duyệt và sửa kịch bản, xem và tải video (giữ 30 video mới nhất). Dùng chung hàng chờ với chat.
   - Chỉ tài khoản Telegram có `TELEGRAM_CHAT_ID` mở được (kiểm tra chữ ký của Telegram). Địa chỉ web do Cloudflare Quick Tunnel cấp, miễn phí, không cần tên miền; chạy ở dịch vụ riêng `story-video-tunnel` nên cập nhật bot không làm đổi địa chỉ. Địa chỉ đổi khi VPS khởi động lại hoặc đường hầm hỏng; bot tự gắn lại vào nút và gửi tin có nút mới. App không tải được thì nhắn `/app`.
+- **Logo**: mọi video (hoạt hình 2D và người que) có logo kênh (`logo-kenh.png`) chạy chậm khắp vùng giữa khung cho khó cắt hay che, tránh phụ đề và nút TikTok. `/logo` để xem trước, đổi sang đứng yên ở góc, đổi cỡ, độ mờ hoặc tắt; gửi ảnh vào chat để thay logo (`logo.py`).
 - **Gợi ý 5 ý tưởng** từ một chủ đề, bấm số để chọn. **Viết kịch bản** gửi lời từng câu và số ảnh cần vẽ mới; bấm **Sửa** rồi nhắn điều muốn đổi (`câu 3: lời mới`, `bỏ câu 7`, `kết bất ngờ hơn`), ưng mới bấm **Làm video**.
 - Giọng kể mặc định tự chọn nam/nữ theo nhân vật chính, lời nhân vật đọc bằng giọng đúng giới tính. Hai giọng giống người thật là **Kim Oanh** (nữ) và **Quang Minh** (nam), dùng ZeroTTS (mã nguồn mở, MIT) chạy ngay trên máy, miễn phí, nhấn nhá theo cảm xúc từng câu (`giong_that.py`). Lời kể có "bật cười", "khóc nức nở", "thở dài"... hoặc "Ha ha ha!" thì tool chèn tiếng cười, khóc, thở dài thu từ người thật (`tieng/`, CC0), đúng giọng nam hoặc nữ. Video đầu tiên phải tải thêm khoảng 900 MB. Lỗi thì tự dùng giọng Edge cũ và báo trong chat. Nút chọn giọng, độ dài (~35 giây / ~1 phút / ~1 phút 45 / 10 / 15 / 20 phút), nhạc nền, nhân vật đã lưu (tối đa 3); bot nhớ lựa chọn cho lần sau. Gửi file nhạc vào chat để dùng làm nhạc nền.
 - Video 10-20 phút: AI lập dàn ý rồi viết từng phần, dựng từng phần rồi nối lại; nặng quá 49 MB thì tự nén cho vừa giới hạn gửi file của Telegram. Sửa kịch bản dài: ghi số câu, số phần hoặc nói ý muốn sửa, chỉ phần đó được viết lại.
@@ -78,6 +79,7 @@ Volume tên `story-2d-assets`, được gắn vào worker tại `/assets`. Nếu
     ├── angry.png
     ├── shock.png
     └── sad.png
+/assets/logo/            # (tuỳ chọn) logo gửi qua bot, dùng thay logo-kenh.png
 /assets/music/           # (tuỳ chọn) nhạc nền .mp3, tự trộn nhỏ dưới giọng đọc
 ```
 
