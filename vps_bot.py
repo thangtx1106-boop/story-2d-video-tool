@@ -832,19 +832,19 @@ class Bot:
             d["body"] = [i for i in ids if i]
 
     def send_post(self, script: dict, series=None) -> dict:
-        """Nội dung đăng TikTok: chạm là chép được."""
+        """Nội dung đăng YouTube/TikTok: chạm là chép được."""
         res = self.run_task({"task": "post", "script": script, "series": series})
         if not res.get("ok"):
             print("Không viết được nội dung đăng:", res.get("error"), flush=True)
             return {}
         caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
-                (("Chép tiêu đề", res["title"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
-        self.say("Nội dung đăng TikTok, chạm vào chữ để chép:\n\n"
-                 f"Tiêu đề:\n<code>{html.escape(res['title'])}</code>\n\n"
+                (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
+        self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
+                 f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n"
                  f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
                  parse_mode="HTML", reply_markup={"inline_keyboard": copy})
-        return {"title": res["title"], "caption": caption}
+        return {"title": res["title"], "youtube": res["youtube"], "caption": caption}
 
     def enqueue(self, n: str):
         with self.cv:

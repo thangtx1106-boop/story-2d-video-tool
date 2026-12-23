@@ -279,7 +279,7 @@ function videoCard(v){
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
     h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
-    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.title)},"Chép tiêu đề"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
 function jobCard(j){

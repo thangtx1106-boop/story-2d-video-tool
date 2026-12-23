@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 import requests
 
 import vps_tunnel
+from youtube_title import youtube_line
 
 HERE = Path(__file__).resolve().parent
 SDK_URL = "https://telegram.org/js/telegram-web-app.js"
@@ -114,8 +115,11 @@ class Web:
         for f in sorted(self.vb.VIDEOS.glob("*.mp4"), reverse=True):
             info = self.vb.read_json(f.with_suffix(".json"), None)
             if info:  # chưa có file thông tin là chưa làm xong
+                post = info.get("post") or {}
+                if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
+                    post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
                 out.append({"id": f.stem, "title": info.get("title") or "Video", "created": info.get("created", 0),
-                            "mb": round(f.stat().st_size / 1048576, 1), "post": info.get("post") or {},
+                            "mb": round(f.stat().st_size / 1048576, 1), "post": post,
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
 
