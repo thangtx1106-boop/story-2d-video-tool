@@ -92,7 +92,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
     </details>
     <div id="stories"></div></section>
   <section id="p-drafts" hidden><div id="drafts"></div></section>
-  <section id="p-videos" hidden><div id="yt"></div><div id="fb"></div><div id="videos"></div></section>
+  <section id="p-videos" hidden><div id="yt"></div><div id="fb"></div><div id="tt"></div><div id="videos"></div></section>
 </main>
 <div id="gate" class="empty">Đang mở...</div>
 <nav id="nav" hidden role="tablist">
@@ -143,7 +143,7 @@ async function refresh(){
   if(document.hidden)return;
   try{if(!busy)take(await api("api/state",{v:V}));fails=0}
   catch(e){if(++fails===3)toast(e.message)}
-  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state))||S.drafts.some(d=>d.busy));
+  const active=S&&(S.job||S.queue.length||S.lib.some(x=>!x.error)||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
@@ -392,6 +392,43 @@ function ytButton(v){
   return [s.error&&h("p",{class:"warn"},`Chưa đăng được lên YouTube: ${s.error}.`),y.on&&y.auto&&h("button",{class:"sec",style:css,onclick:send},s.error?"Đăng lại lên YouTube":"Đăng lên YouTube"),
     y.on&&(y.auto?fold("yw"+v.id,"Chọn giờ riêng cho video này",pick):pick)];
 }
+// --- TikTok, đăng qua Buffer
+const TT={};
+function ttCard(t){
+  const go=(action,more,done)=>act("api/tiktok",{action,...more},done),p=x=>h("p",{class:"hint"},x);
+  if(t.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"TikTok: "+t.channel),
+      h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối TikTok? Video đã hẹn giờ vẫn nằm trong Buffer và vẫn sẽ đăng."))go("disconnect")}},"Ngắt")),
+    h("span",{class:"lb"},"Khi làm xong video"),seg([[false,"Mình tự chọn giờ"],[true,"Tự đăng"]],t.auto,v=>go("opts",{auto:v}),"g2"),
+    t.auto&&[h("span",{class:"lb"},"Khung giờ (giờ Việt Nam), chạm để bỏ"),h("div",{class:"g g3"},t.times.map(x=>h("button",{type:"button","aria-label":"Bỏ khung "+x,onclick:()=>go("opts",{times:t.times.filter(y=>y!==x)})},x+" ✕"))),
+      h("div",{class:"g",style:"grid-template-columns:1fr auto;margin-top:8px"},h("input",{type:"time","aria-label":"Khung giờ đăng TikTok mới",value:TT.time,oninput:e=>TT.time=e.target.value}),
+        h("button",{class:"sec",onclick:()=>TT.time?go("opts",{times:[...t.times,TT.time]},()=>{delete TT.time}):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
+      p(t.next?`Mỗi khung giờ đăng một video. Khung trống kế tiếp: ${vnTime(t.next)}.`:"Chưa đặt khung giờ nào thì video xong là đăng ngay.")],
+    h("span",{class:"lb"},"Nhãn nội dung do AI tạo"),seg([[false,"Không gắn"],[true,"Gắn nhãn"]],t.ai,v=>go("opts",{ai:v}),"g2"),
+    p("Đăng công khai kèm mô tả và hashtag. Gói Buffer miễn phí giữ được 10 video chờ giờ cùng lúc."));
+  const open=(x,url)=>h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(url)},x),h("button",{onclick:()=>copy(url)},"Chép link"));
+  const step=(n,x,...kids)=>h("div",{style:"border-top:1px solid var(--line);margin-top:16px;padding-top:12px"},h("b",{},`Bước ${n}. ${x}`),kids);
+  const key=h("input",{type:"password","aria-label":"Khoá API của Buffer",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>TT.key=e.target.value});key.value=TT.key||"";
+  return h("div",{class:"card"},fold("tt","Tự đăng lên TikTok (chưa kết nối)",h("div",{},
+    p("TikTok không cho bot cá nhân đăng thẳng, nên video đi qua Buffer, một dịch vụ được TikTok duyệt. Làm một lần, dùng gói miễn phí."),
+    step(1,"Nối TikTok vào Buffer",p("Tạo tài khoản Buffer, chọn TikTok trong trang kênh, đăng nhập và cho phép."),open("Mở trang kênh Buffer",t.channels)),
+    step(2,"Dán khoá API",p("Mở trang này, tạo khoá mới rồi chép. Khoá chỉ lưu trên máy của bạn."),open("Mở trang khoá API",t.keys),h("span",{class:"lb"},"Khoá API"),key,
+      h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>go("connect",{key:TT.key||""},()=>{delete TT.key;toast("Đã kết nối TikTok.")})},"Kết nối")))));
+}
+function ttButton(v){
+  const s=v.tk,t=S.tiktok,css="width:100%;margin-top:8px",k="w"+v.id;
+  if(s.state==="done")return s.url?h("button",{class:"sec",style:css,onclick:()=>outside(s.url)},"Xem trên TikTok"):h("p",{class:"hint"},s.unsure?"Đã gửi đăng TikTok, chưa rõ kết quả. Bạn xem trong TikTok hoặc Buffer.":"Đã đăng lên TikTok.");
+  if(s.state==="up"||s.state==="wait")return h("div",{class:"busy"},"Đang gửi video để đăng TikTok");
+  if(s.state==="sched")return s.at>Date.now()/1000?h("div",{class:"top"},h("p",{class:"hint"},`Đã hẹn đăng TikTok lúc ${vnTime(s.at)}.`),
+    h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ hẹn đăng TikTok của video này?"))act("api/tiktok",{action:"cancel",id:v.id})}},"Bỏ hẹn")):h("div",{class:"busy"},"TikTok đang xử lý video");
+  if(!t.on)return null;
+  TT[k]=TT[k]||evening();
+  const post=async(when,how)=>{if(await ask(`Đăng video này lên TikTok ${t.channel}, công khai ${how}?`))act("api/tiktok",{action:"post",id:v.id,when},()=>{delete TT[k]})};
+  return [s.error&&h("p",{class:"warn"},`Chưa đăng được lên TikTok: ${s.error}.`),
+    h("span",{class:"lb",style:"margin-top:12px"},"Giờ đăng TikTok (giờ Việt Nam)"),
+    h("input",{type:"datetime-local","aria-label":"Giờ đăng TikTok",value:TT[k],oninput:e=>TT[k]=e.target.value}),
+    h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>{const w=TT[k];if(!w)return toast("Bạn chọn ngày và giờ trước nhé.");post(w,"lúc "+w.slice(11,16)+" ngày "+w.slice(8,10)+"/"+w.slice(5,7)+" (giờ Việt Nam)")}},"Hẹn giờ TikTok"),
+      h("button",{class:"sec",onclick:()=>post("now","ngay bây giờ")},"Đăng TikTok ngay"))];
+}
 // --- Facebook
 const FB={};  // chữ đang gõ dở khi kết nối Trang
 function fbCard(f){
@@ -437,7 +474,7 @@ function videoCard(v){
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
     h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
-    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),ytButton(v),fbButton(v),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),ytButton(v),fbButton(v),ttButton(v),
     h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
@@ -459,7 +496,8 @@ function draw(){
   list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
   list($("yt"),[["yt",S.youtube]],ytCard);
   list($("fb"),[["fb",S.facebook]],fbCard);
-  list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube,f:S.facebook}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+  list($("tt"),[["tt",S.tiktok]],ttCard);
+  list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube,f:S.facebook,t:S.tiktok}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
   const n=document.querySelectorAll("nav b");
   [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
 }
