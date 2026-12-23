@@ -30,6 +30,7 @@ import logo
 import stories
 import tiktok_post
 import vps_web
+import facebook_buffer
 import facebook_post
 import youtube_post
 
@@ -277,6 +278,7 @@ class Bot:
         self.logo_lock = threading.Lock()
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
+        self.facebook_buffer = facebook_buffer.FacebookBuffer(self, DATA, VIDEOS, read_json, write_json)
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
         self.web = vps_web.Web(self)
 
@@ -577,7 +579,7 @@ class Bot:
             try:
                 self.post_facebook(n)
                 self.say("Đang đăng lên Facebook, xong mình gửi link.")
-            except facebook_post.FacebookError as e:
+            except (facebook_post.FacebookError, tiktok_post.TikTokError) as e:
                 self.say(str(e))
             return
         if act == "yt":
@@ -803,18 +805,30 @@ class Bot:
     # --- Facebook --------------------------------------------------------
 
     def send_facebook(self):
-        f = self.facebook
+        name = self.facebook_name()
         text = "Chưa kết nối Trang Facebook. Bạn mở app, vào mục Video, bấm \"Đăng lên Facebook\" rồi làm theo từng bước."
-        if f.connected:
-            text = f"Trang Facebook: {f.page()['name']}\nBạn chọn giờ đăng cho từng video trong app, mục Video."
+        if name:
+            text = f"Trang Facebook: {name}\nBạn chọn giờ đăng cho từng video trong app, mục Video."
         self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
+
+    def facebook_name(self) -> str:
+        """Trang đang nối, rỗng là chưa nối. Có hai cách nối: qua Buffer (được ưu tiên) hoặc thẳng với Meta."""
+        f = self.facebook_buffer
+        return f.conf["name"] if f.connected else self.facebook.page().get("name", "")
+
+    def facebook_status(self, vid: str) -> dict:
+        """Tình trạng đăng của một video, dù đăng bằng cách nào."""
+        a, b = self.facebook_buffer.status(vid), self.facebook.status(vid)
+        return b if not a or a["state"] == "error" and b and b["state"] != "error" else a
 
     def post_facebook(self, vid: str, pick: str = "now"):
         """Đăng một video đã làm lên Trang, kèm mô tả và hashtag đã viết."""
+        if self.facebook_status(vid).get("state", "error") != "error":  # đã hoặc đang đăng bằng cách kia
+            raise facebook_post.FacebookError("Video này đã đăng hoặc đang chờ đăng lên Facebook rồi.")
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise facebook_post.FacebookError("Video này không còn trong máy.")
-        self.facebook.add(vid, info, pick)
+        (self.facebook_buffer if self.facebook_buffer.connected else self.facebook).add(vid, info, pick)
 
     # --- viết lách -------------------------------------------------------
 
@@ -1079,7 +1093,7 @@ class Bot:
         if vid and self.tiktok.connected and not self.tiktok.conf["auto"]:
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.facebook.connected:
+        if vid and self.facebook_name():
             copy.append([{"text": "Đăng Facebook ngay", "callback_data": f"fb:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
@@ -1249,6 +1263,7 @@ class Bot:
         self.youtube.start()
         self.tiktok.start()
         self.facebook.start()
+        self.facebook_buffer.start()
         self.web.start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "

@@ -68,9 +68,13 @@ def seconds(f: Path) -> float:
 
 
 class TikTok:
+    # kênh trong Buffer, tên gọi, mã nút "Đăng lại" trong chat, độ dài video tối đa (giây)
+    SERVICE, NAME, BUTTON, LONGEST = "tiktok", "TikTok", "tk", MAX_SECONDS
+    FILES = "tiktok"
+
     def __init__(self, bot, data: Path, videos: Path, read_json, write_json):
         self.b, self.videos, self.write = bot, videos, write_json
-        self.file, self.posts_file = data / "tiktok.json", data / "tiktok_posts.json"
+        self.file, self.posts_file = data / f"{self.FILES}.json", data / f"{self.FILES}_posts.json"
         self.conf = {"auto": False, "times": [], "ai": False, **read_json(self.file, {})}
         self.posts = read_json(self.posts_file, {})  # {mã video: {state: wait|up|sched|done|error, ...}}
         self.cv = threading.Condition(threading.RLock())
@@ -127,17 +131,21 @@ class TikTok:
 
     # --- kết nối ---------------------------------------------------------
 
-    def connect(self, key: str) -> str:
-        """Kiểm tra khoá và tìm kênh TikTok đã nối trong Buffer. Trả về tên kênh."""
-        key = key.strip()
+    def find(self, key: str) -> list:
+        """Các kênh của dịch vụ này đã nối trong Buffer: [(mã tổ chức, kênh)]."""
         if not re.fullmatch(r"[\x21-\x7e]{10,500}", key):
             raise TikTokError("Khoá chưa đúng. Bạn chép lại cả khoá trong trang API của Buffer nhé.")
         try:
-            found = [(o["id"], c) for o in self.ask("{account{organizations{id}}}", key=key)["account"]["organizations"]
-                     for c in self.ask("{channels(input:{organizationId:%s}){id name service isDisconnected}}"
-                                       % json.dumps(o["id"]), key=key)["channels"] if c["service"] == "tiktok"]
+            return [(o["id"], c) for o in self.ask("{account{organizations{id}}}", key=key)["account"]["organizations"]
+                    for c in self.ask("{channels(input:{organizationId:%s}){id name service type isDisconnected}}"
+                                      % json.dumps(o["id"]), key=key)["channels"] if c["service"] == self.SERVICE]
         except Busy as e:
             raise TikTokError(f"Chưa kết nối được: {e}. Bạn thử lại nhé.") from None
+
+    def connect(self, key: str) -> str:
+        """Kiểm tra khoá và tìm kênh đã nối trong Buffer. Trả về tên kênh."""
+        key = key.strip()
+        found = self.find(key)
         if not found:
             raise TikTokError("Trong Buffer chưa có kênh TikTok. Bạn làm bước 1 rồi bấm Kết nối lại nhé.")
         org, ch = min(found, key=lambda x: bool(x[1].get("isDisconnected")))
@@ -150,7 +158,7 @@ class TikTok:
 
     def disconnect(self):
         with self.cv:
-            for k in ("key", "org", "channel", "name"):
+            for k in ("key", "org", "channel", "name", "pages"):
                 self.conf.pop(k, None)
             for p in self.posts.values():
                 if p["state"] == "sched":  # không còn khoá để hỏi kết quả
@@ -204,13 +212,13 @@ class TikTok:
             if self.posts.get(vid, {}).get("state") in ("wait", "up", "sched", "done"):
                 return
             if not self.connected:
-                raise TikTokError("Chưa kết nối TikTok. Bạn mở app, vào mục Video để kết nối.")
+                raise TikTokError(f"Chưa kết nối {self.NAME}. Bạn mở app, vào mục Video để kết nối.")
             f = self.videos / f"{vid}.mp4"
             if not f.exists():
                 raise TikTokError("Video này không còn trong máy.")
             at = self.parse_time(pick) if pick not in ("", "now") else 0
-            if seconds(f) > MAX_SECONDS:
-                raise TikTokError("Video dài hơn 10 phút nên Buffer không đăng lên TikTok được. Bạn tải video về rồi đăng tay nhé.")
+            if seconds(f) > self.LONGEST:
+                raise TikTokError(f"Video dài hơn {self.LONGEST // 60} phút nên Buffer không đăng lên {self.NAME} được. Bạn tải video về rồi đăng tay nhé.")
             slot = 0 if pick else self.next_at(vid)
             title = info.get("title") or "Video"
             self.posts[vid] = {"state": "wait", "title": title, "at": at or slot, "slot": bool(slot),
@@ -262,7 +270,7 @@ class TikTok:
             except TikTokError as e:
                 end = {"state": "error", "error": str(e)}
             except Exception as e:
-                print("Lỗi đăng TikTok:", type(e).__name__, flush=True)
+                print(f"Lỗi đăng {self.NAME}:", type(e).__name__, flush=True)
                 end = {"state": "error", "error": UNSURE if p.get("sending") else f"máy gặp lỗi {type(e).__name__}"}
             with self.cv:
                 if self.posts.get(vid) is not p or (not new and p["state"] != "sched"):
@@ -276,19 +284,19 @@ class TikTok:
                 try:
                     self.tell(vid, p)
                 except Exception as e:
-                    print("Lỗi báo kết quả đăng TikTok:", type(e).__name__, flush=True)
+                    print(f"Lỗi báo kết quả đăng {self.NAME}:", type(e).__name__, flush=True)
 
     def tell(self, vid: str, p: dict):
         t = f"\"{p['title']}\""
         if p["state"] == "sched" and p.get("at"):
-            self.b.say(f"Đã hẹn đăng TikTok lúc {when(p['at'])}: {t}. Muốn đổi giờ thì mở app, mục Video, bấm Bỏ hẹn rồi chọn lại.")
+            self.b.say(f"Đã hẹn đăng {self.NAME} lúc {when(p['at'])}: {t}. Muốn đổi giờ thì mở app, mục Video, bấm Bỏ hẹn rồi chọn lại.")
         elif p["state"] == "done" and p.get("unsure"):
-            self.b.say(f"Buffer chưa báo kết quả đăng TikTok của {t}. Bạn xem trong TikTok hoặc {HOME} nhé.")
+            self.b.say(f"Buffer chưa báo kết quả đăng {self.NAME} của {t}. Bạn xem trong {self.NAME} hoặc {HOME} nhé.")
         elif p["state"] == "done":
-            self.b.say(f"Đã đăng lên TikTok: {t}" + (f"\n{p['url']}" if p.get("url") else ""))
+            self.b.say(f"Đã đăng lên {self.NAME}: {t}" + (f"\n{p['url']}" if p.get("url") else ""))
         elif p["state"] == "error":
-            self.b.say(f"Chưa đăng được {t} lên TikTok: {p['error']}.",
-                       reply_markup={"inline_keyboard": [[{"text": "Đăng lại TikTok ngay", "callback_data": f"tk:{vid}"}]]})
+            self.b.say(f"Chưa đăng được {t} lên {self.NAME}: {p['error']}.",
+                       reply_markup={"inline_keyboard": [[{"text": f"Đăng lại {self.NAME} ngay", "callback_data": f"{self.BUTTON}:{vid}"}]]})
 
     # --- đăng một video --------------------------------------------------
 
@@ -302,6 +310,10 @@ class TikTok:
                 if i == TRIES:
                     raise TikTokError(f"{e}, đã thử {TRIES} lần") from None
                 time.sleep(min(2 ** i, 60))
+
+    def extra(self, vid: str, p: dict, asset: str) -> dict:
+        """Phần riêng của từng mạng trong lệnh tạo bài."""
+        return {"assets": [{"video": {"id": asset}}], "metadata": {"tiktok": {"isAiGenerated": self.conf["ai"]}}}
 
     def send(self, vid: str, p: dict) -> dict:
         asset = self.again(lambda: self.upload(self.videos / f"{vid}.mp4"))
@@ -322,8 +334,7 @@ class TikTok:
             p["sending"] = True
             self.save_posts()
         post = {"channelId": self.conf["channel"], "text": p["text"], "schedulingType": "automatic", "needsApproval": False,
-                "mode": "customScheduled" if p["at"] else "shareNow", "assets": [{"video": {"id": asset["id"]}}],
-                "metadata": {"tiktok": {"isAiGenerated": self.conf["ai"]}}}
+                "mode": "customScheduled" if p["at"] else "shareNow", **self.extra(vid, p, asset["id"])}
         if p["at"]:
             post["dueAt"] = datetime.fromtimestamp(p["at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         try:
@@ -346,7 +357,7 @@ class TikTok:
             link = got.get("externalLink") or ""
             return {"state": "done", "url": link if link.startswith("https://") else ""}
         if got["status"] == "error":
-            raise TikTokError(f"TikTok hoặc Buffer báo lỗi: {str((got.get('error') or {}).get('message'))[:200].rstrip('.')}")
+            raise TikTokError(f"{self.NAME} hoặc Buffer báo lỗi: {str((got.get('error') or {}).get('message'))[:200].rstrip('.')}")
         if got["status"] == "scheduled" and got.get("dueAt"):  # người dùng đổi giờ ngay trong Buffer
             due = int(datetime.fromisoformat(got["dueAt"].replace("Z", "+00:00")).timestamp())
             if due > time.time() + 60:
