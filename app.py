@@ -36,6 +36,7 @@ except ImportError:
 puppet = None
 if cv2 is not None:
     try:
+        import logo    # logo của chủ kênh
         import puppet  # khớp xương cho nhân vật ảnh AI
     except ImportError:
         pass
@@ -50,7 +51,8 @@ image = (
     .run_commands("mkdir -p /usr/share/fonts/truetype/bvp && python -c \"import urllib.request; urllib.request.urlretrieve("
                   "'https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf', "
                   "'/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf')\" || true")
-    .add_local_python_source("puppet", copy=True)
+    .add_local_python_source("puppet", "logo", copy=True)
+    .add_local_file(Path(__file__).with_name("logo-kenh.png"), "/root/logo-kenh.png", copy=True)
 )
 
 assets_volume = modal.Volume.from_name("story-2d-assets", create_if_missing=True)
@@ -2458,7 +2460,17 @@ def run_ffmpeg(args):
         raise RuntimeError(f"FFmpeg lỗi: {p.stderr[-1500:]}")
 
 
-def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str, dur: float):
+def load_logo(log=print):
+    """Logo để dán lên mọi khung của một video, đọc một lần lúc bắt đầu dựng. Lỗi thì vẫn làm video và báo lại."""
+    try:
+        return logo.mark(ASSETS_DIR)
+    except Exception as e:
+        log(f"Không gắn được logo vào video này (lỗi {type(e).__name__}: {str(e)[:150]})")
+        return None
+
+
+def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str, dur: float, mark=None, first: int = 0):
+    """mark, first: dấu logo và số thứ tự khung đầu của cảnh này trong cả video (logo chạy liền mạch qua các cảnh)."""
     n = int(math.ceil(dur * FPS))
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
@@ -2470,7 +2482,7 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for i in range(n):
-            proc.stdin.write(renderer.frame(i / FPS).tobytes())
+            proc.stdin.write(logo.stamp(renderer.frame(i / FPS), mark, first + i).tobytes())
         proc.stdin.close()
     except BrokenPipeError:
         pass
@@ -2784,6 +2796,11 @@ def progress(text: str):
     print(f"TIENDO {text}", flush=True)
 
 
+def overlap(frames: list, xfade: float) -> int:
+    """Số khung hai cảnh chồng lên nhau lúc chuyển: khung chẵn để hình và tiếng không lệch."""
+    return max(1, min(round(xfade * FPS), min(frames) // 3))
+
+
 def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: bool = True, genre: str = "",
                   log=print, scene_sfx=None, xfade: float = None, music_pick: str = "",
                   music_at: float = 0.0, draft: bool = False):
@@ -2797,7 +2814,7 @@ def concat_videos(paths, out_path: str, workdir: str, emotions=None, music_on: b
     xt = XFADE_T if xfade is None else xfade
     user_music = sorted(Path(ASSETS_DIR, "music").glob("*.mp3")) if Path(ASSETS_DIR, "music").is_dir() else []
     frames = [video_frames(p) for p in paths]
-    tf = max(1, min(round(xt * FPS), min(frames) // 3))  # chuyển cảnh tính theo số khung chẵn để hình và tiếng không lệch
+    tf = overlap(frames, xt)
     xt = tf / FPS
     durs = [n / FPS for n in frames]
     music = None
@@ -2867,6 +2884,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
     images = images or {}
     bg_images = bg_images or {}
     ai_sets = ai_sets or {}
+    mark = load_logo(log)
     bg_cache = {}
     _ai_bg_budget[0] = 2
     scenes = script["scenes"]
@@ -2880,6 +2898,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
     tag = script.get("char_tag") or "Bạn"
     clips = []
     scene_sfx = []
+    first = 0
     for i, sc in enumerate(scenes):
         log(f"Cảnh {i + 1}/{len(scenes)}: {sc['emotion']} - {sc['overlay_text']}")
         sdir = os.path.join(workdir, f"scene_{i:02d}")
@@ -2935,7 +2954,8 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
                           cast or None)
         scene_sfx.append([(te, kind) for te, kind, _, _ in r.events])
         clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(r, audio, clip, dur)
+        build_scene_video(r, audio, clip, dur, mark, first)
+        first += math.ceil(dur * FPS) - round(XFADE_T * FPS)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
     concat_videos(clips, final, workdir, [s["emotion"] for s in scenes], music_on=music_on, genre=genre, log=log,
@@ -4792,6 +4812,9 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list
         return list(ex.map(one, range(len(story["shots"]))))
 
 
+STORY_TAIL, STORY_XFADE = 0.25, 0.06  # giây: phần đệm sau mỗi câu, độ dài chuyển cảnh
+
+
 def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
                  music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None,
                  music_pick: str = "") -> str:
@@ -4800,6 +4823,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
     shots = story["shots"]
     places = places or {}
     ai_sets = ai_sets or {}
+    mark = load_logo(log)
     if voices is None:
         voices = story_voices(story, voice, workdir, tts)
     jobs, last, prev_chip = [], None, None
@@ -4823,13 +4847,23 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
         last = src
         jobs.append((i, "still", src, None))
 
+    adurs = [media_duration(os.path.join(workdir, f"shot_{i:02d}", "voice.mp3")) for i in range(len(shots))]
+    starts = chapter_starts(shots)
+    firsts, at = [], 0  # khung đầu của từng câu trong cả video
+    for a, b in zip(starts, starts[1:] + [len(shots)]):
+        ns = [math.ceil((d + STORY_TAIL) * FPS) for d in adurs[a:b]]
+        for n in ns:
+            firsts.append(at)
+            at += n - overlap(ns, STORY_XFADE)
+        at += overlap(ns, STORY_XFADE)  # hết phần thì nối thẳng, không chồng
+
     def build(job):
         i, kind, src, cast = job
         sc = shots[i]
         sdir = os.path.join(workdir, f"shot_{i:02d}")
         audio = os.path.join(sdir, "voice.mp3")
-        adur = media_duration(audio)
-        dur = adur + 0.25
+        adur = adurs[i]
+        dur = adur + STORY_TAIL
         env = audio_envelope(audio)
         words = pick_words(sc["voice_text"], voices[i], env, adur)
         overlay = StoryOverlay(sc, words, dur)
@@ -4847,7 +4881,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
             sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
                     for wi, k in sc["event_marks"]]
         clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(r, audio, clip, dur)
+        build_scene_video(r, audio, clip, dur, mark, firsts[i])
         return clip, sfx_, kind, dur
 
     clips, emos, sfx = [], [], []
@@ -4860,17 +4894,16 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
                 progress(f"đang dựng hình {i + 1}/{len(shots)} câu")
             log(f"Khung {i + 1}/{len(shots)} ({'cảnh động' if kind == 'scene' else 'tranh'}): {dur:.1f}s")
     final = os.path.join(workdir, "final.mp4")
-    starts = chapter_starts(shots)
     if len(starts) == 1:
         concat_videos(clips, final, workdir, emos, music_on=music_on, genre=story.get("genre") or "", log=log,
-                      scene_sfx=sfx, xfade=0.06, music_pick=music_pick)
+                      scene_sfx=sfx, xfade=STORY_XFADE, music_pick=music_pick)
         return final
     sections, at = [], 0.0  # video dài: ghép từng phần rồi nối lại, để RAM và ổ đĩa không tăng theo độ dài
     for k, (a, b) in enumerate(zip(starts, starts[1:] + [len(shots)])):
         progress(f"đang ghép phần {k + 1}/{len(starts)}")
         out = os.path.join(workdir, f"section_{k:02d}.mp4")
         concat_videos(clips[a:b], out, workdir, emos[a:b], music_on=music_on, genre=story.get("genre") or "", log=log,
-                      scene_sfx=sfx[a:b], xfade=0.06, music_pick=music_pick, music_at=at, draft=True)
+                      scene_sfx=sfx[a:b], xfade=STORY_XFADE, music_pick=music_pick, music_at=at, draft=True)
         at += media_duration(out)
         sections.append(out)
         for f in [*clips[a:b], os.path.join(workdir, "joined.mp4"), *map(str, Path(workdir).glob("join_*.mp4"))]:
@@ -5180,16 +5213,22 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
             except EdgeTTSError:
                 voices = None
         notes += logs
+
+        def render_log(m):
+            print(m)
+            if "logo" in m:
+                notes.append(m)
         try:
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
-                                 places=places, ai_sets=ai_sets, voices=voices, music_pick=job.get("music_pick") or "")
+                                 places=places, ai_sets=ai_sets, voices=voices, music_pick=job.get("music_pick") or "",
+                                 log=render_log)
         except EdgeTTSError as e:
             notes.append(f"Giọng Edge lỗi nên dùng OmniVoice: {str(e)[:200]}")
             tts = make_omnivoice_tts({"scenes": story["shots"]}, voice, log=tts_log.append)
             if tts is synth_voice:
                 raise
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
-                                 places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "")
+                                 places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "", log=render_log)
         notes += tts_log
         progress("đang nén và gửi video")
         final = fit_telegram(final, wd, notes.append, always=len(chapter_starts(story["shots"])) > 1)

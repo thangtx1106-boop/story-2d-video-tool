@@ -26,6 +26,7 @@ from pathlib import Path
 
 import requests
 
+import logo
 import vps_web
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -55,8 +56,9 @@ REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID
 HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
-        "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền.\n\n"
-        "/app: cách mở giao diện web ngay trong Telegram\n"
+        "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền, gửi ảnh logo để gắn vào mọi video.\n\n"
+        "/app: gửi nút mở giao diện web ngay trong Telegram\n"
+        "/logo: xem và chỉnh logo gắn trên video\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
@@ -256,7 +258,10 @@ class Bot:
         self.task_proc = None               # tiến trình viết lách
         self.cancelled = False
         self.cv = threading.Condition(threading.RLock())
-        self.web_told = st.get("web_told", False)  # đã báo cho người dùng biết có giao diện web
+        self.app_msg = st.get("app_msg")            # tin nhắn có nút mở app gần nhất
+        self.app_url = st.get("app_url", "")       # địa chỉ của nút đó
+        self.logo_told = st.get("logo_told", False)  # đã báo cho người dùng biết video có logo
+        self.logo_lock = threading.Lock()
         self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
@@ -277,7 +282,8 @@ class Bot:
         with self.cv:
             write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
                                     "queue": self.queue, "current": self.current, "editing": self.editing,
-                                    "seq": self.seq, "auto_voice": True, "web_told": self.web_told})
+                                    "seq": self.seq, "auto_voice": True, "app_msg": self.app_msg,
+                                    "app_url": self.app_url, "logo_told": self.logo_told})
 
     def say(self, text: str, **kw):
         r = tg_call(self.token, "sendMessage", chat_id=self.chat, text=text[:4000], **kw)
@@ -340,6 +346,71 @@ class Bot:
             self.opts["music"] = f"file:{out.name}"
             self.save()
         self.say(f"Đã lưu nhạc \"{name}\". Các ý tưởng bạn nhắn từ giờ sẽ dùng bài này, đổi lại ở nút Nhạc.")
+
+    # --- logo ------------------------------------------------------------
+
+    def add_logo(self, f: dict):
+        """Ảnh gửi vào chat là logo mới: hỏi trước khi thay logo đang dùng."""
+        if (f.get("file_size") or 0) > 20 * 1024 * 1024:
+            self.say("Ảnh quá 20 MB, Telegram không cho bot tải. Bạn gửi ảnh nhỏ hơn nhé.")
+            return
+        r = tg_call(self.token, "getFile", file_id=f["file_id"])
+        try:
+            data = requests.get(f"{TG_API}/file/bot{self.token}/{r['result']['file_path']}", timeout=120)
+            data.raise_for_status()
+            with self.logo_lock:
+                logo.save(ASSETS, data.content)
+        except Exception as e:  # không in nội dung lỗi: địa chỉ tải có chứa token
+            print("Không lưu được logo:", type(e).__name__, flush=True)
+            self.say("Mình không dùng được ảnh này. Bạn gửi logo dạng PNG hoặc JPG nhé.")
+            return
+        self.say("Thay logo đang dùng bằng ảnh vừa gửi?", reply_markup={"inline_keyboard": [[
+            {"text": "Thay logo", "callback_data": "lg:moi"}, {"text": "Thôi", "callback_data": "lg:thoi"}]]})
+
+    def send_logo(self, edit=None):
+        """Thẻ logo: ảnh xem trước và các nút chỉnh. edit: mã tin nhắn cần cập nhật."""
+        with self.logo_lock:
+            o, pic = logo.settings(ASSETS), logo.preview(ASSETS)
+        name = lambda v: v if isinstance(v, str) else v[0]  # noqa: E731
+        rows = [[{"text": ("✓ " if o[k] == v else "") + name(label), "callback_data": f"lg:{k}:{v}"}
+                 for v, label in choices.items()] for k, choices in logo.CHOICES.items()] if o["on"] else []
+        rows.append([{"text": "Tắt logo" if o["on"] else "Bật logo", "callback_data": f"lg:on:{int(not o['on'])}"}])
+        text = ("Logo đang bật: mọi video làm từ giờ đều có logo"
+                + (", chạy chậm khắp vùng giữa khung để khó bị cắt hay che." if o["pos"] == "run" else " như trong ảnh.") + " Muốn đổi logo thì gửi ảnh khác vào đây."
+                if o["on"] else "Logo đang tắt: video làm từ giờ sẽ không có logo.")
+        data = {"chat_id": self.chat, "reply_markup": json.dumps({"inline_keyboard": rows}, ensure_ascii=False)}
+        if edit:
+            data.update(message_id=edit, media=json.dumps({"type": "photo", "media": "attach://photo", "caption": text}))
+        else:
+            data["caption"] = text
+        try:
+            r = requests.post(f"{TG_API}/bot{self.token}/{'editMessageMedia' if edit else 'sendPhoto'}", timeout=60,
+                              data=data, files={"photo": ("logo.jpg", pic, "image/jpeg")}).json()
+        except Exception as e:
+            r = {"ok": False, "description": type(e).__name__}
+        if not r.get("ok"):
+            print("Không gửi được thẻ logo:", r.get("description"), flush=True)
+            if not edit:
+                self.say(text)
+
+    def on_logo_button(self, what: str, arg: str, mid):
+        if what in ("moi", "thoi"):
+            if mid:
+                self.strip(mid)
+            if what == "thoi":
+                self.say("Giữ logo cũ.")
+                return
+            with self.logo_lock:
+                ok = logo.use_pending(ASSETS)
+            if ok:
+                self.send_logo()
+            else:
+                self.say("Nút này đã dùng rồi. Bạn gửi lại ảnh logo nhé.")
+            return
+        if what == "on" or arg in logo.CHOICES.get(what, {}):
+            with self.logo_lock:
+                logo.choose(ASSETS, **{what: arg == "1" if what == "on" else arg})
+        self.send_logo(edit=mid)
 
     def send_char_photos(self):
         for cid, m in list(self.chars().items())[:10]:
@@ -466,6 +537,9 @@ class Bot:
         tg_call(self.token, "answerCallbackQuery", callback_query_id=cq["id"])
         act, n, arg = ((cq.get("data") or "") + "::").split(":")[:3]
         mid = (cq.get("message") or {}).get("message_id")
+        if act == "lg":
+            self.on_logo_button(n, arg, mid)
+            return
         with self.cv:
             d = self.drafts.get(n)
             if d is None:
@@ -597,7 +671,9 @@ class Bot:
             for n in stopped:
                 self.show(n)
         elif cmd == "/app":
-            self.say(self.web.help())
+            self.web.send_button()
+        elif cmd == "/logo":
+            self.send_logo()
         elif cmd == "/ytuong":
             topic = " ".join(text.split()[1:])[:1000] or ANY_TOPIC
             with self.cv:
@@ -799,8 +875,10 @@ class Bot:
             self.on_text(msg["text"].strip(), (msg.get("reply_to_message") or {}).get("message_id"))
         elif msg and (msg.get("audio") or str((msg.get("document") or {}).get("mime_type")).startswith("audio/")):
             self.add_music(msg.get("audio") or msg["document"])
+        elif msg and (msg.get("photo") or str((msg.get("document") or {}).get("mime_type")).startswith("image/")):
+            self.add_logo(msg["photo"][-1] if msg.get("photo") else msg["document"])  # ảnh cuối là bản to nhất
         elif msg:
-            self.say("Mình chỉ đọc được chữ và file nhạc. Bạn nhắn ý tưởng bằng chữ nhé.")
+            self.say("Mình chỉ đọc được chữ, file nhạc và ảnh logo. Bạn nhắn ý tưởng bằng chữ nhé.")
 
     # --- làm video -------------------------------------------------------
 
@@ -903,6 +981,7 @@ class Bot:
         tg_call(self.token, "setMyCommands", commands=[
             {"command": "app", "description": "Mở giao diện web"},
             {"command": "ytuong", "description": "Gợi ý 5 ý tưởng video"},
+            {"command": "logo", "description": "Xem và chỉnh logo trên video"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
@@ -910,6 +989,11 @@ class Bot:
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.writer, daemon=True).start()
         self.web.start()
+        if not self.logo_told:
+            self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
+                     "lệnh /logo.")
+            self.logo_told = True
+            self.save()
         print("Bot đang chạy", flush=True)
         while True:
             r = tg_call(self.token, "getUpdates", http_timeout=65, timeout=50, offset=self.offset,
