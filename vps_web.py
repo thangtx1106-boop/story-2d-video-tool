@@ -25,6 +25,7 @@ import requests
 import logo
 import stories
 import vps_tunnel
+import youtube_post
 from youtube_title import youtube_line
 
 HERE = Path(__file__).resolve().parent
@@ -123,6 +124,7 @@ class Web:
                 out.append({"id": f.stem, "title": info.get("title") or "Video", "created": info.get("created", 0),
                             "mb": round(f.stat().st_size / 1048576, 1), "post": post,
                             "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")),
+                            "yt": self.b.youtube.status(f.stem),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
 
@@ -147,6 +149,14 @@ class Web:
                 **{k: st[k] for k in stories.FIELDS}, "chars": [c["name"] for c in st["characters"]],
                 "eps": [{"ep": e["ep"], "recap": e.get("recap", ""), "redo": "before" in e} for e in st["episodes"]]}
 
+    def youtube(self) -> dict:
+        """Tình trạng kết nối YouTube. Không bao giờ gửi mã bí mật ra trang."""
+        y = self.b.youtube
+        with y.cv:
+            return {"on": y.connected, "channel": y.conf.get("channel", ""), "auto": y.conf["auto"],
+                    "privacy": y.conf["privacy"], "choices": youtube_post.PRIVACY, "setup": youtube_post.SETUP_URL,
+                    "client": bool(y.conf.get("client_id")), "api": y.api_url(), "login": y.login_url()}
+
     def state(self) -> dict:
         b = self.b
         with b.cv:
@@ -157,7 +167,7 @@ class Web:
                   "job": cur and {"title": cur["script"]["title"], "started": int(b.started), "step": b.last_step()},
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
-        return {**json.loads(text), **self.options(), "videos": self.videos()}
+        return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube()}
 
     # --- thao tác --------------------------------------------------------
 
@@ -182,7 +192,8 @@ class Web:
     def act(self, path: str, q: dict):
         with self.act_lock:  # bấm hai lần liền: lần sau thấy trạng thái mới
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
-             "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library}[path](q)
+             "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
+             "/api/youtube": self.on_youtube}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -260,6 +271,25 @@ class Web:
             raise Bad("Thao tác không đúng.")
         for ext in (".mp4", ".json"):
             (self.vb.VIDEOS / (vid + ext)).unlink(missing_ok=True)
+
+    def on_youtube(self, q: dict):
+        """Kết nối kênh YouTube, chọn cách đăng, đăng một video."""
+        y, what = self.b.youtube, q.get("action")
+        try:
+            if what == "client":
+                y.set_client(str(q.get("id") or "")[:500], str(q.get("secret") or "")[:500])
+            elif what == "finish":
+                y.finish(str(q.get("url") or "")[:4000])
+            elif what == "opts":
+                y.set_opts(q.get("auto"), q.get("privacy"))
+            elif what == "disconnect":
+                y.disconnect()
+            elif what == "post":
+                self.b.post_youtube(str(q.get("id")))
+            else:
+                raise Bad("Thao tác không đúng.")
+        except youtube_post.YouTubeError as e:
+            raise Bad(str(e), 409)
 
     def on_story(self, q: dict):
         """Mục Truyện: lập truyện, sửa phần ghi nhớ, viết tập kế tiếp, quên tập mới nhất, xoá truyện."""
@@ -607,7 +637,7 @@ class Handler(BaseHTTPRequestHandler):
             if not w.valid("session", self.headers.get("X-Session") or ""):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
-            if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library"):
+            if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)

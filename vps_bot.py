@@ -29,6 +29,7 @@ import requests
 import logo
 import stories
 import vps_web
+import youtube_post
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
 
@@ -61,6 +62,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền, gửi ảnh logo để gắn vào mọi video.\n\n"
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
         "/logo: xem và chỉnh logo gắn trên video\n"
+        "/youtube: tự đăng video lên kênh YouTube của bạn\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
@@ -269,6 +271,7 @@ class Bot:
         self.app_url = st.get("app_url", "")       # địa chỉ của nút đó
         self.logo_told = st.get("logo_told", False)  # đã báo cho người dùng biết video có logo
         self.logo_lock = threading.Lock()
+        self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.web = vps_web.Web(self)
 
     def upgrade(self, st: dict):
@@ -564,6 +567,13 @@ class Bot:
         if act == "tt":
             self.continue_video(n)
             return
+        if act == "yt":
+            try:
+                self.post_youtube(n)
+                self.say("Đang đăng lên YouTube, xong mình gửi link.")
+            except youtube_post.YouTubeError as e:
+                self.say(str(e))
+            return
         with self.cv:
             d = self.drafts.get(n)
             if d is None:
@@ -699,6 +709,14 @@ class Bot:
             self.web.send_button()
         elif cmd == "/logo":
             self.send_logo()
+        elif cmd == "/youtube":
+            self.send_youtube()
+        elif youtube_post.YouTube.is_answer(text):  # dán địa chỉ đăng nhập vào chat thay vì vào app
+            try:
+                self.say(f"Đã kết nối kênh YouTube \"{self.youtube.finish(text)}\".")
+                self.send_youtube()
+            except youtube_post.YouTubeError as e:
+                self.say(str(e))
         elif cmd == "/ytuong":
             topic = " ".join(text.split()[1:])[:1000] or ANY_TOPIC
             with self.cv:
@@ -720,6 +738,24 @@ class Bot:
                 self.start_task(n, "edit", new=True, request=text[:2000])
             else:
                 self.show(self.new_draft(text=text), new=True)
+
+    # --- YouTube ---------------------------------------------------------
+
+    def send_youtube(self):
+        y = self.youtube
+        text = "Chưa kết nối kênh YouTube. Bạn mở app, vào mục Video, bấm \"Tự đăng lên YouTube\" rồi làm theo từng bước."
+        if y.connected:
+            text = (f"Kênh YouTube: {y.conf.get('channel')}\n"
+                    + ("Video làm xong sẽ tự đăng" if y.conf["auto"] else "Video chỉ đăng khi bạn bấm nút")
+                    + f", chế độ {youtube_post.PRIVACY[y.conf['privacy']].lower()}. Đổi trong app, mục Video.")
+        self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
+
+    def post_youtube(self, vid: str):
+        """Đăng một video đã làm, kèm tiêu đề, mô tả và hashtag đã viết."""
+        info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
+        if not info:
+            raise youtube_post.YouTubeError("Video này không còn trong máy.")
+        self.youtube.add(vid, info)
 
     # --- viết lách -------------------------------------------------------
 
@@ -978,6 +1014,8 @@ class Bot:
         caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
+        if vid and self.youtube.connected and not self.youtube.conf["auto"]:
+            copy.append([{"text": "Đăng lên YouTube", "callback_data": f"yt:{vid}"}])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
             copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
@@ -1106,6 +1144,11 @@ class Bot:
             else:
                 try:
                     self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid))
+                    if self.youtube.connected and self.youtube.conf["auto"]:
+                        try:
+                            self.post_youtube(vid)
+                        except youtube_post.YouTubeError as e:
+                            self.say(f"Chưa đăng được lên YouTube: {e}")
                     self.finish_episode(job, vid)
                 except Exception as e:
                     print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
@@ -1123,12 +1166,14 @@ class Bot:
             {"command": "app", "description": "Mở giao diện web"},
             {"command": "ytuong", "description": "Gợi ý 5 ý tưởng video"},
             {"command": "logo", "description": "Xem và chỉnh logo trên video"},
+            {"command": "youtube", "description": "Tự đăng video lên YouTube"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
             self.retry(self.interrupted, "Máy vừa khởi động lại nên video này bị dừng giữa chừng. Làm lại không?")
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.writer, daemon=True).start()
+        self.youtube.start()
         self.web.start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
