@@ -30,6 +30,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .chs img{display:block;width:100%;height:92px;object-fit:contain;background:#ece4d6;border-radius:8px;margin-bottom:4px}
 .chs .bg img{object-fit:cover}
 .chs i{position:absolute;top:2px;right:2px;background:var(--acc);border-radius:99px;width:22px;height:22px;font:700 13px/22px system-ui;color:#fff}
+input[type=time],input[type=datetime-local]{-webkit-appearance:none;appearance:none;min-height:48px;min-width:0}
 .hint{font-size:13px;color:var(--mut);margin:8px 0 0}
 h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}.top{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 .idea{width:100%;text-align:left;margin-top:8px;padding:12px;display:block;font-size:15px}.idea b{display:block}.idea em{display:block;color:#ffb3c5;font-style:normal;margin:2px 0}.idea span{color:var(--mut);font-size:14px}
@@ -346,11 +347,20 @@ function download(v){
 // --- YouTube
 const YT={};  // chữ đang gõ dở khi kết nối kênh
 function outside(url){try{if(tg&&tg.initData)return tg.openLink(url,{try_browser:"safari"})}catch(e){} window.open(url,"_blank")}
+// giờ gợi ý sẵn trong ô chọn: 19:00 gần nhất theo giờ Việt Nam
+function evening(){const d=new Date(Date.now()+8*36e5);if(d.getUTCHours()>=19)d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)+"T19:00"}
+function vnTime(at){return new Date(at*1000).toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"})}
 function ytCard(y){
   const go=(action,more,done)=>act("api/youtube",{action,...more},done),c=h("div");
-  const opts=[h("span",{class:"lb"},"Khi làm xong video"),seg([[true,"Tự đăng ngay"],[false,"Mình bấm mới đăng"]],y.auto,v=>go("opts",{auto:v}),"g2"),
+  const opts=[h("span",{class:"lb"},"Khi làm xong video"),seg([[false,"Mình tự chọn giờ"],[true,"Tự đăng"]],y.auto,v=>go("opts",{auto:v}),"g2"),
     h("span",{class:"lb"},"Ai xem được"),seg(Object.entries(y.choices),y.privacy,v=>go("opts",{privacy:v}),"g3"),
-    h("p",{class:"hint"},"Đăng kèm tiêu đề, mô tả và hashtag. Video được khai là không dành riêng cho trẻ em.")];
+    !y.auto&&h("p",{class:"hint"},"Video xong nằm ở danh sách dưới đây. Bạn chọn ngày giờ rồi bấm Hẹn giờ này, tới giờ YouTube tự công khai."),
+    y.auto&&y.privacy==="public"&&[h("span",{class:"lb"},"Giờ công khai"),seg([[false,"Công khai ngay"],[true,"Hẹn giờ hằng ngày"]],y.schedule,v=>go("opts",{schedule:v}),"g2"),
+      y.schedule&&h("div",{},h("span",{class:"lb"},"Khung giờ (giờ Việt Nam), chạm để bỏ"),h("div",{class:"g g3"},y.times.map(t=>h("button",{type:"button","aria-label":"Bỏ khung "+t,onclick:()=>go("opts",{times:y.times.filter(x=>x!==t)})},t+" ✕"))),
+        h("div",{class:"g",style:"grid-template-columns:1fr auto;margin-top:8px"},h("input",{type:"time","aria-label":"Khung giờ mới",value:YT.time,oninput:e=>YT.time=e.target.value}),
+          h("button",{class:"sec",onclick:()=>YT.time?go("opts",{times:[...y.times,YT.time]},()=>{delete YT.time}):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
+        h("p",{class:"hint"},`Mỗi khung giờ công khai một video. Khung trống kế tiếp: ${vnTime(y.next)}.`))].filter(Boolean),
+    h("p",{class:"hint"},"Đăng kèm tiêu đề, mô tả và hashtag. Video được khai là không dành riêng cho trẻ em.")].flat().filter(Boolean);
   if(y.on){c.append(h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"YouTube: "+y.channel),
       h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối kênh này? Video đã đăng vẫn còn trên YouTube."))go("disconnect")}},"Ngắt")),opts));return c}
   const inp=(k,label,hint)=>{const e=h("input",{"aria-label":label,placeholder:hint,autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>YT[k]=e.target.value});e.value=YT[k]||"";return [h("span",{class:"lb"},label),e]};
@@ -369,10 +379,18 @@ function ytCard(y){
   return c;
 }
 function ytButton(v){
-  const s=v.yt,css="width:100%;margin-top:8px",send=async()=>{if(await ask(`Đăng video này lên kênh ${S.youtube.channel}, chế độ ${S.youtube.choices[S.youtube.privacy].toLowerCase()}?`))act("api/youtube",{action:"post",id:v.id})};
-  if(s.state==="done")return h("button",{class:"sec",style:css,onclick:()=>outside(s.url)},"Xem trên YouTube");
+  const s=v.yt,css="width:100%;margin-top:8px",y=S.youtube,
+    post=async(when,how)=>{if(await ask(`Đăng video này lên kênh ${y.channel}, ${how}?`))act("api/youtube",{action:"post",id:v.id,when},()=>{delete YT["w"+v.id]})},
+    mode="chế độ "+y.choices[y.privacy].toLowerCase(),send=()=>post("",y.next?"công khai lúc "+vnTime(y.next):mode);
+  if(s.state==="done")return [s.at>Date.now()/1000&&h("p",{class:"hint"},`Đã tải lên YouTube, công khai lúc ${vnTime(s.at)}. Đổi giờ trong YouTube Studio.`),h("button",{class:"sec",style:css,onclick:()=>outside(s.url)},"Xem trên YouTube")];
   if(s.state==="up"||s.state==="wait")return h("div",{class:"busy"},s.state==="up"?`Đang đăng lên YouTube (${s.percent||0}%)`:"Chờ đăng lên YouTube");
-  return [s.error&&h("p",{class:"warn"},`Chưa đăng được lên YouTube: ${s.error}.`),S.youtube.on&&h("button",{class:"sec",style:css,onclick:send},s.error?"Đăng lại lên YouTube":"Đăng lên YouTube")];
+  YT["w"+v.id]=YT["w"+v.id]||evening();
+  const pick=h("div",{},h("span",{class:"lb",style:"margin-top:12px"},"Giờ đăng YouTube (giờ Việt Nam)"),
+    h("input",{type:"datetime-local","aria-label":"Giờ đăng YouTube",value:YT["w"+v.id],oninput:e=>YT["w"+v.id]=e.target.value}),
+    h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>{const w=YT["w"+v.id];if(!w)return toast("Bạn chọn ngày và giờ trước nhé.");post(w,"công khai lúc "+w.slice(11,16)+" ngày "+w.slice(8,10)+"/"+w.slice(5,7)+" (giờ Việt Nam)")}},"Hẹn giờ này"),
+      h("button",{class:"sec",onclick:()=>post("now",mode)},"Đăng ngay")));
+  return [s.error&&h("p",{class:"warn"},`Chưa đăng được lên YouTube: ${s.error}.`),y.on&&y.auto&&h("button",{class:"sec",style:css,onclick:send},s.error?"Đăng lại lên YouTube":"Đăng lên YouTube"),
+    y.on&&(y.auto?fold("yw"+v.id,"Chọn giờ riêng cho video này",pick):pick)];
 }
 function videoCard(v){
   const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
@@ -400,7 +418,7 @@ function draw(){
   list($("stories"),S.stories.map(s=>[s.id,s]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");
   list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
   list($("yt"),[["yt",S.youtube]],ytCard);
-  list($("videos"),S.videos.map(v=>[v.id,{...v,on:S.youtube.on}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+  list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
   const n=document.querySelectorAll("nav b");
   [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
 }
@@ -419,7 +437,7 @@ function create(action){
 $("b-write").onclick=()=>create("write");$("b-ideas").onclick=()=>create("ideas");
 $("b-auto").onclick=async()=>{if(!$("text").value.trim()||await ask("Làm luôn không cần duyệt kịch bản? Tiền vẽ ảnh sẽ được tính ngay khi làm."))create("auto")};
 (async()=>{
-  try{await login();take(await api("api/state",{v:""}));$("gate").hidden=true;$("app").hidden=$("nav").hidden=false;show("new");refresh()}
+  try{await login();take(await api("api/state",{v:""}));$("gate").hidden=true;$("app").hidden=$("nav").hidden=false;show(new URLSearchParams(location.search).get("p")==="videos"?"videos":"new");refresh()}
   catch(e){$("gate").textContent=e.message}
 })();
 </script></body></html>
