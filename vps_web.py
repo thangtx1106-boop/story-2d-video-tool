@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 import requests
 
+import logo
 import vps_tunnel
 from youtube_title import youtube_line
 
@@ -94,7 +95,7 @@ class Web:
 
     def options(self) -> dict:
         vb, b = self.vb, self.b
-        return {"styles": vb.STYLES, "voices": vb.VOICES, "lengths": vb.LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
+        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
                 "price": vb.IMAGE_PRICE,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
@@ -162,10 +163,13 @@ class Web:
                 "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.LENGTHS),
                 "music": pick("music", musics), "setting": o["setting"] if o.get("setting") in list(self.vb.SETTINGS) else old.get("setting", "auto"),
                 "series": bool(o.get("series", old.get("series"))),
+                "label": logo.clean_label(o.get("label", old.get("label"))),
+                "label_pos": o["label_pos"] if o.get("label_pos") in list(logo.LABEL_POS) else old.get("label_pos", "tl"),
                 "chars": [c for c in dict.fromkeys(str(c) for c in chars) if c in have][:3]}
 
     def remember(self, opts: dict):
-        self.b.opts = {**opts, "chars": list(opts["chars"]), "setting": "auto"}  # chat không có nút Bối cảnh
+        self.b.opts = {**opts, "chars": list(opts["chars"]), "setting": "auto",  # chat không có nút Bối cảnh
+                       "label": ""}  # số tập chỉ cho video này
 
     def act(self, path: str, q: dict):
         with self.act_lock:  # bấm hai lần liền: lần sau thấy trạng thái mới

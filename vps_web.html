@@ -101,6 +101,7 @@ function h(tag,at,...kids){
 }
 let S=null,OPTS=null,V="",TOKEN="",tab="new",busy=false,timer=0,fails=0,toastT=0;
 const EDIT={};   // chữ đang gõ dở ở ô sửa của từng kịch bản
+const LABEL={};  // chữ ở góc video vừa gõ của từng kịch bản, gửi kèm thao tác kế tiếp
 
 function toast(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$("toast").hidden=true,4000)}
 function ask(t){return new Promise(ok=>{if(has("6.2"))tg.showConfirm(t,ok);else ok(confirm(t))})}
@@ -164,6 +165,14 @@ function optsUI(o,change,parts,auto){
   if(parts.includes("chars")&&!stick&&S.chars.length)out.push(...charsUI(o,set));
   return out;
 }
+// Chữ ở góc video (số tập). typed: gọi mỗi lần gõ, không dựng lại ô để khỏi mất bàn phím. saved: gõ xong. pick: đổi góc.
+function labelUI(o,typed,saved,pick){
+  const pos=h("div",{hidden:!o.label},seg(Object.entries(S.corners),o.label_pos||"tl",pick,"g3"));
+  const inp=h("input",{"aria-label":"Ghi tập ở góc video",maxlength:S.label_max,placeholder:"VD: Tập 1",enterkeyhint:"done",
+    oninput:e=>{typed(e.target.value);pos.hidden=!e.target.value.trim()},onchange:()=>saved(),onkeydown:e=>{if(e.key==="Enter")e.target.blur()}});
+  inp.value=o.label||"";pos.style.marginTop="8px";
+  return [h("span",{class:"lb"},"Ghi tập ở góc video (để trống thì không ghi)"),inp,pos];
+}
 function charsUI(o,set){
   const on=o.chars.filter(c=>S.chars.some(x=>x.id===c));
   return [h("span",{class:"lb"},on.length?"Nhân vật (số 1 là nhân vật chính)":"Nhân vật: AI tự chọn, hoặc bạn chọn tối đa 3"),
@@ -178,7 +187,8 @@ const rank=k=>+k||["ngan","vua","dai"].indexOf(k)-10;
 function swap(box,kids){const old=box.querySelector(".chs"),x=old?old.scrollLeft:0;box.replaceChildren(...kids);const n=box.querySelector(".chs");if(n)n.scrollLeft=x}
 function drawOpts(){
   const change=o=>{OPTS=o;drawOpts()};
-  swap($("opts"),optsUI(OPTS,change,["style","setting","length","series"]));
+  swap($("opts"),[...optsUI(OPTS,change,["style","setting","length","series"]),
+    ...labelUI(OPTS,v=>{OPTS.label=v},()=>{},v=>change(Object.assign({},OPTS,{label_pos:v})))]);
   const on=OPTS.chars.map(id=>S.chars.find(c=>c.id===id)).filter(Boolean),only=on.length===1&&on[0];
   swap($("chars"),(OPTS.style||"2d")!=="2d"?[h("p",{class:"hint",style:"margin:0"},"Phong cách người que không dùng nhân vật và ảnh nền trong kho.")]:S.chars.length?[...charsUI(OPTS,x=>change(Object.assign({},OPTS,x))),
     only&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá hẳn nhân vật "+only.name+"? Lần sau cần thì phải vẽ lại."))act("api/library",{action:"del_char",id:only.id})}},"Xoá nhân vật "+only.name)].filter(Boolean)
@@ -220,8 +230,12 @@ function list(box,items,make,empty){
 }
 const BUSY={ideas:"Đang nghĩ ý tưởng, khoảng 1-2 phút...",edit:"Đang sửa kịch bản, khoảng 1-2 phút..."};
 function draftCard(d){
-  const go=(action,arg,done)=>act("api/draft",{n:d.n,action,arg},done);
-  const setOpts=o=>act("api/draft",{n:d.n,action:"opts",opts:o});
+  const mine=o=>d.n in LABEL?Object.assign({},o,{label:LABEL[d.n]}):o;
+  const go=(action,arg,done)=>act("api/draft",{n:d.n,action,arg,opts:d.n in LABEL?mine(d.opts):undefined},done);
+  const setOpts=o=>act("api/draft",{n:d.n,action:"opts",opts:mine(o)});
+  // lưu ngầm, không dựng lại thẻ ngay: người dùng có thể đang bấm một nút trên thẻ
+  const label=()=>labelUI(mine(d.opts),v=>{LABEL[d.n]=v},()=>post("api/draft",{n:d.n,action:"opts",opts:mine(d.opts)}).catch(()=>{}),
+    v=>setOpts(Object.assign({},d.opts,{label_pos:v})));
   const c=h("div",{class:"card"}),drop=h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ mục này?"))go("drop")}},"Bỏ");
   const head=t=>c.append(h("div",{class:"top"},h("h2",{},t),!d.busy&&drop));
   const short=d.text.length>140?d.text.slice(0,140)+"...":d.text;
@@ -243,6 +257,7 @@ function draftCard(d){
     c.append(h("p",{class:"hint"},`${d.shots.length} câu${d.style?", "+d.style.toLowerCase():""}. ${cost}.`),
       h("ol",{},d.shots.flatMap((s,i)=>[s.c&&h("li",{class:"ch"},h("span",{}),`Phần ${++part}: ${s.c}`),
         h("li",{},h("span",{},String(i+1)),h("span",{},s.s&&h("span",{class:"who"},s.s+": "),s.t))])),
+      h("div",{style:"margin-bottom:14px"},label()),
       h("button",{class:"pri",onclick:()=>go("go",null,()=>show("new"))},"Làm video"));
     const ta=h("textarea",{class:"s","aria-label":"Điều muốn sửa",maxlength:2000,placeholder:"VD: câu 3: Sếp nhìn đồng hồ rồi thở dài.\nHoặc: bỏ câu 7, đoạn kết bất ngờ hơn",oninput:e=>EDIT[d.n]=e.target.value});
     ta.value=EDIT[d.n]||"";
@@ -252,6 +267,7 @@ function draftCard(d){
       fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.voices[d.auto_voice]+(d.main?", theo "+d.main:""))));
   }else if(d.stage==="next"){
     c.append(h("p",{class:"hint"},`Đã xong tập ${d.ep-1}. Viết tiếp tập ${d.ep} không?`),
+      ...label(),
       h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},`Viết tập ${d.ep}`),
         h("button",{class:"sec",onclick:()=>go("last")},`Viết tập ${d.ep} và kết thúc truyện`)),
       fold("o"+d.n,"Phong cách, độ dài, giọng, nhạc, nhân vật",more(["style","length","chars"])));
@@ -311,7 +327,7 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.
 function create(action){
   const text=$("text").value.trim();
   if(!text&&action!=="ideas"){toast("Bạn nhập ý tưởng trước nhé.");return $("text").focus()}
-  act("api/new",{action,text,opts:OPTS},()=>{$("text").value="";show("drafts")});
+  act("api/new",{action,text,opts:OPTS},()=>{$("text").value="";OPTS.label="";drawOpts();show("drafts")});
 }
 $("b-write").onclick=()=>create("write");$("b-ideas").onclick=()=>create("ideas");
 $("b-auto").onclick=async()=>{if(!$("text").value.trim()||await ask("Làm luôn không cần duyệt kịch bản? Tiền vẽ ảnh sẽ được tính ngay khi làm."))create("auto")};

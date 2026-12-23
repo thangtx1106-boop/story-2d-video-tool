@@ -456,7 +456,7 @@ class Painter:
 
 def render_shot(job) -> str:
     """Chạy trong tiến trình riêng."""
-    S, out, mark, first = job
+    S, out, marks, first = job
     import numpy as np
     import skia
 
@@ -464,7 +464,7 @@ def render_shot(job) -> str:
         CACHE.clear()  # nền đã vẽ chiếm 8 MB mỗi cái
     surf = skia.Surface(app.W, app.H)
     paint = Painter(S)
-    sign = mark and skia.Image.fromarray(np.array(mark[0]), colorType=skia.kRGBA_8888_ColorType)
+    signs = [(m, skia.Image.fromarray(np.array(m[0]), colorType=skia.kRGBA_8888_ColorType)) for m in marks]
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{app.W}x{app.H}", "-r", str(app.FPS),
                           "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "1", "-g", "60",
                           "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out], stdin=subprocess.PIPE)
@@ -474,8 +474,8 @@ def render_shot(job) -> str:
             c.save()
             paint.frame(c, i / app.FPS)
             c.restore()
-            if sign:
-                c.drawImage(sign, *app.logo.place(mark, first + i))
+            for m, im in signs:
+                c.drawImage(im, *app.logo.place(m, first + i))
             p.stdin.write(surf.toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
         p.stdin.close()
     except BrokenPipeError:
@@ -674,10 +674,11 @@ def build_shots(story: dict, wd: str, marks: list, images: dict) -> tuple:
     return shots, audio
 
 
-def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = True, music_pick: str = "", log=print) -> str:
+def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = True, music_pick: str = "", log=print,
+           label: str = "", label_pos: str = "tl") -> str:
     shots, audio = build_shots(story, wd, marks, images)
-    mark = app.load_logo(log)
-    jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), mark, sum(x.frames for x in shots[:S.i])) for S in shots]
+    marks_ = app.load_marks(log, label, label_pos)
+    jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), marks_, sum(x.frames for x in shots[:S.i])) for S in shots]
     clips = []
     with ProcessPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 1))) as ex:
         for i, path in enumerate(ex.map(render_shot, jobs), 1):
@@ -717,7 +718,8 @@ def run_job(job: dict, data: dict, started: float) -> dict:
                     notes.append(f"Không lấy được giọng TopAPI, dùng giọng Edge: {str(e)[:150]}")
             marks = voices(story, voice, wd, tts)
             images = pics.result()
-        final = render(story, wd, marks, images, job.get("music", "on") != "off", job.get("music_pick") or "", notes.append)
+        final = render(story, wd, marks, images, job.get("music", "on") != "off", job.get("music_pick") or "", notes.append,
+                       job.get("label") or "", job.get("label_pos") or "tl")
         app.progress("đang gửi video")
         final = app.fit_telegram(final, wd, notes.append, always=len(app.chapter_starts(story["shots"])) > 1)
         mb, dur = os.path.getsize(final) / 1024 / 1024, app.media_duration(final)

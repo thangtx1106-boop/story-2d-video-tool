@@ -2460,17 +2460,23 @@ def run_ffmpeg(args):
         raise RuntimeError(f"FFmpeg lỗi: {p.stderr[-1500:]}")
 
 
-def load_logo(log=print):
-    """Logo để dán lên mọi khung của một video, đọc một lần lúc bắt đầu dựng. Lỗi thì vẫn làm video và báo lại."""
-    try:
-        return logo.mark(ASSETS_DIR)
-    except Exception as e:
-        log(f"Không gắn được logo vào video này (lỗi {type(e).__name__}: {str(e)[:150]})")
-        return None
+def load_marks(log=print, label: str = "", label_pos: str = "tl") -> list:
+    """Logo và chữ ở góc (số tập) để dán lên mọi khung của một video, làm một lần lúc bắt đầu dựng.
+    Lỗi thì vẫn làm video và báo lại."""
+    marks = []
+    for what, make in (("logo", lambda: logo.mark(ASSETS_DIR)),
+                       ("chữ ở góc", lambda: logo.label(label, label_pos, load_font, marks[0] if marks else None))):
+        try:
+            m = make()
+            if m:
+                marks.append(m)
+        except Exception as e:
+            log(f"Không gắn được {what} vào video này (lỗi {type(e).__name__}: {str(e)[:150]})")
+    return marks
 
 
-def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str, dur: float, mark=None, first: int = 0):
-    """mark, first: dấu logo và số thứ tự khung đầu của cảnh này trong cả video (logo chạy liền mạch qua các cảnh)."""
+def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str, dur: float, marks=(), first: int = 0):
+    """marks, first: load_marks() và số thứ tự khung đầu của cảnh này trong cả video (logo chạy liền mạch qua các cảnh)."""
     n = int(math.ceil(dur * FPS))
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
@@ -2482,7 +2488,7 @@ def build_scene_video(renderer: "SceneRenderer", audio_path: str, out_path: str,
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for i in range(n):
-            proc.stdin.write(logo.stamp(renderer.frame(i / FPS), mark, first + i).tobytes())
+            proc.stdin.write(logo.stamp(renderer.frame(i / FPS), marks, first + i).tobytes())
         proc.stdin.close()
     except BrokenPipeError:
         pass
@@ -2884,7 +2890,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
     images = images or {}
     bg_images = bg_images or {}
     ai_sets = ai_sets or {}
-    mark = load_logo(log)
+    marks = load_marks(log)
     bg_cache = {}
     _ai_bg_budget[0] = 2
     scenes = script["scenes"]
@@ -2954,7 +2960,7 @@ def render_video(script: dict, setting: str, voice: str, workdir: str, tts=synth
                           cast or None)
         scene_sfx.append([(te, kind) for te, kind, _, _ in r.events])
         clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(r, audio, clip, dur, mark, first)
+        build_scene_video(r, audio, clip, dur, marks, first)
         first += math.ceil(dur * FPS) - round(XFADE_T * FPS)
         clips.append(clip)
     final = os.path.join(workdir, "final.mp4")
@@ -4654,13 +4660,14 @@ class StoryOverlay:
                 chip = chip.resize((W - 80, int(chip.height * k)), Image.LANCZOS)
             self.chip, self.clock = chip, clock
         self.anim_chip = not sc.get("chip_static")
+        self.clock_y = sc.get("clock_y", 120)
 
     def __call__(self, img, t):
         if self.chip is not None:
             k = ease_out_back(min(1.0, t / 0.35)) if self.anim_chip else 1.0
             c = self.chip
             if self.clock:
-                img.paste(c, (W // 2 - c.width // 2, int(-c.height + (120 + c.height) * k)), c)
+                img.paste(c, (W // 2 - c.width // 2, int(-c.height + (self.clock_y + c.height) * k)), c)
             else:
                 img.paste(c, (int(-c.width + (50 + c.width) * k), 330), c)
         s = self.sub.image(self.sub.current(t, self.dur))
@@ -4817,17 +4824,22 @@ STORY_TAIL, STORY_XFADE = 0.25, 0.06  # giây: phần đệm sau mỗi câu, đ�
 
 def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
                  music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None,
-                 music_pick: str = "") -> str:
+                 music_pick: str = "", label: str = "", label_pos: str = "tl") -> str:
     from concurrent.futures import ThreadPoolExecutor
 
     shots = story["shots"]
     places = places or {}
     ai_sets = ai_sets or {}
-    mark = load_logo(log)
+    marks = load_marks(log, label, label_pos)
+    label = logo.clean_label(label)
+    wide = label_pos != "bl" and any(m[1] == label_pos and m[0].width > 215 for m in marks)
     if voices is None:
         voices = story_voices(story, voice, workdir, tts)
     jobs, last, prev_chip = [], None, None
     for i, sc in enumerate(shots):  # chọn tranh / cảnh cho từng câu (theo thứ tự)
+        if label and re.fullmatch(r"TẬP \d+", sc.get("sign") or ""):
+            sc["sign"] = ""  # số tập đã ghi ở góc suốt video
+        sc["clock_y"] = 250 if wide else 120  # đồng hồ ở giữa phía trên: hạ xuống cho khỏi đè chữ dài ở góc
         chip = sc.get("time_label") or sc.get("sign")
         sc["chip_static"] = bool(chip) and chip == prev_chip  # cùng đồng hồ với khung trước: không trượt vào lại
         prev_chip = chip
@@ -4881,7 +4893,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
             sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
                     for wi, k in sc["event_marks"]]
         clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(r, audio, clip, dur, mark, firsts[i])
+        build_scene_video(r, audio, clip, dur, marks, firsts[i])
         return clip, sfx_, kind, dur
 
     clips, emos, sfx = [], [], []
@@ -5221,6 +5233,7 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
         try:
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
                                  places=places, ai_sets=ai_sets, voices=voices, music_pick=job.get("music_pick") or "",
+                                 label=job.get("label") or "", label_pos=job.get("label_pos") or "tl",
                                  log=render_log)
         except EdgeTTSError as e:
             notes.append(f"Giọng Edge lỗi nên dùng OmniVoice: {str(e)[:200]}")
@@ -5228,7 +5241,8 @@ def run_story_job(job: dict, picked: list, tp_key: str, tp_service: str, started
             if tts is synth_voice:
                 raise
             final = render_story(story, voice, wd, images, tts=tts, music_on=job.get("music", "on") != "off",
-                                 places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "", log=render_log)
+                                 places=places, ai_sets=ai_sets, music_pick=job.get("music_pick") or "",
+                                 label=job.get("label") or "", label_pos=job.get("label_pos") or "tl", log=render_log)
         notes += tts_log
         progress("đang nén và gửi video")
         final = fit_telegram(final, wd, notes.append, always=len(chapter_starts(story["shots"])) > 1)
