@@ -51,7 +51,15 @@ jobs:
             exit 1
           fi
           set -o pipefail
-          MODAL_TOKEN_ID="$ID" MODAL_TOKEN_SECRET="$KEY" modal deploy app.py 2>&1 | tee deploy.log
+          rc=0
+          MODAL_TOKEN_ID="$ID" MODAL_TOKEN_SECRET="$KEY" modal deploy app.py 2>&1 | tee deploy.log || rc=$?
+          # Modal hết lượt miễn phí: tool đang chạy trên VPS nên không coi là lỗi. Lỗi khác, hoặc tự bấm chạy, thì vẫn báo đỏ
+          if [ "$rc" != 0 ] && [ "$GITHUB_EVENT_NAME" = "push" ] && grep -q "exceeded its spend limit" deploy.log; then
+            echo "::warning::Modal da het han muc mien phi nen bo qua deploy. Ban tren VPS khong bi anh huong."
+            echo "skip=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          exit "$rc"
       - name: Web URL
         if: env.skip != '1'
         run: |
