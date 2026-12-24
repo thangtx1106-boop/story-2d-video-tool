@@ -19,6 +19,7 @@ import unicodedata
 from pathlib import Path
 
 import app
+import audio_story
 import local_run
 import stick_story
 from stories import episode, script_text
@@ -233,7 +234,7 @@ def check_story(raw: dict, series) -> None:
         return
     for x in [x for x in got if isinstance(x, dict)][:MAX_FIXES] if isinstance(got, list) else []:
         i, text = _index(x.get("line")) - 1, re.sub(r"\s+", " ", str(x.get("text") or "")).strip()
-        if not 0 <= i < len(raw["shots"]) or not 4 <= len(text) <= 160:
+        if not 0 <= i < len(raw["shots"]) or not 4 <= len(text) <= (stick_story.TEXT_MAX_AUDIO if raw.get("audio") else 160):
             continue
         sc = raw["shots"][i]
         if (sc.get("speaker") or "narrator") != "narrator":
@@ -322,6 +323,9 @@ def ideas(t: dict) -> dict:
     if t.get("series") is not None:
         old += ("\nĐây là ý tưởng cho truyện NHIỀU TẬP: mâu thuẫn đủ lớn để kéo dài ít nhất 3-5 tập, có một bí ẩn chính chỉ lộ "
                 "ở tập cuối. Trong idea nói thêm cuối tập 1 bỏ lửng ở đâu.")
+    if t.get("length") in audio_story.PARTS:
+        old += (f"\nĐây là ý tưởng cho TRUYỆN AUDIO dài {t['length']} phút để nghe trên YouTube, không phải video TikTok ngắn: cần câu chuyện nhiều lớp, "
+                "nhân vật có chiều sâu, đủ biến cố để kể lâu mà vẫn cuốn.")
     data = ask_json(IDEAS_PROMPT, f"Chủ đề: {t['topic']}{old}", temperature=1.0)
     out = []
     for x in data.get("ideas") or []:
@@ -341,12 +345,15 @@ def write(t: dict) -> dict:
         try:
             length = t.get("length") or "vua"
             style = t.get("style") or "2d"
+            audio = length in audio_story.PARTS
+            if audio and style == "2d":
+                style = "que"
             if style != "2d":
                 if style == "que":  # các tập sau giữ kiểu của tập đầu
                     style = (series or {}).get("style") or style
                 story = stick_story.generate(
                     topic, app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), style, length,
-                    "\n".join(x for x in (HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
+                    "\n".join(x for x in ("" if audio else HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
                     os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"])
                 if going:
                     check_story(story, series)
@@ -384,7 +391,7 @@ def edit(t: dict) -> dict:
             note = "" if len(starts) == 1 else (
                 f"\nĐây là phần {k + 1}/{len(starts)} của truyện dài, gồm câu {a + 1} đến câu {b}: câu {a + 1} là shots[0]. "
                 "Chỉ sửa trong phần này, giữ số câu gần như cũ nếu không được yêu cầu khác.")
-            data = ask_json(EDIT_PROMPT + (stick_story.prompt(old["style"]) if old.get("style") else app.STORY_PROMPT), f"Kịch bản hiện tại:\n"
+            data = ask_json(EDIT_PROMPT + (audio_story.prompt(old["style"]) if old.get("audio") else stick_story.prompt(old["style"]) if old.get("style") else app.STORY_PROMPT), f"Kịch bản hiện tại:\n"
                             f"{json.dumps({**old, 'characters': names, 'shots': part}, ensure_ascii=False)}\n{mind}{note}\nYêu cầu sửa: {want}",
                             temperature=0.5)
             new = [x for x in data.get("shots") or [] if isinstance(x, dict)]
@@ -397,7 +404,7 @@ def edit(t: dict) -> dict:
             if part[0].get("chapter"):
                 new[0]["chapter"] = part[0]["chapter"]
             if len(starts) == 1:
-                old = {**data, "characters": data.get("characters") or old["characters"], "style": old.get("style")}
+                old = {**data, "characters": data.get("characters") or old["characters"], "style": old.get("style"), "audio": bool(old.get("audio"))}
             part = new
         shots += app.shift_same_as([{**x, "same_as": _index(x.get("same_as"))} for x in part], len(shots))
     old["shots"] = shots
@@ -459,6 +466,9 @@ def post(t: dict) -> dict:
     text = shorten(" ".join(s["text"] for s in t["script"]["shots"]))
     ep = episode(t.get("series"))
     note = f"\nĐây là tập {ep} của truyện nhiều tập: ghi \"Tập {ep}\" trong tiêu đề." if ep else ""
+    if t["script"].get("audio"):
+        note += ("\nĐây là truyện audio dài, video ngang trên YouTube: tiêu đề nên có chữ \"Truyện audio\" hoặc \"Nghe truyện\", "
+                 "hashtag có #truyenaudio.")
     try:
         return clean_post(ask_json(POST_PROMPT, f"Tên kịch bản: {title}\nLời kể: {text}{note}"), title, ep)
     except Exception as e:  # AI lỗi thì vẫn có tiêu đề và hashtag cơ bản

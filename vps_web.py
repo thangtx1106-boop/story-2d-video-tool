@@ -99,7 +99,7 @@ class Web:
 
     def options(self) -> dict:
         vb, b = self.vb, self.b
-        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
+        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
                 "price": vb.IMAGE_PRICE,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
@@ -125,12 +125,19 @@ class Web:
                     post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
                 out.append({"id": f.stem, "title": info.get("title") or "Video", "created": info.get("created", 0),
                             "mb": round(f.stat().st_size / 1048576, 1), "post": post,
-                            "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")),
+                            "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")), "audio": bool((info.get("script") or {}).get("audio")),
                             "yt": self.b.youtube.status(f.stem),
                             "fb": self.b.facebook.status(f.stem),
                             "tk": self.b.tiktok.status(f.stem),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
+
+    @staticmethod
+    def minutes(script: dict) -> int:
+        """Truyện audio dài khoảng bao nhiêu phút khi đọc lên; 0 nếu không phải truyện audio."""
+        if not script.get("audio"):
+            return 0
+        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / 200))
 
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
@@ -141,6 +148,7 @@ class Web:
             sc = d["script"]
             voice, main = self.vb.narrator(sc, self.b.series_of(d))
             out.update(title=sc["title"], style=self.vb.STYLES.get(sc.get("style"), "").split(" (")[0], new_images=d["new_images"], new_chars=d["new_chars"],
+                       mins=self.minutes(sc),
                        cost=d["new_images"] * self.vb.IMAGE_PRICE, auto_voice=voice, main=main,
                        shots=[{"t": s["text"], "c": s.get("chapter") or "",
                                "s": "" if (s.get("speaker") or "narrator") == "narrator" else s["speaker"]}
@@ -200,7 +208,7 @@ class Web:
         chars = o.get("chars") if isinstance(o.get("chars"), list) else old["chars"]
         pick = lambda k, allowed: o[k] if isinstance(o.get(k), str) and o[k] in allowed else old[k]  # noqa: E731
         return {**old, "style": o["style"] if o.get("style") in list(self.vb.STYLES) else old.get("style", "2d"),
-                "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.LENGTHS),
+                "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.ALL_LENGTHS),
                 "music": pick("music", musics), "setting": o["setting"] if o.get("setting") in list(self.vb.SETTINGS) else old.get("setting", "auto"),
                 "series": bool(o.get("series", old.get("series"))),
                 "label": logo.clean_label(o.get("label", old.get("label"))),
@@ -208,6 +216,8 @@ class Web:
                 "chars": [c for c in dict.fromkeys(str(c) for c in chars) if c in have][:3]}
 
     def remember(self, opts: dict):
+        if opts["length"] in self.vb.AUDIO_LENGTHS:  # mục Audio có lựa chọn riêng, không đổi lựa chọn của video thường
+            return
         self.b.opts = {**opts, "chars": list(opts["chars"]), "setting": "auto",  # chat không có nút Bối cảnh
                        "label": ""}  # số tập chỉ cho video này
 

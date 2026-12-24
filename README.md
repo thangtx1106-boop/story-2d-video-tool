@@ -35,6 +35,13 @@ Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không c�
 - **Nhân vật cử động thật** (`puppet.py`): tool tự tìm vai, khuỷu, hông, gối trong ảnh nhân vật đã vẽ rồi gắn khớp, nên đi, chạy, nhảy mừng, vẫy tay, chỉ tay, gật đầu, lắc đầu, nhún vai, gãi đầu, run sợ, chớp mắt, nhép miệng đều theo lời kể mà không vẽ thêm ảnh. Ảnh nào không tìm được khớp (váy dài, tóc che tay) thì phần đó chỉ uốn nhẹ. Đặt biến môi trường `NO_PUPPET=1` để quay về cách cũ.
 - Xem log: `journalctl -u story-video -n 50`, `tail /opt/story-video/data/last_job.log`. Key nằm trong `/opt/story-video/data/keys.json` (chỉ tài khoản chạy tool đọc được). VPS không mở cổng nào, giao diện web cũng đi qua kết nối do VPS gọi ra.
 
+## Truyện audio 30-60 phút cho YouTube
+
+Trong app Telegram, mục **Audio**: ghi truyện kể về gì, chọn 30, 45 hoặc 60 phút. `audio_story.py` viết dàn ý rồi viết từng phần
+(phần ngắn quá thì tự viết thêm), dựng video ngang 1920×1080, 15 khung mỗi giây, hình người que đổi theo lời kể.
+Video đầy đủ nằm ở mục Video của app để xem, tải về hoặc đăng YouTube; chat chỉ nhận một phút xem thử vì Telegram giới hạn 50 MB.
+Kênh YouTube phải [xác minh số điện thoại](https://www.youtube.com/verify) mới đăng được video dài hơn 15 phút.
+
 ## Triển khai
 
 ```bash

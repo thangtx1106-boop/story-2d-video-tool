@@ -44,7 +44,7 @@ li.ch{font-weight:700;color:#ffb3c5}.who{color:#ffb3c5}
 video{width:100%;max-height:62vh;background:#000;border-radius:12px;display:block;margin:8px 0}
 .empty{text-align:center;color:var(--mut);padding:36px 12px}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:2}
-nav button{flex:1 1 auto;padding:11px 4px;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
+nav button{flex:1 1 auto;padding:11px 2px;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
 nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px;margin-left:5px}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:488px;background:#fff;color:#111;border-radius:12px;padding:12px 14px;font-size:15px;z-index:3}
 details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2px}
@@ -79,6 +79,17 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
     <div class="g"><button class="pri" id="b-auto">Tạo video</button><button class="sec" id="b-write">Viết kịch bản cho mình duyệt trước</button></div>
     <p class="hint">"Tạo video" làm luôn không cần duyệt và tính tiền vẽ ảnh mới. Duyệt trước thì bạn xem được lời kể và số tiền rồi mới làm.</p>
   </section>
+  <section id="p-audio" hidden>
+    <h1>Truyện audio</h1><p class="sub">Truyện dài để nghe trên YouTube: khung ngang 1920×1080, người kể đọc liền mạch, hình người que đổi theo truyện.</p>
+    <div class="card">
+      <label class="lb" for="a-text">Truyện kể về gì?</label>
+      <textarea id="a-text" maxlength="6000" placeholder="VD: Cô gái mang chiếc đồng hồ của mẹ đi sửa, thợ đồng hồ nói đã chờ nó hai mươi bảy năm..."></textarea>
+      <button class="sec" id="a-ideas" style="width:100%;margin-top:8px">Chưa có ý? Gợi ý 5 ý tưởng</button>
+      <div id="a-opts" style="padding-top:14px"></div>
+    </div>
+    <div class="g"><button class="pri" id="a-write">Viết truyện cho mình duyệt</button><button class="sec" id="a-auto">Làm video luôn, khỏi duyệt</button></div>
+    <p class="hint">Viết truyện mất khoảng 10-25 phút, làm video khoảng 1-3 tiếng. Bạn cứ đóng app, xong bot sẽ nhắn. Video đầy đủ nằm ở mục Video, chat chỉ nhận một phút xem thử.</p>
+  </section>
   <section id="p-stories" hidden>
     <h1>Truyện nhiều tập</h1><p class="sub">Mỗi truyện được nhớ cốt truyện, nhân vật và các tập đã làm. Tập sau viết theo đúng những gì ghi ở đây.</p>
     <details class="card" id="s-new"><summary style="padding:0;color:var(--txt);font-size:16px;font-weight:600">+ Truyện mới</summary>
@@ -96,7 +107,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
 </main>
 <div id="gate" class="empty">Đang mở...</div>
 <nav id="nav" hidden role="tablist">
-  <button role="tab" data-p="new">Tạo mới</button><button role="tab" data-p="stories">Truyện</button><button role="tab" data-p="drafts">Kịch bản<b hidden></b></button><button role="tab" data-p="videos">Video<b hidden></b></button>
+  <button role="tab" data-p="new">Tạo mới</button><button role="tab" data-p="audio">Audio</button><button role="tab" data-p="stories">Truyện</button><button role="tab" data-p="drafts">Kịch bản<b hidden></b></button><button role="tab" data-p="videos">Video<b hidden></b></button>
 </nav>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -163,14 +174,15 @@ function seg(list,value,pick,cls){
 }
 function optsUI(o,change,parts,auto){
   const out=[],lb=t=>out.push(h("span",{class:"lb"},t)),set=x=>change(Object.assign({},o,x));
-  const stick=(o.style||"2d")!=="2d";
-  if(parts.includes("style")){lb("Phong cách");out.push(seg(Object.entries(S.styles),o.style||"2d",v=>set({style:v}),"g2"));
-    if(stick)out.push(h("p",{class:"hint"},"Người que gần như không tốn tiền vẽ ảnh, không dùng nhân vật và ảnh nền đã lưu."))}
+  const stick=(o.style||"2d")!=="2d",audio=o.length in S.audio;
+  if(audio)parts=parts.filter(p=>p!=="series");
+  if(parts.includes("style")){lb("Phong cách");out.push(seg(Object.entries(S.styles).filter(x=>!audio||x[0]!=="2d"),o.style||"2d",v=>set({style:v}),"g2"));
+    if(stick&&!audio)out.push(h("p",{class:"hint"},"Người que gần như không tốn tiền vẽ ảnh, không dùng nhân vật và ảnh nền đã lưu."))}
   if(parts.includes("setting")){lb("Bối cảnh");out.push(seg(Object.entries(S.settings),o.setting||"auto",v=>set({setting:v}),"g3"))}
   lb("Giọng kể");out.push(seg(Object.entries(S.voices),o.voice,v=>set({voice:v}),"g3"));
   if(auto&&o.voice==="auto")out.push(h("p",{class:"hint"},auto));
-  if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
-    if(+o.length)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu"+(stick?" hơn.":" và cần vẽ nhiều ảnh hơn.")))}
+  if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(audio?S.audio:S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
+    if(+o.length&&!audio)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu"+(stick?" hơn.":" và cần vẽ nhiều ảnh hơn.")))}
   if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"));
     if(o.series)out.push(h("p",{class:"hint"},"Làm xong tập đầu, truyện nằm ở mục Truyện để viết tiếp."))}
   lb("Nhạc nền");
@@ -256,7 +268,7 @@ function draftCard(d){
   head(d.stage==="script"?d.title:short);
   if(d.note)c.append(h("p",{class:"warn"},d.note));
   if(d.busy){
-    c.append(h("div",{class:"busy"},BUSY[d.busy]||(+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
+    c.append(h("div",{class:"busy"},BUSY[d.busy]||(d.opts.length in S.audio?"Đang viết truyện audio từng phần, khoảng 10-25 phút...":+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
       h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn."),h("button",{class:"link",onclick:()=>go("stop")},"Dừng"));
     return c}
   const more=(parts,auto)=>{const b=h("div");swap(b,optsUI(d.opts,setOpts,parts,auto));return b};
@@ -268,7 +280,7 @@ function draftCard(d){
   }else if(d.stage==="script"){
     const cost=d.new_images?`Cần vẽ mới khoảng ${d.new_images} ảnh, tốn khoảng ${money(d.cost)}`+(d.new_chars.length?`, tính cả nhân vật mới: ${d.new_chars.join(", ")}`:""):d.style?"Không tốn tiền vẽ ảnh":"Dùng lại hình đã có, không tốn tiền vẽ ảnh";
     let part=0;
-    c.append(h("p",{class:"hint"},`${d.shots.length} câu${d.style?", "+d.style.toLowerCase():""}. ${cost}.`),
+    c.append(h("p",{class:"hint"},`${d.mins?`Truyện audio khoảng ${d.mins} phút, `:""}${d.shots.length} ${d.mins?"đoạn":"câu"}${d.style?", "+d.style.toLowerCase():""}. ${cost}.`),
       h("ol",{},d.shots.flatMap((s,i)=>[s.c&&h("li",{class:"ch"},h("span",{}),`Phần ${++part}: ${s.c}`),
         h("li",{},h("span",{},String(i+1)),h("span",{},s.s&&h("span",{class:"who"},s.s+": "),s.t))])),
       h("div",{style:"margin-bottom:14px"},label()),
@@ -469,12 +481,16 @@ function fbButton(v){
     h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>{const w=FB[k];if(!w)return toast("Bạn chọn ngày và giờ trước nhé.");post(w,"lúc "+w.slice(11,16)+" ngày "+w.slice(8,10)+"/"+w.slice(5,7)+" (giờ Việt Nam)")}},"Hẹn giờ này"),
       h("button",{class:"sec",onclick:()=>post("now","đăng ngay bây giờ")},"Đăng ngay"))];
 }
+function longHint(v){
+  if(!v.audio||["done","up"].includes(v.yt.state))return null;
+  return h("p",{class:"hint"},"YouTube chỉ nhận video dài hơn 15 phút khi kênh đã xác minh số điện thoại. ",h("button",{class:"link",style:"padding:0;min-height:0;text-decoration:underline",onclick:()=>outside("https://www.youtube.com/verify")},"Xác minh kênh"));
+}
 function videoCard(v){
   const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
     h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
-    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),ytButton(v),fbButton(v),ttButton(v),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),longHint(v),ytButton(v),fbButton(v),!v.audio&&ttButton(v),
     h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
@@ -501,8 +517,20 @@ function draw(){
   const n=document.querySelectorAll("nav b");
   [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
 }
+let AOPTS=null;
+function drawAudio(){
+  AOPTS=AOPTS||Object.assign({},S.opts,{length:Object.keys(S.audio)[0],style:"que",setting:"auto",series:false,chars:[],label:""});
+  $("a-opts").replaceChildren(...optsUI(AOPTS,o=>{AOPTS=o;drawAudio()},["length","style","setting"]));
+}
+function createAudio(action){
+  const text=$("a-text").value.trim();
+  if(!text&&action!=="ideas"){toast("Bạn ghi truyện kể về gì trước nhé.");return $("a-text").focus()}
+  act("api/new",{action,text,opts:AOPTS},()=>{$("a-text").value="";show("drafts")});
+}
+$("a-write").onclick=()=>createAudio("write");$("a-ideas").onclick=()=>createAudio("ideas");
+$("a-auto").onclick=async()=>{if(!$("a-text").value.trim()||await ask("Làm luôn không cần đọc duyệt? Máy sẽ bận 1-3 tiếng."))createAudio("auto")};
 let optKey="";
-function drawOnce(){const k=JSON.stringify([S.chars,S.musics,S.bgs]);if(k!==optKey){optKey=k;drawOpts()}}
+function drawOnce(){const k=JSON.stringify([S.chars,S.musics,S.bgs]);if(k!==optKey){optKey=k;drawOpts();drawAudio()}}
 function show(p){
   tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===p;b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=!on}
   scrollTo(0,0);

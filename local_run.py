@@ -172,17 +172,25 @@ def keep_copy():
     if not out:
         return
     import shutil
-    send = app.tg_send_video
+    send, saved = app.tg_send_video, []
 
-    def wrapped(token, chat_id, path, caption):
+    def save(path) -> bool:
         try:
             Path(out).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, out + ".part")
             os.replace(out + ".part", out)
+            saved.append(path)
+            return True
         except OSError as e:
             print("Không lưu được video trên máy:", e)
             Path(out + ".part").unlink(missing_ok=True)
-        return send(token, chat_id, path, caption)
+            return False
+
+    def wrapped(token, chat_id, path, caption, **kw):
+        if not saved:  # truyện audio đã giữ bản đầy đủ, ở đây chỉ gửi đoạn xem thử
+            save(path)
+        return send(token, chat_id, path, caption, **kw)
+    app.save_copy = save
     app.tg_send_video = wrapped
 
 
@@ -194,7 +202,7 @@ def add_preview():
     import subprocess
     send = app.tg_send_video
 
-    def wrapped(token, chat_id, path, caption):
+    def wrapped(token, chat_id, path, caption, **kw):
         try:
             dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
                                         "csv=p=0", path], capture_output=True, text=True).stdout or 0)
@@ -239,7 +247,7 @@ def add_preview():
                 print("IMG_END")
         except Exception as e:
             print("preview lỗi:", e)
-        return send(token, chat_id, path, caption)
+        return send(token, chat_id, path, caption, **kw)
     app.tg_send_video = wrapped
 
 
@@ -368,6 +376,7 @@ def check_long(job, length: str):
         return buf.getvalue()
 
     app.topapi_image = fake
+    app.save_copy = lambda path: True  # thử thôi, không giữ bản đầy đủ
     t0 = time.time()
     print("Kết quả:", app.run_story_job({**job, "topic": json.dumps(story, ensure_ascii=False)}, [], "x", "auto", t0))
     print(f"Dựng: {time.time() - t0:.0f}s, RAM cao nhất: Python "
@@ -380,7 +389,7 @@ def main():
     test_long = (os.environ.get("TEST_LONG") or "").strip()
     if test_long:
         app.tg_send_message = lambda *a: None
-        app.tg_send_video = lambda t, c, path, caption: print("Video:", caption)
+        app.tg_send_video = lambda t, c, path, caption, **kw: print("Video:", caption)
     keep_copy()
     add_preview()
     send_msg = app.tg_send_message
