@@ -1433,6 +1433,40 @@ def voiced_mask(env: list, thr: float = 0.12, min_gap: int = 6) -> list:
     return v
 
 
+def match_phrases(phrases: list, segs: list) -> list:
+    """Ghép các cụm chữ (tách theo dấu câu) với các đoạn có tiếng (tách theo chỗ nghỉ), sao cho độ dài từng nhóm hợp nhau nhất.
+    Giọng đọc có lúc nghỉ giữa cụm, có lúc đọc lướt qua dấu phẩy, nên một cụm có thể ứng với vài đoạn và ngược lại."""
+    def size(toks):
+        return sum(len(re.findall(r"\w+", t)) + (1 if re.search(r"\d\d", t) else 0) or 1 for t in toks)
+
+    rate = sum(b - a for a, b in segs) / max(1, sum(size(p) for p in phrases))
+    n, m = len(phrases), len(segs)
+    best = {(0, 0): (0.0, None)}
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if (i, j) not in best:
+                continue
+            base = best[i, j][0]
+            for di, dj in [(1, k) for k in range(1, 7)] + [(k, 1) for k in range(2, 7)] + [(2, 2), (2, 3), (3, 2)]:
+                if i + di > n or j + dj > m:
+                    continue
+                want = rate * sum(size(p) for p in phrases[i:i + di])
+                got = sum(b - a for a, b in segs[j:j + dj])
+                cost = base + abs(got - want) / (want + 20) ** .5 + .6 * (di - 1)
+                if j + dj < m:  # chỗ nghỉ giữa hai nhóm càng dài càng đúng là dấu câu
+                    cost -= min(80, segs[j + dj][0] - segs[j + dj - 1][1]) / 25
+                if (i + di, j + dj) not in best or cost < best[i + di, j + dj][0]:
+                    best[i + di, j + dj] = (cost, (i, j))
+    if (n, m) not in best:
+        return [([t for p in phrases for t in p], segs)]
+    out, at = [], (n, m)
+    while at != (0, 0):
+        i, j = best[at][1]
+        out.append(([t for p in phrases[i:at[0]] for t in p], segs[j:at[1]]))
+        at = (i, j)
+    return out[::-1]
+
+
 def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
     """Căn từng chữ theo phần có tiếng nói thật: chữ chỉ chạy khi đang đọc, dừng khi ngắt nghỉ."""
     tokens = voice_text.split()
@@ -1444,15 +1478,15 @@ def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
         dur = len(env) * hop
         step = dur / len(tokens)
         return [{"text": t, "start": i * step, "end": (i + 1) * step} for i, t in enumerate(tokens)]
-    # Chia các đoạn có tiếng (tách bởi khoảng lặng >= 0.15s)
+    # Chia các đoạn có tiếng (tách bởi khoảng lặng trên 0.12s)
     segs, s0, prev = [], voiced_idx[0], voiced_idx[0]
     for i in voiced_idx[1:]:
-        if i - prev > 15:
+        if i - prev > 12:
             segs.append((s0, prev + 1))
             s0 = i
         prev = i
     segs.append((s0, prev + 1))
-    # Tách cụm theo dấu câu; nếu số cụm == số đoạn tiếng thì ghép 1-1 (khớp nhất)
+    # Tách cụm theo dấu câu rồi ghép với đoạn có tiếng
     phrases, cur = [], []
     for t in tokens:
         cur.append(t)
@@ -1461,9 +1495,8 @@ def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
             cur = []
     if cur:
         phrases.append(cur)
-    groups = [(phrases[i], [segs[i]]) for i in range(len(phrases))] if len(phrases) == len(segs) else [(tokens, segs)]
     out = []
-    for toks, sgs in groups:
+    for toks, sgs in match_phrases(phrases, segs):
         frames = [f for a, b in sgs for f in range(a, b)]
         weights = [len(_norm(t)) + 2 for t in toks]
         total = sum(weights)
@@ -4168,6 +4201,7 @@ STORY_MAX_SHOTS = 48
 LONG_CHAPTERS = {"10": 4, "15": 6, "20": 8}  # đo thật: 6 phần ra 16 phút
 LONG_SIZE = "40 đến 44 shots"
 LONG_MAX_SHOTS = 640
+AUDIO_MAX_SHOTS = 1300  # truyện audio 60 phút, mỗi khung một câu
 LONG_INSERT_SHARE = 0.2  # video dài: ít tranh vẽ riêng hơn, chủ yếu là cảnh động dùng lại nhân vật và nền
 IMAGE_PRICE = 45  # đồng mỗi ảnh, bảng giá TopAPI ngày 22/12/2026
 

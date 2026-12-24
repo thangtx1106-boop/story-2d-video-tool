@@ -1,7 +1,7 @@
 """Truyện audio: truyện dài 30-60 phút để nghe trên YouTube, khung ngang 1920×1080, hình người que đổi theo lời kể.
 
 Dùng chung kịch bản, giọng đọc, nhạc và hình vẽ của stick_story.py. Khác ở chỗ: lời kể viết như văn để nghe (mỗi khung một
-hai câu dài, khoảng 8 giây), khung hình ngang, 15 khung mỗi giây cho nhẹ máy, và video quá lớn để gửi qua Telegram nên
+câu, khoảng 4-5 giây, để hình luôn đúng câu đang nghe), khung hình ngang, 15 khung mỗi giây cho nhẹ máy, và video quá lớn để gửi qua Telegram nên
 giữ trong app, chỉ gửi vào chat một đoạn xem thử.
 """
 import json
@@ -12,7 +12,7 @@ import time
 import app
 
 SIZE, FPS = (1920, 1080), 15
-GAP = .45                                 # nghỉ giữa hai khung (giây)
+GAP = .28                                 # nghỉ giữa hai khung (giây)
 PARTS = {"30": 6, "45": 9, "60": 12}      # số phút -> số phần, mỗi phần khoảng 5 phút
 PART_SYLLABLES = 1150                     # số tiếng cần cho mỗi phần, giọng ZeroTTS đọc khoảng 230 tiếng mỗi phút
 ZOOM, TOP = 1.08, 560                     # khung ngang nhìn vào khoảng TOP..TOP+1000 của cảnh dọc
@@ -43,7 +43,7 @@ Chỉ trả về MỘT object JSON hợp lệ:
 {{
   "shots": [
     {{
-      "text": "lời kể 25-38 tiếng, một hoặc hai câu trọn ý",
+      "text": "MỘT câu kể 10-20 tiếng, chỉ có một hành động hoặc một ý, đọc nối các câu lại thành văn xuôi liền mạch",
       "speaker": "narrator hoặc đúng tên nhân vật nếu cả đoạn là lời người đó nói ra",
       "emotion": "{' | '.join(MOODS)}",
       "highlight": "MỘT từ nằm trong text, lúc đọc tới thì nhân vật phản ứng",
@@ -64,13 +64,58 @@ TIẾNG ĐỘNG: {"; ".join(f"{k} ({v})" for k, v in SFX.items())}
 Quy tắc lời kể:
 - Đây là truyện để NGHE: kể thành cảnh, có tả nơi chốn, âm thanh, mùi, cử chỉ, suy nghĩ bên trong nhân vật, có đối thoại tự nhiên. Không tóm tắt lướt qua, không gạch đầu dòng, không giảng đạo lý.
 - Khoảng 1/4 số đoạn là lời thoại, speaker là đúng tên nhân vật, text chỉ gồm lời nói ra, không ghi tên, không dấu nháy. Người không có trong danh sách nhân vật nói gì thì người kể thuật lại.
-- Câu dài ngắn xen kẽ, nối nhau mượt như văn xuôi. Đoạn sau tiếp đúng đoạn trước, không lặp ý, không nhắc lại chuyện vừa kể.
+- Mỗi đoạn là một câu trọn, hết câu mới sang đoạn khác. Câu nào có hai hành động thì tách thành hai đoạn. Các câu nối nhau mượt như văn xuôi. Đoạn sau tiếp đúng đoạn trước, không lặp ý, không nhắc lại chuyện vừa kể.
 - Viết số và ký hiệu sao cho đọc lên tự nhiên. Không viết tắt. Không emoji.
 Quy tắc hình:
-- Hình phải diễn đúng điều đoạn đó kể, tư thế đổi luôn, không để hai đoạn liền nhau giống hệt cả tư thế lẫn khung nhìn.
-- "wide" khoảng 2/3 số đoạn; "close" khi nói câu quan trọng hoặc phản ứng mạnh; "item" chỉ có đồ vật cận cảnh, tối đa 1/8 số đoạn, cast để rỗng.
-- item chỉ thêm khi đoạn có nhắc tới đồ vật đó. sound chỉ dùng khi trong truyện thật sự có tiếng động đó, cả phần không quá 4 lần.
+- Người nghe nhìn hình đúng lúc nghe câu đó: ai làm gì trong câu thì hình phải có đúng người đó, đúng việc đó, đúng nơi đó. Câu nói về một đồ vật thì hiện đồ vật ấy. Người chưa tới hoặc đã đi thì không có trong cast.
+- highlight là đúng chữ chỉ hành động hoặc đồ vật trong câu, vì hình phản ứng ngay lúc đọc tới chữ đó.
+- Tư thế đổi luôn, không để hai đoạn liền nhau giống hệt cả tư thế lẫn khung nhìn.
+- "wide" khoảng 2/3 số đoạn; "close" khi nói câu quan trọng hoặc phản ứng mạnh; "item" chỉ có đồ vật cận cảnh, khi câu chỉ tả đồ vật đó, tối đa 1/6 số đoạn, cast để rỗng.
+- item chỉ thêm khi đoạn có nhắc tới đồ vật đó. sound chỉ dùng khi trong truyện thật sự có tiếng động đó, cả phần không quá 6 lần.
 - emotion đúng nét mặt nhân vật. "creepy" chỉ dùng cho ma hoặc lúc lộ mặt thật."""
+
+
+CHECK = """Bạn là đạo diễn hình ảnh, soát từng câu của truyện xem hình người que có diễn đúng điều câu đó đang kể không.
+Chỉ trả về MỘT object JSON: {{"fixes": [{{"line": số câu, "cast": ["tên"], "poses": {{"tên": "mã tư thế"}}, "view": "wide | close | item", "place": "mã nơi chốn", "item": "mã đồ vật hoặc rỗng", "emotion": "mã", "highlight": "một từ có trong câu"}}]}}
+Chỉ liệt kê những câu hình đang sai: sai người (người làm việc trong câu không có trong hình, hoặc có người chưa tới), sai hành động, sai nơi so với mạch truyện, thiếu đồ vật được nhắc tới hoặc hiện đồ vật không liên quan, sai nét mặt. Mỗi câu ghi đủ mọi trường theo hình đúng. Câu đã đúng thì bỏ qua. Không sửa lời kể.
+Câu chỉ tả cảnh, suy nghĩ hay ký ức thì để nhân vật đang nghĩ tới điều đó trong hình.
+NHÂN VẬT: {people}
+NƠI CHỐN: {places}
+TƯ THẾ: {poses}
+ĐỒ VẬT: {items}
+NÉT MẶT: {moods}"""
+VISUAL = ("cast", "poses", "view", "place", "item", "emotion", "highlight")
+
+
+def check_pictures(shots: list, characters: list, ask) -> list:
+    """Hỏi AI lần nữa xem hình từng câu có đúng lời không, thay hình những câu sai. Không soát được thì giữ nguyên."""
+    from stick_scenes import ITEMS, MOODS, PLACES, POSES
+    from stick_story import _menu
+
+    lines = []
+    for i, s in enumerate(shots, 1):
+        who = ", ".join(f"{n}: {s['poses'].get(n, 'stand')}" for n in s.get("cast", [])) or "không có ai"
+        lines.append(f"{i}. [{s['speaker']}] {s['text']} || {s['view']}, {s.get('place')}, {who}, đồ vật: {s.get('item') or 'không'}, {s['emotion']}")
+    system = CHECK.format(people=", ".join(c["name"] for c in characters), places=_menu(PLACES, 1), poses=_menu(POSES, 1),
+                          items=_menu(ITEMS, 1), moods=", ".join(MOODS))
+    try:
+        got = ask(system, "\n".join(lines)).get("fixes")
+    except Exception as e:
+        print("Không soát được hình:", type(e).__name__, str(e)[:200], flush=True)
+        return shots
+    out, n = list(shots), 0
+    for x in got if isinstance(got, list) else []:
+        try:
+            i = int(x["line"]) - 1
+        except (TypeError, ValueError, KeyError):
+            continue
+        if 0 <= i < len(out):
+            new = {**out[i], **{k: x[k] for k in VISUAL if k in x}}
+            if new.get("item") != out[i].get("item"):
+                new.pop("item_text", None)
+            out[i], n = new, n + 1
+    print(f"Soát hình: sửa {n}/{len(out)} câu", flush=True)
+    return out
 
 
 def syllables(shots: list) -> int:
@@ -103,7 +148,7 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
                 return st.normalize({**base, "shots": got}, style)["shots"] if got else []
 
     def tail(xs: list) -> str:
-        return "Lời kể ngay trước đó (viết nối liền mạch, không lặp lại):\n" + " ".join(x["text"] for x in xs[-10:])
+        return "Lời kể ngay trước đó (viết nối liền mạch, không lặp lại):\n" + " ".join(x["text"] for x in xs[-22:])
 
     for k, ch in enumerate(chapters, 1):
         rules = [ask, f"Dàn ý cả truyện:\n{json.dumps(plan, ensure_ascii=False)}",
@@ -113,7 +158,9 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
         end = ("Đây là phần cuối: trả lời hết các câu hỏi đã gài (trừ khi yêu cầu ở trên nói truyện còn tập sau), kết có dư âm, đoạn cuối "
                "cùng cảm ơn người nghe và mời theo dõi kênh bằng một câu." if k == n else
                "Phần này CHƯA hết truyện: kết đúng chỗ bỏ lửng trong dàn ý. Không chào, không mời theo dõi, không nói 'phần sau'.")
-        got = write([*rules, tail(shots) if shots else "", end, "Phần này gồm 36 đến 40 shots, tổng khoảng 1200 tiếng."], 20)
+        got = write([*rules, tail(shots) if shots else "", "Bây giờ viết NỬA ĐẦU của phần này, gồm 38 đến 42 shots, tổng khoảng 600 tiếng. Dừng giữa chừng, chưa tới biến cố chính."], 20)
+        if got:
+            got += write([*rules, tail(shots + got), end, "Bây giờ viết NỬA SAU của phần này, nối tiếp nửa đầu ở trên, gồm 38 đến 42 shots, tổng khoảng 600 tiếng."], 20)
         if not got:
             raise app.LLMError(f"AI viết để trống phần {k}")
         want = PART_SYLLABLES * k  # tính dồn: phần trước dài thì phần này ngắn hơn cũng được
@@ -121,7 +168,7 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
             short = want - syllables(shots + got)
             if short < PART_SYLLABLES * .15:
                 break
-            extra = max(6, min(36, round(short / 31)))
+            extra = max(8, min(42, round(short / 15)))
             hold, got_end = got[:-3], got[-3:]  # giữ đoạn kết của phần, chèn cảnh mới vào trước nó
             more = write([*rules, tail(shots + hold), "Phần này đã viết phần đầu ở trên nhưng còn ngắn. Viết thêm cảnh mới cho giàu chi tiết, "
                           "có đối thoại và diễn biến tâm lý, không kể lại chuyện đã kể, rồi dẫn tới đúng đoạn kết đã có sẵn sau đây "
@@ -130,6 +177,7 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
             if not more:
                 break
             got = hold + more[:extra + 6] + got_end
+        got = check_pictures(got, plan["characters"], lambda s, u: app.llm_json(s, u, key, base_url, model, 0.3))
         for x in got:
             x.pop("chapter", None)
             x.pop("title", None)
@@ -197,7 +245,7 @@ class WidePainter:
         self.img = skia.Image.open(S.image) if S.image else None
         # đoạn dài thì đổi góc máy một lần ở chỗ ngắt câu gần giữa nhất, cho hình không đứng yên
         ends = [ln[0][1] for ln in self.lines[1:]]
-        self.cut = min(ends, key=lambda x: abs(x - S.dur * .55), default=0) if S.dur > 6 else 0
+        self.cut = min(ends, key=lambda x: abs(x - S.dur * .55), default=0) if S.dur > 7 else 0
         if not S.dur * .3 < self.cut < S.dur * .8:
             self.cut = 0
 

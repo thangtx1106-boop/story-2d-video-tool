@@ -182,7 +182,7 @@ def normalize(data, want: str = "que") -> dict:
     if not shots:
         raise ValueError("Kịch bản rỗng: AI không trả về khung hình nào.")
     long = len(app.chapter_starts(shots)) > 1
-    shots = shots[:app.LONG_MAX_SHOTS if long else app.STORY_MAX_SHOTS]
+    shots = shots[:app.AUDIO_MAX_SHOTS if data.get("audio") else app.LONG_MAX_SHOTS if long else app.STORY_MAX_SHOTS]
     seen = []
     for sc in shots:  # chặn AI đòi vẽ quá nhiều
         if sc.get("draw") and sc["draw"] not in seen:
