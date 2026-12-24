@@ -137,7 +137,7 @@ class Web:
         """Truyện audio dài khoảng bao nhiêu phút khi đọc lên; 0 nếu không phải truyện audio."""
         if not script.get("audio"):
             return 0
-        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / 230))
+        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / 200))
 
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),

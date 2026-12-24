@@ -14,7 +14,8 @@ import app
 SIZE, FPS = (1920, 1080), 15
 GAP = .28                                 # nghỉ giữa hai khung (giây)
 PARTS = {"30": 6, "45": 9, "60": 12}      # số phút -> số phần, mỗi phần khoảng 5 phút
-PART_SYLLABLES = 1150                     # số tiếng cần cho mỗi phần, giọng ZeroTTS đọc khoảng 230 tiếng mỗi phút
+RATE = 200                                # số tiếng đọc được mỗi phút, tính cả chỗ nghỉ (đo trên truyện thật dài 43 phút)
+PART_SYLLABLES = 5 * RATE                 # số tiếng cần cho mỗi phần
 ZOOM, TOP = 1.08, 560                     # khung ngang nhìn vào khoảng TOP..TOP+1000 của cảnh dọc
 PREVIEW = 60                              # giây xem thử gửi vào chat
 
@@ -158,12 +159,14 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
         end = ("Đây là phần cuối: trả lời hết các câu hỏi đã gài (trừ khi yêu cầu ở trên nói truyện còn tập sau), kết có dư âm, đoạn cuối "
                "cùng cảm ơn người nghe và mời theo dõi kênh bằng một câu." if k == n else
                "Phần này CHƯA hết truyện: kết đúng chỗ bỏ lửng trong dàn ý. Không chào, không mời theo dõi, không nói 'phần sau'.")
-        got = write([*rules, tail(shots) if shots else "", "Bây giờ viết NỬA ĐẦU của phần này, gồm 38 đến 42 shots, tổng khoảng 600 tiếng. Dừng giữa chừng, chưa tới biến cố chính."], 20)
+        got = write([*rules, tail(shots) if shots else "", "Bây giờ viết NỬA ĐẦU của phần này, gồm 32 đến 36 shots, tổng khoảng 500 tiếng. Dừng giữa chừng, chưa tới biến cố chính."], 20)
+        want = PART_SYLLABLES * k  # tính dồn: phần trước dài thì phần này ngắn hơn cũng được
         if got:
-            got += write([*rules, tail(shots + got), end, "Bây giờ viết NỬA SAU của phần này, nối tiếp nửa đầu ở trên, gồm 38 đến 42 shots, tổng khoảng 600 tiếng."], 20)
+            left = max(300, min(600, want - syllables(shots + got)))  # nửa đầu lỡ viết dài thì nửa sau ngắn lại
+            m = round(left / 15)
+            got += write([*rules, tail(shots + got), end, f"Bây giờ viết NỬA SAU của phần này, nối tiếp nửa đầu ở trên, gồm {m - 2} đến {m + 2} shots, tổng khoảng {left} tiếng."], m // 2)
         if not got:
             raise app.LLMError(f"AI viết để trống phần {k}")
-        want = PART_SYLLABLES * k  # tính dồn: phần trước dài thì phần này ngắn hơn cũng được
         for _ in range(2):
             short = want - syllables(shots + got)
             if short < PART_SYLLABLES * .15:
@@ -183,7 +186,7 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
             x.pop("title", None)
         got[0]["chapter"] = str(ch.get("title") or f"Phần {k}").strip()
         shots += got
-        log(f"Đã viết phần {k}/{n}: {len(got)} đoạn, {syllables(got)} tiếng, cả truyện khoảng {syllables(shots) / 230:.0f} phút", flush=True)
+        log(f"Đã viết phần {k}/{n}: {len(got)} đoạn, {syllables(got)} tiếng, cả truyện khoảng {syllables(shots) / RATE:.0f} phút", flush=True)
     return st.normalize({**base, "shots": shots}, style)
 
 
