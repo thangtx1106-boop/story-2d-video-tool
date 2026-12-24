@@ -17,6 +17,8 @@ W, H = 1080, 1920
 MARGIN, TOP, BOTTOM = 36, 130, 1450  # trên cùng là thanh tab TikTok, dưới 1450 là phụ đề
 RIGHT, LOW = 930, 1250               # logo chạy: chừa cột nút TikTok bên phải, dừng trên phụ đề
 STEP = (3, 2)                        # số điểm ảnh mỗi khung, số nguyên cho khỏi rung (90 và 60 điểm mỗi giây)
+UPRIGHT = (W, TOP, BOTTOM, RIGHT, LOW)
+WIDE = (1920, 36, 880, 1884, 880)    # video ngang cho YouTube: không có nút che, chỉ tránh phụ đề ở đáy
 CHANNEL_LOGO = Path(__file__).with_name("logo-kenh.png")
 POS = {"run": "Chạy", "tl": "Trên trái", "tr": "Trên phải", "bl": "Dưới trái"}  # dưới phải bị cột nút TikTok che
 SIZES = {"nho": ("Nhỏ", 130), "vua": ("Vừa", 160), "to": ("To", 215)}
@@ -176,9 +178,10 @@ def label(text: str, pos: str, font, under=None):
     return out, pos, 0
 
 
-def place(m, f: int) -> tuple:
-    """Góc trên trái của dấu logo (hoặc chữ ở góc) ở khung thứ f, đếm từ đầu video."""
+def place(m, f: int, wide: bool = False) -> tuple:
+    """Góc trên trái của dấu logo (hoặc chữ ở góc) ở khung thứ f, đếm từ đầu video. wide: khung ngang 1920×1080."""
     im, pos, pad = m
+    W, TOP, BOTTOM, RIGHT, LOW = WIDE if wide else UPRIGHT
     w, h = im.width - 2 * pad, im.height - 2 * pad
     if pos == "run":
         spans = (RIGHT - MARGIN - w, LOW - TOP - h)

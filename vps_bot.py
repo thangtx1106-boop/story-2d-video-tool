@@ -50,6 +50,8 @@ JOB_TIMEOUT = 90 * 60
 TASK_TIMEOUT = 15 * 60
 LONG_JOB_TIMEOUT = 5 * 3600   # video 10-20 phút
 LONG_TASK_TIMEOUT = 60 * 60
+AUDIO_JOB_TIMEOUT = 9 * 3600  # truyện audio 30-60 phút
+AUDIO_TASK_TIMEOUT = 2 * 3600
 IMAGE_PRICE = 45  # đồng mỗi ảnh, theo bảng giá TopAPI
 MAX_DRAFTS = 20
 
@@ -79,7 +81,9 @@ VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam 
           "nam": "Nam (giọng cũ)"}
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
-LONG = ("10", "15", "20")
+AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
+ALL_LENGTHS = {**LENGTHS, **{k: f"Truyện audio {v}" for k, v in AUDIO_LENGTHS.items()}}
+LONG = ("10", "15", "20", *AUDIO_LENGTHS)
 # chọn trong giao diện web; mã giống app.SETTINGS
 SETTINGS = {"auto": "Tự chọn", "xuong_may": "Xưởng may", "mam_com": "Mâm cơm", "van_phong": "Văn phòng",
             "truong_hoc": "Trường học", "benh_vien": "Bệnh viện", "que": "Làng quê", "biet_thu": "Nhà giàu",
@@ -460,7 +464,8 @@ class Bot:
         btn = lambda text, act, arg="": {"text": text, "callback_data": f"{act}:{n}" + (f":{arg}" if arg else "")}  # noqa: E731
         if d.get("busy"):
             if d["busy"]["task"] == "write" and o["length"] in LONG:
-                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng 2-5 phút. "
+                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng "
+                        f"{'10-25' if o['length'] in AUDIO_LENGTHS else '2-5'} phút. "
                         f"Xong mình nhắn...\n\n{d['text'][:300]}", [])
             what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
             return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []
@@ -502,7 +507,7 @@ class Bot:
                      [voice], [music], [btn("Bỏ", "bo")]])
         style = o.get("style", "2d")
         settings = [[btn(f"Phong cách: {STYLES[style].split(' (')[0]}", "ph")],
-                    [voice, btn(f"Dài: {LENGTHS[o['length']]}", "le")], [music]]
+                    [voice, btn(f"Dài: {ALL_LENGTHS[o['length']]}", "le")], [music]]
         if style == "2d":
             settings.append([btn(f"Nhân vật: {self.char_names(o['chars'])}", "mc")])
         if d["stage"] == "next":
@@ -693,6 +698,9 @@ class Bot:
                 elif arg in have and len(chosen) < 3:
                     chosen.append(arg)
                 o["chars"] = chosen
+            if o["length"] in AUDIO_LENGTHS:  # lựa chọn của truyện audio không dùng cho video thường
+                self.save()
+                return
             self.opts = {**o, "chars": list(o["chars"]), "label": "",  # số tập chỉ cho video này
                          **({"series": self.opts["series"]} if d.get("sid") else {})}
             self.save()
@@ -979,7 +987,7 @@ class Bot:
                 if current:
                     self.task_proc = proc
             try:
-                proc.wait(timeout=LONG_TASK_TIMEOUT if task.get("length") in LONG else TASK_TIMEOUT)
+                proc.wait(timeout=AUDIO_TASK_TIMEOUT if task.get("length") in AUDIO_LENGTHS else LONG_TASK_TIMEOUT if task.get("length") in LONG else TASK_TIMEOUT)
             except subprocess.TimeoutExpired:
                 self.kill(proc)
                 proc.wait()
@@ -1076,7 +1084,7 @@ class Bot:
         if vid and self.youtube.connected and not self.youtube.conf["auto"]:
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.tiktok.connected and not self.tiktok.conf["auto"]:
+        if vid and self.tiktok.connected and not self.tiktok.conf["auto"] and not script.get("audio"):
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and self.facebook.connected:
@@ -1160,6 +1168,8 @@ class Bot:
                "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
                "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"),
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
+                   "Truyện audio dài nên máy phải đọc và dựng khoảng 1 đến 3 tiếng, trong lúc đó các video khác phải chờ. Gõ /trangthai để xem đang tới đâu."
+                   if script.get("audio") else
                    f"Video {o['length']} phút nên phải chờ lâu, có thể hơn nửa tiếng. Gõ /trangthai để xem đang tới đâu."
                    if any(s.get("chapter") for s in script["shots"]) else
                    "Kiểu người que thường xong trong vài phút." if script.get("style") else
@@ -1171,7 +1181,7 @@ class Bot:
                 self.proc = subprocess.Popen([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
                                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
-                return self.proc.wait(timeout=LONG_JOB_TIMEOUT if any(s.get("chapter") for s in script["shots"])
+                return self.proc.wait(timeout=AUDIO_JOB_TIMEOUT if script.get("audio") else LONG_JOB_TIMEOUT if any(s.get("chapter") for s in script["shots"])
                                       else JOB_TIMEOUT)
             except subprocess.TimeoutExpired:
                 self.kill(self.proc)
@@ -1215,7 +1225,7 @@ class Bot:
                             self.post_youtube(vid)
                         except youtube_post.YouTubeError as e:
                             self.say(f"Chưa đăng được lên YouTube: {e}")
-                    if self.tiktok.connected and self.tiktok.conf["auto"]:
+                    if self.tiktok.connected and self.tiktok.conf["auto"] and not job["script"].get("audio"):  # TikTok không hợp video ngang dài
                         try:
                             self.post_tiktok(vid)
                         except tiktok_post.TikTokError as e:

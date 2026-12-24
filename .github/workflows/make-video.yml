@@ -22,7 +22,7 @@ on:
         required: false
         default: "no"
       thu_dai:
-        description: "Thử video dài 10, 15 hoặc 20 phút: không vẽ ảnh, không gửi Telegram"
+        description: "Thử video dài 10, 15, 20 phút hoặc truyện audio 30, 45, 60 phút: không vẽ ảnh, không gửi Telegram"
         required: false
         default: ""
 

@@ -3408,12 +3408,17 @@ def tg_send_audio(token: str, chat_id: str, path: str, title: str, caption: str 
         raise RuntimeError(f"Telegram sendAudio lỗi {r.status_code}: {r.text[:300]}")
 
 
-def tg_send_video(token: str, chat_id: str, path: str, caption: str):
+def save_copy(path: str) -> bool:
+    """Giữ một bản video trên máy. local_run.keep_copy thay hàm này khi chạy trên VPS; nơi khác thì không giữ."""
+    return False
+
+
+def tg_send_video(token: str, chat_id: str, path: str, caption: str, size: tuple = (W, H)):
     with open(path, "rb") as f:
         r = requests.post(
             f"https://api.telegram.org/bot{token}/sendVideo",
             data={"chat_id": chat_id, "caption": caption[:1000], "supports_streaming": "true",
-                  "width": str(W), "height": str(H)},
+                  "width": str(size[0]), "height": str(size[1])},
             files={"video": ("story.mp4", f, "video/mp4")},
             timeout=600,
         )
