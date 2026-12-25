@@ -43,8 +43,9 @@ JOB_KEYS = ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "TOPAPI_KEY")  # không 
 
 
 def code_files(root: Path = HERE) -> list:
-    return sorted(f for f in root.rglob("*") if f.is_file() and not any(p.startswith(".") or p == "__pycache__"
-                                                                      for p in f.relative_to(root).parts))
+    """Xếp không phân biệt hoa thường như Windows, nếu không hai máy tính ra hai số phiên bản khác nhau cho cùng một bản."""
+    files = [f for f in root.rglob("*") if f.is_file() and not any(p.startswith(".") or p == "__pycache__" for p in f.relative_to(root).parts)]
+    return sorted(files, key=lambda f: [p.lower() for p in f.relative_to(root).parts])
 
 
 def code_version(root: Path = HERE) -> str:
