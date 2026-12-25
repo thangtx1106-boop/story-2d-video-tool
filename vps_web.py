@@ -189,11 +189,11 @@ class Web:
     def state(self) -> dict:
         b = self.b
         with b.cv:
-            cur = b.current
             st = {"opts": b.opts, "drafts": [self.draft(n, d) for n, d in reversed(list(b.drafts.items()))
                                                if d["stage"] != "next" or d.get("busy")],  # lời mời viết tập sau nằm ở mục Truyện
                   "stories": [self.story(k, x) for k, x in sorted(b.stories.items(), key=lambda x: -x[1]["updated"])],
-                  "job": cur and {"title": cur["script"]["title"], "started": int(b.started), "step": b.last_step()},
+                  "jobs": [{"title": x["job"]["script"]["title"], "started": int(x["started"]), "step": x["step"],
+                            "where": x["where"] if b.helper.paired else ""} for x in b.running()],
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
@@ -290,10 +290,14 @@ class Web:
                 if b.current and int(b.started) == q.get("started"):  # đúng video đang thấy trên màn hình
                     b.cancelled = True
                     b.kill(b.proc)
+                for x in b.running():
+                    if x["vid"] and int(x["started"]) == q.get("started"):
+                        b.helper.cancel(x["vid"])
             elif q.get("action") == "unqueue":
                 job = next((j for j in b.queue if str(j.get("id", "")) == str(q.get("id"))), None)
                 if job:
                     b.queue.remove(job)
+                    job = {k: v for k, v in job.items() if k not in ("at", "lost")}
                     b.new_draft(**{**job, "stage": "script", "web": True, "note": "Đã lấy ra khỏi hàng chờ."})
             else:
                 raise Bad("Thao tác không đúng.")
@@ -451,7 +455,7 @@ class Web:
             kind, cid = what[4:], str(q.get("id"))
             if cid not in (self.b.chars() if kind == "char" else dict(self.own_bgs())):
                 raise Bad("Mục này không còn nữa.", 409)
-            if self.b.current:
+            if self.b.running():
                 raise Bad("Đang làm video, bạn chờ xong rồi xoá nhé.", 409)
             res = self.b.run_task({"task": "delete", "kind": kind, "id": cid})
             if not res.get("ok"):
@@ -614,7 +618,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlsplit(self.path)
         try:
-            if u.path == "/":
+            if u.path.startswith("/may/"):
+                self.web.b.helper.handle(self, "GET")
+            elif u.path == "/":
                 self.reply(200, (HERE / "vps_web.html").read_bytes(), "text/html; charset=utf-8",
                            Content_Security_Policy="default-src 'none'; script-src 'self' 'unsafe-inline'; "
                            "style-src 'unsafe-inline'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; "
@@ -690,6 +696,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         w = self.web
         try:
+            if self.path.startswith("/may/"):  # máy phụ, có mã bí mật riêng (may_phu.py)
+                w.b.helper.handle(self, "POST")
+                return
             size = int(self.headers.get("Content-Length") or -1)
             if not 0 <= size <= (MAX_PHOTO if self.path == "/api/library" else MAX_BODY):
                 self.close_connection = True

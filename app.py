@@ -118,12 +118,14 @@ EMOTION_LABEL = {"normal": "", "angry": "TỨC GIẬN", "shock": "SỐC", "sad":
 
 FONT_BOLD = [
     "/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf",
+    str(Path(__file__).with_name("fonts") / "BeVietnamPro-ExtraBold.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
 ]
 FONT_REGULAR = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "C:/Windows/Fonts/arial.ttf",
 ]
 
 
@@ -2831,6 +2833,15 @@ def fit_telegram(path: str, workdir: str, log=print, always: bool = False) -> st
     return out
 
 
+def parallel(most: int = 0) -> int:
+    """Dựng mấy câu cùng lúc. Máy phụ (may_windows.py) tự đặt qua SONG_SONG vì nhiều nhân và RAM hơn VPS."""
+    n = os.environ.get("SONG_SONG", "")
+    if n.isdecimal() and int(n):
+        return int(n)
+    cores = os.cpu_count() or 1
+    return min(most, cores) if most else cores
+
+
 def progress(text: str):
     """Báo tiến độ; bot đọc dòng này trong log khi người dùng gõ /trangthai."""
     print(f"TIENDO {text}", flush=True)
@@ -4944,7 +4955,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
         return clip, sfx_, kind, dur
 
     clips, emos, sfx = [], [], []
-    with ThreadPoolExecutor(max_workers=max(3, os.cpu_count() or 1)) as ex:  # dựng nhiều câu cùng lúc
+    with ThreadPoolExecutor(max_workers=max(3, parallel())) as ex:  # dựng nhiều câu cùng lúc
         for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build, jobs)):
             clips.append(clip)
             sfx.append(sfx_)

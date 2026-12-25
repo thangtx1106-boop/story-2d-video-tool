@@ -4,66 +4,19 @@ Dùng khi Modal hết hạn mức. Workflow "Tạo video (chạy tạm)" gọi f
 - Key lấy từ biến môi trường (repo secrets); ô nào trống thì thử đọc key đã lưu trên Modal.
 - Nhân vật, nền, tranh đã vẽ được giữ trong thư mục ASSETS (workflow lưu lại bằng cache) để lần sau dùng lại.
 """
-import contextlib
-import fcntl
+import json
 import os
-import pickle
+import shutil
 import sys
-import threading
 import time
 from pathlib import Path
 
 import app
 import giong_that
+from kho import FileDict
 
 ASSETS = os.environ.get("ASSETS", str(Path("assets").resolve()))
 Path(ASSETS).mkdir(parents=True, exist_ok=True)
-
-
-class FileDict(dict):
-    """Thay cho modal.Dict: lưu vào file pickle trong thư mục ASSETS."""
-
-    def __init__(self, path):
-        super().__init__()
-        self.path = Path(path)
-        self.lock = threading.RLock()  # nhiều ảnh vẽ xong cùng lúc: ghi lần lượt, không thì mất mục trong kho
-        self.update(self.on_disk())
-
-    def on_disk(self) -> dict:
-        try:
-            return pickle.loads(self.path.read_bytes())
-        except Exception:
-            return {}
-
-    @contextlib.contextmanager
-    def edit(self):
-        """Sửa bản trên đĩa. Tiến trình khác (video đang làm, thêm nhân vật từ giao diện web) có thể vừa ghi mục mới,
-        nên đọc lại trước khi ghi chứ không chép đè cả kho."""
-        with self.lock, open(self.path.with_suffix(".lock"), "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            data = self.on_disk()
-            yield data
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps(data))
-            tmp.replace(self.path)
-
-    def save(self):
-        with self.edit() as data:
-            data.update(self.items())
-
-    def __setitem__(self, k, v):
-        with self.edit() as data:
-            super().__setitem__(k, v)
-            data[k] = v
-
-    def pop(self, k, *default):
-        with self.edit() as data:
-            data.pop(k, None)
-            return super().pop(k, *default)
-
-    def keys(self):
-        with self.lock:
-            return list(super().keys())
 
 
 def modal_dict(name):
@@ -171,7 +124,6 @@ def keep_copy():
     out = os.environ.get("VIDEO_OUT")
     if not out:
         return
-    import shutil
     send, saved = app.tg_send_video, []
 
     def save(path) -> bool:
@@ -192,6 +144,23 @@ def keep_copy():
         return send(token, chat_id, path, caption, **kw)
     app.save_copy = save
     app.tg_send_video = wrapped
+
+
+def remote_out():
+    """MAY_OUT: đang chạy trên máy phụ (may_windows.py). Máy phụ không nói chuyện với Telegram: tin nhắn in ra log, video để
+    vào thư mục MAY_OUT, may_windows.py chuyển về VPS và VPS gửi vào chat."""
+    out = os.environ.get("MAY_OUT")
+    if not out:
+        return
+
+    def video(token, chat_id, path, caption, size=(app.W, app.H)):
+        kept = Path(os.environ["VIDEO_OUT"])
+        same = kept.exists() and kept.stat().st_size == os.path.getsize(path)  # bản giữ lại chính là bản gửi vào chat
+        if not same:
+            shutil.copyfile(path, Path(out, "tg.mp4"))
+        Path(out, "tg.json").write_text(json.dumps({"caption": caption, "size": list(size), "same": same}), encoding="utf-8")
+    app.tg_send_message = lambda t, c, m: print("TINNHAN " + json.dumps(m, ensure_ascii=False), flush=True)
+    app.tg_send_video = video
 
 
 def add_preview():
@@ -390,10 +359,12 @@ def main():
     if test_long:
         app.tg_send_message = lambda *a: None
         app.tg_send_video = lambda t, c, path, caption, **kw: print("Video:", caption)
+    remote_out()
     keep_copy()
     add_preview()
     send_msg = app.tg_send_message
-    app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]
+    if not os.environ.get("MAY_OUT"):
+        app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]
     job = build_job()
     if job["topic"] and job["telegram_bot_token"] and job["telegram_chat_id"]:
         app.tg_send_message(job["telegram_bot_token"], job["telegram_chat_id"],
