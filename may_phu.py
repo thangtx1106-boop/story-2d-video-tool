@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
+import doi_thu
 from kho import FileDict
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +36,7 @@ CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bỏ các chữ dễ nhìn nh
 TRIES = 10                   # nhập sai mã quá số lần này thì phải lấy mã mới
 LOST = 240                   # mất liên lạc quá lâu thì coi như máy phụ đã tắt
 WAIT = 20                    # máy phụ hỏi việc: chưa có thì chờ ngần này giây rồi mới trả lời
+UPDATE_WAIT = 180          # máy phụ có ngần này giây để lên bản mới, quá thì VPS không chờ nó nữa
 PART = 16 * 1024 * 1024      # Cloudflare chỉ nhận mỗi lần tối đa 100 MB
 MAX_FILE = 4 * 1024 ** 3
 SKIP = {".lock", ".tmp", ".part", ".pkl"}
@@ -126,9 +128,11 @@ class Helper:
         self.code, self.code_until, self.tries = "", 0.0, 0
         self.seen, self.free = 0.0, 0      # lần gọi gần nhất, máy phụ còn nhận thêm được mấy video
         self.version = code_version()
+        self.born, self.old_since = time.time(), 0.0  # old_since: máy phụ bắt đầu chạy khác bản với VPS từ lúc nào
         self.cache = {}
         self.cache_lock, self.up_lock = threading.Lock(), threading.Lock()
         self.told = ("", 0.0)
+        self.reads = {}                    # video YouTube nhờ máy phụ đọc lời: {mã video: {"given", "res"}}
 
     # --- ghép máy ----------------------------------------------------------
 
@@ -139,6 +143,22 @@ class Helper:
     @property
     def online(self) -> bool:
         return self.paired and time.time() - self.seen < WAIT + 25
+
+    @property
+    def ready(self) -> bool:
+        """Có đáng nhường việc cho máy phụ không. Vừa khởi động lại hoặc máy phụ đang lên bản mới thì chờ một lát."""
+        now = time.time()
+        if self.old_since:
+            return self.online and now - self.old_since < UPDATE_WAIT
+        return self.online or (self.paired and not self.seen and now - self.born < 90)
+
+    @property
+    def status(self) -> str:
+        if not self.online:
+            return "đang tắt hoặc mất mạng, VPS làm tất cả"
+        if self.old_since:
+            return "đang bật, đang lên bản mới" if self.ready else "đang bật nhưng chưa lên được bản mới nên chưa nhận video, VPS làm tất cả"
+        return "đang bật và nhận video cùng VPS"
 
     @property
     def name(self) -> str:
@@ -220,8 +240,9 @@ class Helper:
         """Máy phụ hỏi việc. q: version, free (còn làm thêm được mấy video), have (các video đang làm)."""
         b = self.b
         if q.get("version") != self.version:
-            self.free = 0
+            self.free, self.old_since = 0, self.old_since or time.time()
             return {"update": self.version}
+        self.old_since = 0.0
         have = {str(x) for x in q.get("have") or []}
         end = time.time() + WAIT
         with b.cv:
@@ -230,8 +251,14 @@ class Helper:
                     self.release(vid)
             self.free = max(0, min(8, int(q.get("free") or 0)))
             b.cv.notify_all()
-            while self.free:
+            while True:
                 self.seen = time.time()
+                vid = next((k for k, x in self.reads.items() if not x["given"]), None)
+                if vid:
+                    self.reads[vid]["given"] = True
+                    return {"read": vid}
+                if not self.free:
+                    break
                 job = b.next_job(helper=True)
                 if job:
                     vid, started = b.new_vid()
@@ -247,6 +274,29 @@ class Helper:
                 if left <= 0:
                     break
                 b.cv.wait(left)
+        return {}
+
+    def read(self, vid: str, still, wait: float = 120) -> dict:
+        """Nhờ máy phụ đọc lời kể một video YouTube: mạng nhà không bị chặn như mạng máy chủ. Rỗng nếu không nhờ được."""
+        if not self.online:
+            return {}
+        end, x = time.time() + wait, {"given": False, "res": {}}
+        with self.b.cv:
+            self.reads[vid] = x
+            self.b.cv.notify_all()
+            while not x["res"] and time.time() < end and still():
+                self.b.cv.wait(2)
+            self.reads.pop(vid, None)
+        return x["res"]
+
+    def read_done(self, q: dict) -> dict:
+        with self.b.cv:
+            x = self.reads.get(str(q.get("vid")))
+            if x:
+                text = lambda k, n: str(q.get(k) or "")[:n]  # noqa: E731
+                x["res"] = {"ok": bool(q.get("ok")), "error": text("error", 300), "title": text("title", 200), "channel": text("channel", 100),
+                            "seconds": int(q.get("seconds") or 0), "text": text("text", doi_thu.TEXT_MAX + 100)}
+                self.b.cv.notify_all()
         return {}
 
     def beat(self, q: dict) -> dict:
@@ -385,7 +435,7 @@ class Helper:
             if u.path == "/may/xong":
                 h.json({"go": self.finish(str(d.get("vid")), int(d.get("rc") or 0), d.get("chat"))})
                 return
-            act = {"/may/ghep": self.pair, "/may/viec": self.take, "/may/bao": self.beat, "/may/kho": lambda _: self.store(),
+            act = {"/may/ghep": self.pair, "/may/viec": self.take, "/may/bao": self.beat, "/may/doc": self.read_done, "/may/kho": lambda _: self.store(),
                    "/may/gop": self.merge}.get(u.path)
             if not act:
                 raise Denied("Không có", 404)

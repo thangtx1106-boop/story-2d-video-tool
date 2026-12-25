@@ -24,6 +24,7 @@ from pathlib import Path
 
 import requests
 
+import doi_thu
 import may_phu
 from kho import FileDict
 
@@ -343,6 +344,21 @@ def update(vps: Vps, version: str):
     (ROOT / "ban-moi.txt").write_text(version)  # chay.cmd thấy file này mới đổi thư mục
 
 
+def read_video(vps: Vps, vid: str):
+    """VPS bị YouTube chặn nên nhờ máy này đọc lời kể của một video."""
+    say(f"Đọc lời video YouTube {vid} giúp VPS")
+    try:
+        res = {"ok": True, **doi_thu.fetch(vid)}
+    except doi_thu.SourceError as e:
+        res = {"ok": False, "error": str(e)}
+    except Exception as e:
+        res = {"ok": False, "error": f"máy Windows không đọc được ({type(e).__name__})"}
+    try:
+        vps.call("doc", {"vid": vid, **res}, keep=60)
+    except Exception as e:
+        say(f"Chưa gửi được lời video về VPS ({type(e).__name__})")
+
+
 def capacity() -> int:
     """Làm mấy video cùng lúc. Video đầu tiên đã dùng gần hết các nhân, nên nhiều hơn 2 thì cái nào cũng chậm."""
     return int(read(ROOT / "tuy-chon.json", {}).get("cung_luc") or (2 if (os.cpu_count() or 1) >= 16 else 1))
@@ -357,7 +373,7 @@ def best(kind: str, default: int) -> int:
 def share(alone: bool) -> dict:
     """Số luồng dựng hình và đọc giọng cho một video, ít hơn nếu đang có video khác. Thêm luồng chưa chắc nhanh hơn, nên theo số đo."""
     cpu = os.cpu_count() or 4
-    draw, voice = best("ve", max(2, min(12, cpu * 2 // 3))), best("giong", max(2, min(12, cpu)))
+    draw, voice = best("hinh", max(2, min(12, cpu * 2 // 3))), best("giong", max(2, min(12, cpu)))
     return {"SONG_SONG": str(draw if alone else max(2, draw // 2)), "GIONG_LUONG": str(voice if alone else max(2, voice // 2))}
 
 
@@ -366,7 +382,7 @@ class Measure:
 
     def __init__(self):
         many = (os.cpu_count() or 1) >= 12
-        self.todo = [f"giong {n}" for n in (12, 4, 8, 20)] + [f"ve {n}" for n in (12, 6, 20)] if many else []
+        self.todo = [f"giong {n}" for n in (20, 12, 28, 36)] + [f"hinh {n}" for n in (12, 20, 6)] if many else []
         self.proc, self.name, self.since = None, "", 0.0
         self.log, self.dir = ROOT / "do-may.txt", ROOT / "do-may"
 
@@ -385,7 +401,7 @@ class Measure:
                 return
             self.stop()
             text = self.log.read_text(encoding="utf-8", errors="replace")
-            got = re.search(r"KETQUA .*?(\d+)s cho", text)
+            got = re.search(r"KETQUA .*?(\d+)s cho" if self.name.startswith("giong") else r"KETQUA .*dựng hình (\d+)s", text)
             ok = got and not self.proc_failed(text)
             done[self.name] = int(got[1]) if ok else 0  # 0: đo hỏng, không đo lại
             write(MEASURED, done)
@@ -397,7 +413,7 @@ class Measure:
             return
         self.name, (kind, n) = name, name.split()
         env = {**os.environ, "PYTHONUTF8": "1", "HF_HOME": str(ROOT / "giong"), "GIONG_LUONG": n if kind == "giong" else str(best("giong", 12))}
-        cmd = ["thu_giong.py", str(self.dir), "24", f"1x{n}"] if kind == "giong" else ["thu_toc_do.py", str(HERE), str(self.dir), "2d", n, "12"]
+        cmd = ["thu_giong.py", str(self.dir), "24", f"1x{n}"] if kind == "giong" else ["thu_toc_do.py", str(HERE), str(self.dir), "2d", n, "36"]
         with open(self.log, "w", encoding="utf-8") as f:
             self.proc = subprocess.Popen([sys.executable, *cmd], cwd=HERE, env=env, stdout=f, stderr=subprocess.STDOUT, **NICE)
         self.since = time.time()
@@ -441,7 +457,9 @@ def work() -> int:
                     continue
                 update(vps, got["update"])
                 return UPDATE
-            if got.get("job"):
+            if got.get("read"):
+                threading.Thread(target=read_video, args=(vps, got["read"]), daemon=True).start()
+            elif got.get("job"):
                 jobs.append(Job(vps, store, got["job"], alone=not jobs))
             elif len(jobs) >= most:
                 time.sleep(10)

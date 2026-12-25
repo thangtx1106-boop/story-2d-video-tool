@@ -22,7 +22,9 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 import requests
 
+import doi_thu
 import logo
+import nen_nau_an
 import stories
 import vps_tunnel
 import facebook_post
@@ -99,8 +101,8 @@ class Web:
 
     def options(self) -> dict:
         vb, b = self.vb, self.b
-        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
-                "price": vb.IMAGE_PRICE,
+        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
+                "price": vb.IMAGE_PRICE, "modes": doi_thu.MODES,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
                 "chars": [{"id": c, "name": m["name"], "gender": {"male": "nam", "female": "nữ"}.get(m.get("gender"), ""),
@@ -142,6 +144,9 @@ class Web:
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
                "busy": (d.get("busy") or {}).get("task", "")}
+        if d.get("source"):
+            s = d["source"]
+            out["source"] = {"title": s["title"], "channel": s["channel"], "vid": s["vid"], "ready": bool(s["text"])}
         if d["stage"] == "ideas":
             out["ideas"] = d["ideas"]
         elif d["stage"] == "script":
@@ -194,10 +199,10 @@ class Web:
                   "stories": [self.story(k, x) for k, x in sorted(b.stories.items(), key=lambda x: -x[1]["updated"])],
                   "jobs": [{"title": x["job"]["script"]["title"], "started": int(x["started"]), "step": x["step"],
                             "where": x["where"] if b.helper.paired else ""} for x in b.running()],
-                  "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"]} for j in b.queue]}
+                  "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok()}
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status()}
 
     # --- thao tác --------------------------------------------------------
 
@@ -209,6 +214,7 @@ class Web:
         pick = lambda k, allowed: o[k] if isinstance(o.get(k), str) and o[k] in allowed else old[k]  # noqa: E731
         return {**old, "style": o["style"] if o.get("style") in list(self.vb.STYLES) else old.get("style", "2d"),
                 "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.ALL_LENGTHS),
+                "nen": o["nen"] if o.get("nen") in list(self.vb.BACKS) else old.get("nen", "que"),
                 "music": pick("music", musics), "setting": o["setting"] if o.get("setting") in list(self.vb.SETTINGS) else old.get("setting", "auto"),
                 "series": bool(o.get("series", old.get("series"))),
                 "label": logo.clean_label(o.get("label", old.get("label"))),
@@ -226,20 +232,31 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
         text = str(q.get("text") or "").strip()[:MAX_TEXT]
         if what not in ("ideas", "write", "auto"):
             raise Bad("Thao tác không đúng.")
-        if not text and what != "ideas":
+        src = q.get("source") if isinstance(q.get("source"), dict) else {}
+        link = str(src.get("link") or "")[:500]
+        if not link and doi_thu.video_id(text):  # dán thẳng link vào ô ý tưởng
+            link, text = text, doi_thu.without_link(text)
+        try:
+            source = doi_thu.new_source(link, str(src.get("text") or "")[:doi_thu.TEXT_MAX * 2], str(src.get("mode")), text[:2000])
+        except doi_thu.SourceError as e:
+            raise Bad(f"{e}.")
+        if not text and not source and what != "ideas":
             raise Bad("Bạn nhập ý tưởng trước nhé.")
         with b.cv:
             opts = self.clean_opts(q.get("opts"), b.opts)
+            if what == "auto":
+                self.need_kitchen(opts, opts["length"] in self.vb.AUDIO_LENGTHS)
             self.remember(opts)
             seen = [t for d in b.drafts.values() for t in d.get("seen", [])][-30:]
-        n = b.new_draft(text=text or self.vb.ANY_TOPIC, opts=opts, web=True, seen=seen)
+        n = b.new_draft(text=doi_thu.label(source) if source else text or self.vb.ANY_TOPIC, opts=opts, web=True, seen=seen,
+                        **({"source": source} if source else {}))
         b.start_task(n, "ideas" if what == "ideas" else "write", auto=what == "auto")
 
     def on_draft(self, q: dict):
@@ -271,6 +288,7 @@ class Web:
         elif what == "edit" and stage == "script" and str(arg or "").strip():
             b.start_task(n, "edit", request=str(arg).strip()[:2000])
         elif what == "go" and stage == "script":
+            self.need_kitchen(d["opts"], bool(d["script"].get("audio")))
             b.enqueue(n)
         elif what == "drop":
             with b.cv:
@@ -327,6 +345,28 @@ class Web:
                 raise Bad("Thao tác không đúng.")
         except youtube_post.YouTubeError as e:
             raise Bad(str(e), 409)
+
+    def need_kitchen(self, opts: dict, audio: bool):
+        """Chọn nền nấu ăn mà máy chưa có đoạn nào thì báo trước, đừng để làm mấy tiếng rồi mới biết."""
+        k = self.b.kitchen.status()
+        if audio and opts.get("nen") == "nau_an" and not k["ready"]:
+            raise Bad(f"Máy đang tải các đoạn nấu ăn ({k['have']}/{nen_nau_an.READY}), chờ vài phút rồi bấm lại nhé." if k["busy"] else
+                      "Chưa có đoạn nấu ăn nào. Bạn kết nối Pexels ở mục Audio, hoặc chọn hình người que.", 409)
+
+    def on_kitchen(self, q: dict):
+        """Kết nối Pexels để lấy các đoạn nấu ăn làm nền truyện audio."""
+        k, what = self.b.kitchen, q.get("action")
+        try:
+            if what == "connect":
+                k.connect(str(q.get("key") or "")[:300])
+            elif what == "fill" and k.connected:
+                k.fill(max(nen_nau_an.FIRST, k.have + nen_nau_an.GROW))
+            elif what == "disconnect":
+                k.disconnect()
+            else:
+                raise Bad("Thao tác không đúng.")
+        except nen_nau_an.KitchenError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 
     def on_tiktok(self, q: dict):
         """Kết nối TikTok qua Buffer, chọn cách đăng, đăng hoặc bỏ hẹn một video."""
@@ -718,7 +758,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)
