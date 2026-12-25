@@ -195,7 +195,7 @@ class Web:
                   "stories": [self.story(k, x) for k, x in sorted(b.stories.items(), key=lambda x: -x[1]["updated"])],
                   "jobs": [{"title": x["job"]["script"]["title"], "started": int(x["started"]), "step": x["step"],
                             "where": x["where"] if b.helper.paired else ""} for x in b.running()],
-                  "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"]} for j in b.queue]}
+                  "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
                 "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status()}

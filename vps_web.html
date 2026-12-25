@@ -510,7 +510,7 @@ function jobCard(j){
 function draw(){
   drawOnce();
   list($("job"),[...S.jobs.map(j=>["job"+j.started,j]),...S.queue.map((q,i)=>["q"+q.id,{...q,i}])],x=>x.started?jobCard(x):
-    h("div",{class:"card top"},h("span",{},`Chờ tới lượt ${x.i+1}: ${x.title}`),h("button",{class:"link",onclick:()=>act("api/job",{action:"unqueue",id:x.id})},"Bỏ ra")));
+    h("div",{class:"card top"},h("span",{},`Chờ tới lượt ${x.i+1}: ${x.title}${x.note?". "+x.note:""}`),h("button",{class:"link",onclick:()=>act("api/job",{action:"unqueue",id:x.id})},"Bỏ ra")));
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));
   list($("stories"),S.stories.map(s=>[s.id,s]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");

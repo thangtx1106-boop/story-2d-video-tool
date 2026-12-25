@@ -735,8 +735,11 @@ class Bot:
                     s = "Đang viết ý tưởng hoặc kịch bản."
                 else:
                     s = "Máy đang rảnh. Nhắn chủ đề hoặc ý tưởng để làm video."
+                if self.queue and not self.running():
+                    s = ("Đang viết ý tưởng hoặc kịch bản.\n" if writing else "") + f"Hàng chờ: {len(self.queue)} video, sắp làm: {self.queue[0]['script']['title']}"
+                    s += f"\n{note}" if (note := self.yielding(self.queue[0])) else ""
                 if self.helper.paired:
-                    s += f"\nMáy Windows: {'đang bật' if self.helper.online else 'đang tắt hoặc mất mạng'}"
+                    s += f"\nMáy Windows: {self.helper.status}"
             self.say(s)
         elif cmd == "/huy":
             with self.cv:
@@ -1163,7 +1166,7 @@ class Bot:
         """Thẻ của máy Windows ở nhà: đang bật hay tắt, hoặc cách cài và mã ghép."""
         h = self.helper
         if h.paired and not new:
-            self.say(f"Đã ghép máy {h.name}, hiện {'đang bật và nhận video cùng VPS' if h.online else 'đang tắt hoặc mất mạng, VPS làm tất cả'}.",
+            self.say(f"Đã ghép máy {h.name}, {h.status}.",
                      reply_markup={"inline_keyboard": [[{"text": "Lấy mã để ghép lại", "callback_data": "may:moi"}],
                                                        [{"text": "Ngắt máy này", "callback_data": "may:ngat"}]]})
             return
@@ -1190,12 +1193,19 @@ class Bot:
         else:
             room, now = self.helper.room(), time.time()
             theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2), key=lambda j: not audio(j))[:room]
-            can = [j for j in self.queue if now - j.get("at", 0) >= (AUDIO_WAIT if audio(j) and self.helper.online else HELPER_FIRST)
-                   or not (any(j is x for x in theirs) or (audio(j) and self.helper.online))]
+            can = [j for j in self.queue if now - j.get("at", 0) >= (AUDIO_WAIT if audio(j) and self.helper.ready else HELPER_FIRST)
+                   or not (any(j is x for x in theirs) or (audio(j) and self.helper.ready))]
         if not can:
             return None
         self.queue[:] = [j for j in self.queue if j is not can[0]]
         return can[0]
+
+    def yielding(self, job: dict) -> str:
+        """Câu giải thích khi VPS rảnh mà truyện audio vẫn chờ, rỗng nếu không phải đang nhường máy phụ."""
+        left = AUDIO_WAIT - (time.time() - job.get("at", 0))
+        if self.current or not job["script"].get("audio") or not self.helper.ready or left <= 0:
+            return ""
+        return f"Đang nhường máy Windows làm vì máy đó khoẻ hơn. Khoảng {int(left // 60) + 1} phút nữa mà nó chưa nhận thì VPS tự làm."
 
     def new_vid(self) -> tuple:
         """(mã video, giờ bắt đầu), không trùng với video nào đang làm."""
