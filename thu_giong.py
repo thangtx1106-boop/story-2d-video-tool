@@ -1,4 +1,4 @@
-"""Đo tốc độ đọc giọng khi chia cho nhiều tiến trình: python thu_giong.py <thư mục ra> [số câu]. In số giây cho từng cách chia."""
+"""Đo tốc độ đọc giọng khi chia cho nhiều tiến trình: python thu_giong.py <thư mục ra> [số câu] [cách chia...]. In số giây cho từng cách chia."""
 import os
 import shutil
 import sys
@@ -14,10 +14,9 @@ T = ["Sáng thứ hai, Minh bước vào văn phòng và thấy bàn làm việc
 if __name__ == "__main__":
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 48
     story = {"characters": [], "shots": [{"voice_text": T[i % 4], "emotion": "normal"} for i in range(n)]}
-    for procs, threads in ((1, 12), (3, 4), (6, 4), (9, 4), (12, 2)):
-        if len(sys.argv) > 3 and f"{procs}x{threads}" not in sys.argv[3:]:
-            continue
-        os.environ.update(GIONG_TIEN_TRINH=str(procs), SONG_SONG=str(threads))
+    for way in sys.argv[3:] or ["1x4", "1x8", "1x12", "3x4"]:  # số tiến trình x số luồng mỗi tiến trình
+        procs, threads = map(int, way.split("x"))
+        os.environ.update(GIONG_TIEN_TRINH=str(procs), GIONG_LUONG=str(threads))
         shutil.rmtree(sys.argv[1], ignore_errors=True)
         t = time.time()
         giong_that.read_story(story, "quangminh", os.path.abspath(sys.argv[1]))

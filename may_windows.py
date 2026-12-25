@@ -30,8 +30,10 @@ from kho import FileDict
 HERE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("MAY_DIR") or HERE.parent)
 ASSETS, WORK, CONF = ROOT / "kho", ROOT / "viec", ROOT / "may.json"
+MEASURED = ROOT / "do-may.json"
 BASE = ROOT / "kho-goc.json"   # kho lúc đồng bộ gần nhất, để biết trên máy này có gì mới
 WIN = os.name == "nt"
+NICE = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if WIN else {"start_new_session": True}
 STORES = ("chars", "shots")
 UPDATE, REPAIR = 42, 3
 
@@ -274,11 +276,10 @@ class Job:
                "VIDEO_OUT": str(out / "full.mp4"), "MAY_OUT": str(out), **share(self.alone),
                "TELEGRAM_BOT_TOKEN": "vps", "TELEGRAM_CHAT_ID": "vps", "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
                "HF_HOME": str(ROOT / "giong")}
-        nice = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if WIN else {"start_new_session": True}
         with open(self.dir / "log.txt", "w", encoding="utf-8") as log:
             self.step = "đang chuẩn bị"
             self.proc = subprocess.Popen([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env, stdout=log,
-                                         stderr=subprocess.STDOUT, **nice)  # ưu tiên thấp để máy vẫn dùng được việc khác
+                                         stderr=subprocess.STDOUT, **NICE)  # ưu tiên thấp để máy vẫn dùng được việc khác
             if self.gone.is_set():
                 kill(self.proc)
             return self.proc.wait()
@@ -347,30 +348,64 @@ def capacity() -> int:
     return int(read(ROOT / "tuy-chon.json", {}).get("cung_luc") or (2 if (os.cpu_count() or 1) >= 16 else 1))
 
 
+def best(kind: str, default: int) -> int:
+    """Số luồng nhanh nhất theo lần đo trên chính máy này (Measure)."""
+    got = {int(k.split()[1]): v for k, v in read(MEASURED, {}).items() if k.startswith(kind + " ") and v}
+    return min(got, key=got.get) if got else default
+
+
 def share(alone: bool) -> dict:
-    """Số luồng dựng hình và số tiến trình đọc giọng cho một video, ít hơn nếu đang có video khác."""
-    cpu, voice = os.cpu_count() or 4, int(read(ROOT / "tuy-chon.json", {}).get("giong") or 1)
-    return {"SONG_SONG": str(max(2, min(24, cpu * 2 // 3) if alone else min(12, cpu // 3))),
-            "GIONG_TIEN_TRINH": str(voice if alone else max(1, voice // 2)), "GIONG_LUONG": "4" if voice > 1 else ""}
+    """Số luồng dựng hình và đọc giọng cho một video, ít hơn nếu đang có video khác. Thêm luồng chưa chắc nhanh hơn, nên theo số đo."""
+    cpu = os.cpu_count() or 4
+    draw, voice = best("ve", max(2, min(12, cpu * 2 // 3))), best("giong", max(2, min(12, cpu)))
+    return {"SONG_SONG": str(draw if alone else max(2, draw // 2)), "GIONG_LUONG": str(voice if alone else max(2, voice // 2))}
 
 
-def tune():
-    """Lần chạy đầu trên máy nhiều nhân: đo xem chia giọng đọc cho mấy tiến trình thì nhanh nhất, ghi vào tuy-chon.json."""
-    have = read(ROOT / "tuy-chon.json", {})
-    if have.get("giong") or (os.cpu_count() or 1) < 12:
-        return
-    say("Lần chạy đầu: đang đo tốc độ đọc giọng của máy, khoảng 5 phút...")
-    log = ROOT / "do-giong.txt"
-    try:
-        with open(log, "w", encoding="utf-8") as f:
-            subprocess.run([sys.executable, str(HERE / "thu_giong.py"), str(ROOT / "do-giong"), "36", "1x12", "3x4", "6x4", "9x4"], cwd=HERE,
-                           stdout=f, stderr=subprocess.STDOUT, timeout=1800, env={**os.environ, "PYTHONUTF8": "1", "HF_HOME": str(ROOT / "giong")})
-    except (OSError, subprocess.SubprocessError) as e:
-        say(f"Đo dở dang ({type(e).__name__})")
-    got = re.findall(r"KETQUA giong (\d+) tien trinh x \d+ luong: (\d+)s", log.read_text(encoding="utf-8", errors="replace"))
-    best = min(got, key=lambda x: int(x[1]))[0] if got else "1"
-    write(ROOT / "tuy-chon.json", {**have, "giong": int(best)})
-    say(f"Đo xong: chia giọng đọc cho {best} tiến trình.")
+class Measure:
+    """Lúc rảnh thì đo dần xem máy này đọc giọng và dựng hình nhanh nhất với mấy luồng. Có video là dừng ngay, lần rảnh sau đo tiếp."""
+
+    def __init__(self):
+        many = (os.cpu_count() or 1) >= 12
+        self.todo = [f"giong {n}" for n in (12, 4, 8, 20)] + [f"ve {n}" for n in (12, 6, 20)] if many else []
+        self.proc, self.name, self.since = None, "", 0.0
+        self.log, self.dir = ROOT / "do-may.txt", ROOT / "do-may"
+
+    def stop(self):
+        if self.proc:
+            kill(self.proc)
+            self.proc.wait()
+            self.proc = None
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def step(self):
+        """Gọi mỗi lần hỏi việc mà không có video nào."""
+        done = read(MEASURED, {})
+        if self.proc:
+            if self.proc.poll() is None and time.time() - self.since < 1500:
+                return
+            self.stop()
+            text = self.log.read_text(encoding="utf-8", errors="replace")
+            got = re.search(r"KETQUA .*?(\d+)s cho", text)
+            ok = got and not self.proc_failed(text)
+            done[self.name] = int(got[1]) if ok else 0  # 0: đo hỏng, không đo lại
+            write(MEASURED, done)
+            say(f"Đo máy: {self.name} luồng, {f'{got[1]} giây' if ok else 'không được, xem do-may-loi.txt'}")
+            if not ok:
+                shutil.copyfile(self.log, ROOT / "do-may-loi.txt")
+        name = next((x for x in self.todo if x not in done), None)
+        if not name:
+            return
+        self.name, (kind, n) = name, name.split()
+        env = {**os.environ, "PYTHONUTF8": "1", "HF_HOME": str(ROOT / "giong"), "GIONG_LUONG": n if kind == "giong" else str(best("giong", 12))}
+        cmd = ["thu_giong.py", str(self.dir), "24", f"1x{n}"] if kind == "giong" else ["thu_toc_do.py", str(HERE), str(self.dir), "2d", n, "12"]
+        with open(self.log, "w", encoding="utf-8") as f:
+            self.proc = subprocess.Popen([sys.executable, *cmd], cwd=HERE, env=env, stdout=f, stderr=subprocess.STDOUT, **NICE)
+        self.since = time.time()
+
+    @staticmethod
+    def proc_failed(text: str) -> bool:
+        rc = re.search(r"KETQUA .* rc (\d+)", text)
+        return bool(rc and rc[1] != "0")
 
 
 def work() -> int:
@@ -387,8 +422,8 @@ def work() -> int:
     shutil.rmtree(WORK, ignore_errors=True)
     no_pause()
     store, jobs, version = Store(vps), [], may_phu.code_version()
-    tune()
-    most = capacity()
+    most, measure = capacity(), Measure()
+    measure.stop()
     say(f"Sẵn sàng, làm tối đa {most} video cùng lúc. Cứ để cửa sổ này thu nhỏ, đóng lại là máy ngừng nhận video.")
     down = False
     while True:
@@ -398,6 +433,8 @@ def work() -> int:
             if down:
                 say("Đã nối lại được với VPS.")
             down = False
+            if got.get("update") or got.get("job"):
+                measure.stop()
             if got.get("update"):
                 if jobs:
                     time.sleep(20)
@@ -408,7 +445,10 @@ def work() -> int:
                 jobs.append(Job(vps, store, got["job"], alone=not jobs))
             elif len(jobs) >= most:
                 time.sleep(10)
+            elif not jobs:
+                measure.step()
         except Unpaired:
+            measure.stop()
             for j in jobs:
                 j.gone.set()
                 kill(j.proc)
