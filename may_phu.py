@@ -35,6 +35,7 @@ CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bỏ các chữ dễ nhìn nh
 TRIES = 10                   # nhập sai mã quá số lần này thì phải lấy mã mới
 LOST = 240                   # mất liên lạc quá lâu thì coi như máy phụ đã tắt
 WAIT = 20                    # máy phụ hỏi việc: chưa có thì chờ ngần này giây rồi mới trả lời
+UPDATE_WAIT = 180          # máy phụ có ngần này giây để lên bản mới, quá thì VPS không chờ nó nữa
 PART = 16 * 1024 * 1024      # Cloudflare chỉ nhận mỗi lần tối đa 100 MB
 MAX_FILE = 4 * 1024 ** 3
 SKIP = {".lock", ".tmp", ".part", ".pkl"}
@@ -126,6 +127,7 @@ class Helper:
         self.code, self.code_until, self.tries = "", 0.0, 0
         self.seen, self.free = 0.0, 0      # lần gọi gần nhất, máy phụ còn nhận thêm được mấy video
         self.version = code_version()
+        self.born, self.old_since = time.time(), 0.0  # old_since: máy phụ bắt đầu chạy khác bản với VPS từ lúc nào
         self.cache = {}
         self.cache_lock, self.up_lock = threading.Lock(), threading.Lock()
         self.told = ("", 0.0)
@@ -139,6 +141,22 @@ class Helper:
     @property
     def online(self) -> bool:
         return self.paired and time.time() - self.seen < WAIT + 25
+
+    @property
+    def ready(self) -> bool:
+        """Có đáng nhường việc cho máy phụ không. Vừa khởi động lại hoặc máy phụ đang lên bản mới thì chờ một lát."""
+        now = time.time()
+        if self.old_since:
+            return self.online and now - self.old_since < UPDATE_WAIT
+        return self.online or (self.paired and not self.seen and now - self.born < 90)
+
+    @property
+    def status(self) -> str:
+        if not self.online:
+            return "đang tắt hoặc mất mạng, VPS làm tất cả"
+        if self.old_since:
+            return "đang bật, đang lên bản mới" if self.ready else "đang bật nhưng chưa lên được bản mới nên chưa nhận video, VPS làm tất cả"
+        return "đang bật và nhận video cùng VPS"
 
     @property
     def name(self) -> str:
@@ -220,8 +238,9 @@ class Helper:
         """Máy phụ hỏi việc. q: version, free (còn làm thêm được mấy video), have (các video đang làm)."""
         b = self.b
         if q.get("version") != self.version:
-            self.free = 0
+            self.free, self.old_since = 0, self.old_since or time.time()
             return {"update": self.version}
+        self.old_since = 0.0
         have = {str(x) for x in q.get("have") or []}
         end = time.time() + WAIT
         with b.cv:
