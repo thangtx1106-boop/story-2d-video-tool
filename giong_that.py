@@ -272,7 +272,7 @@ def main(task: str):
 
     with open(task, encoding="utf-8") as f:
         lines = [x for x in json.load(f) if x["text"]]
-    cores = int(os.environ.get("SONG_SONG") or 0) or os.cpu_count() or 1
+    cores = int(os.environ.get("GIONG_LUONG") or os.environ.get("SONG_SONG") or 0) or os.cpu_count() or 1
     t0 = time.time()
     tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=min(2, cores))
     print(f"Giọng ZeroTTS: nạp xong sau {time.time() - t0:.0f}s", flush=True)

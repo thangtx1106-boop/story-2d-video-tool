@@ -135,7 +135,8 @@ goto lap
 
     Buoc '4/4 Ghép với VPS'
     while ($true) {
-        $ma = Read-Host (KhongDau 'Dán mã bot gửi trong Telegram (lệnh /maytinh) rồi bấm Enter')
+        if ($env:MAY_MA) { $ma = $env:MAY_MA; $env:MAY_MA = '' }
+        else { $ma = Read-Host (KhongDau 'Dán mã bot gửi trong Telegram (lệnh /maytinh) rồi bấm Enter') }
         if (-not $ma.Trim()) { continue }
         & "$dir\chay.cmd" ghep $ma.Trim()
         if ($LASTEXITCODE -eq 0) { break }

@@ -1169,9 +1169,8 @@ class Bot:
             return
         self.say("Cho máy Windows ở nhà cùng làm video:\n\n"
                  "1. Trên máy đó, bấm nút Start, gõ <b>powershell</b> rồi bấm Enter.\n"
-                 f"2. Dán dòng này vào, bấm Enter:\n<code>{html.escape(may_phu.INSTALL)}</code>\n\n"
-                 f"3. Khi máy hỏi mã, dán dòng này:\n<code>{h.new_code(self.web.url)}</code>\n\n"
-                 "Mã dùng được một lần, trong 1 giờ. Đừng gửi mã cho người khác.", parse_mode="HTML")
+                 f"2. Dán dòng này vào, bấm Enter:\n<code>{html.escape(may_phu.INSTALL.format(h.new_code(self.web.url)), quote=False)}</code>\n\n"
+                 "Máy tự cài rồi tự nhận video. Dòng trên có mã riêng của bạn, dùng được một lần trong 1 giờ, đừng gửi cho người khác.", parse_mode="HTML")
 
     def running(self) -> list:
         """Mọi video đang làm, trên cả hai máy."""

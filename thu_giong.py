@@ -14,12 +14,12 @@ T = ["Sáng thứ hai, Minh bước vào văn phòng và thấy bàn làm việc
 if __name__ == "__main__":
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 48
     story = {"characters": [], "shots": [{"voice_text": T[i % 4], "emotion": "normal"} for i in range(n)]}
-    for procs, threads in ((1, 12), (3, 4), (6, 4), (9, 4), (9, 2), (12, 2)):
+    for procs, threads in ((1, 12), (3, 4), (6, 4), (9, 4), (12, 2)):
         if len(sys.argv) > 3 and f"{procs}x{threads}" not in sys.argv[3:]:
             continue
         os.environ.update(GIONG_TIEN_TRINH=str(procs), SONG_SONG=str(threads))
         shutil.rmtree(sys.argv[1], ignore_errors=True)
         t = time.time()
-        giong_that.read_story(story, "quangminh", sys.argv[1])
+        giong_that.read_story(story, "quangminh", os.path.abspath(sys.argv[1]))
         print(f"KETQUA giong {procs} tien trinh x {threads} luong: {time.time() - t:.0f}s cho {n} cau", flush=True)
     shutil.rmtree(sys.argv[1], ignore_errors=True)

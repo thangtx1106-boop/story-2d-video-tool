@@ -10,6 +10,7 @@ import atexit
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -217,9 +218,9 @@ def awake(on: bool):
 
 
 class Job:
-    def __init__(self, vps: Vps, store: Store, job: dict, cores: int, alone: bool):
+    def __init__(self, vps: Vps, store: Store, job: dict, alone: bool):
         self.vps, self.store, self.vid, self.env, self.script = vps, store, job["vid"], job["env"], job["script"]
-        self.title, self.cores, self.alone = job["script"]["title"], cores, alone
+        self.title, self.alone = job["script"]["title"], alone
         self.dir = WORK / self.vid
         self.proc, self.step, self.msgs, self.sending = None, "đang chép nhân vật và tranh về máy", [], False
         self.gone, self.over = threading.Event(), threading.Event()
@@ -260,7 +261,7 @@ class Job:
         (self.dir / "script.json").write_text(json.dumps(self.script, ensure_ascii=False), encoding="utf-8")
         env = {**os.environ, **self.env, "ASSETS": str(ASSETS), "SCRIPT_FILE": str(self.dir / "script.json"),
                "TMPDIR": str(self.dir / "tmp"), "TEMP": str(self.dir / "tmp"), "TMP": str(self.dir / "tmp"),
-               "VIDEO_OUT": str(out / "full.mp4"), "MAY_OUT": str(out), "SONG_SONG": str(self.cores),
+               "VIDEO_OUT": str(out / "full.mp4"), "MAY_OUT": str(out), **share(self.alone),
                "TELEGRAM_BOT_TOKEN": "vps", "TELEGRAM_CHAT_ID": "vps", "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
                "HF_HOME": str(ROOT / "giong")}
         nice = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if WIN else {"start_new_session": True}
@@ -331,11 +332,35 @@ def update(vps: Vps, version: str):
     (ROOT / "ban-moi.txt").write_text(version)  # chay.cmd thấy file này mới đổi thư mục
 
 
-def capacity() -> tuple:
-    """(làm mấy video cùng lúc, mỗi video dùng mấy luồng), theo số nhân và RAM của máy."""
-    cpu = os.cpu_count() or 4
-    n = int(read(ROOT / "tuy-chon.json", {}).get("cung_luc") or max(1, min(3, cpu // 12)))
-    return n, max(2, min(16, cpu // n))
+def capacity() -> int:
+    """Làm mấy video cùng lúc. Video đầu tiên đã dùng gần hết các nhân, nên nhiều hơn 2 thì cái nào cũng chậm."""
+    return int(read(ROOT / "tuy-chon.json", {}).get("cung_luc") or (2 if (os.cpu_count() or 1) >= 16 else 1))
+
+
+def share(alone: bool) -> dict:
+    """Số luồng dựng hình và số tiến trình đọc giọng cho một video, ít hơn nếu đang có video khác."""
+    cpu, voice = os.cpu_count() or 4, int(read(ROOT / "tuy-chon.json", {}).get("giong") or 1)
+    return {"SONG_SONG": str(max(2, min(24, cpu * 2 // 3) if alone else min(12, cpu // 3))),
+            "GIONG_TIEN_TRINH": str(voice if alone else max(1, voice // 2)), "GIONG_LUONG": "4" if voice > 1 else ""}
+
+
+def tune():
+    """Lần chạy đầu trên máy nhiều nhân: đo xem chia giọng đọc cho mấy tiến trình thì nhanh nhất, ghi vào tuy-chon.json."""
+    have = read(ROOT / "tuy-chon.json", {})
+    if have.get("giong") or (os.cpu_count() or 1) < 12:
+        return
+    say("Lần chạy đầu: đang đo tốc độ đọc giọng của máy, khoảng 5 phút...")
+    log = ROOT / "do-giong.txt"
+    try:
+        with open(log, "w", encoding="utf-8") as f:
+            subprocess.run([sys.executable, str(HERE / "thu_giong.py"), str(ROOT / "do-giong"), "36", "1x12", "3x4", "6x4", "9x4"], cwd=HERE,
+                           stdout=f, stderr=subprocess.STDOUT, timeout=1800, env={**os.environ, "PYTHONUTF8": "1", "HF_HOME": str(ROOT / "giong")})
+    except (OSError, subprocess.SubprocessError) as e:
+        say(f"Đo dở dang ({type(e).__name__})")
+    got = re.findall(r"KETQUA giong (\d+) tien trinh x \d+ luong: (\d+)s", log.read_text(encoding="utf-8", errors="replace"))
+    best = min(got, key=lambda x: int(x[1]))[0] if got else "1"
+    write(ROOT / "tuy-chon.json", {**have, "giong": int(best)})
+    say(f"Đo xong: chia giọng đọc cho {best} tiến trình.")
 
 
 def work() -> int:
@@ -352,7 +377,8 @@ def work() -> int:
     shutil.rmtree(WORK, ignore_errors=True)
     no_pause()
     store, jobs, version = Store(vps), [], may_phu.code_version()
-    most, cores = capacity()
+    tune()
+    most = capacity()
     say(f"Sẵn sàng, làm tối đa {most} video cùng lúc. Cứ để cửa sổ này thu nhỏ, đóng lại là máy ngừng nhận video.")
     down = False
     while True:
@@ -369,7 +395,7 @@ def work() -> int:
                 update(vps, got["update"])
                 return UPDATE
             if got.get("job"):
-                jobs.append(Job(vps, store, got["job"], cores, alone=not jobs))
+                jobs.append(Job(vps, store, got["job"], alone=not jobs))
             elif len(jobs) >= most:
                 time.sleep(10)
         except Unpaired:

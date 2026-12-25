@@ -28,7 +28,7 @@ from kho import FileDict
 
 HERE = Path(__file__).resolve().parent
 NTFY = os.environ.get("NTFY") or "https://ntfy.sh"
-INSTALL = ("irm https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/"
+INSTALL = ("$env:MAY_MA='{}'; irm https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/"
            "claude/project-thread-xqaawd/install-windows.ps1 | iex")
 CODE_TTL = 3600
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bỏ các chữ dễ nhìn nhầm
