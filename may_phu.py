@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
+import doi_thu
 from kho import FileDict
 
 HERE = Path(__file__).resolve().parent
@@ -129,6 +130,7 @@ class Helper:
         self.cache = {}
         self.cache_lock, self.up_lock = threading.Lock(), threading.Lock()
         self.told = ("", 0.0)
+        self.reads = {}                    # video YouTube nhờ máy phụ đọc lời: {mã video: {"given", "res"}}
 
     # --- ghép máy ----------------------------------------------------------
 
@@ -230,8 +232,14 @@ class Helper:
                     self.release(vid)
             self.free = max(0, min(8, int(q.get("free") or 0)))
             b.cv.notify_all()
-            while self.free:
+            while True:
                 self.seen = time.time()
+                vid = next((k for k, x in self.reads.items() if not x["given"]), None)
+                if vid:
+                    self.reads[vid]["given"] = True
+                    return {"read": vid}
+                if not self.free:
+                    break
                 job = b.next_job(helper=True)
                 if job:
                     vid, started = b.new_vid()
@@ -247,6 +255,29 @@ class Helper:
                 if left <= 0:
                     break
                 b.cv.wait(left)
+        return {}
+
+    def read(self, vid: str, still, wait: float = 120) -> dict:
+        """Nhờ máy phụ đọc lời kể một video YouTube: mạng nhà không bị chặn như mạng máy chủ. Rỗng nếu không nhờ được."""
+        if not self.online:
+            return {}
+        end, x = time.time() + wait, {"given": False, "res": {}}
+        with self.b.cv:
+            self.reads[vid] = x
+            self.b.cv.notify_all()
+            while not x["res"] and time.time() < end and still():
+                self.b.cv.wait(2)
+            self.reads.pop(vid, None)
+        return x["res"]
+
+    def read_done(self, q: dict) -> dict:
+        with self.b.cv:
+            x = self.reads.get(str(q.get("vid")))
+            if x:
+                text = lambda k, n: str(q.get(k) or "")[:n]  # noqa: E731
+                x["res"] = {"ok": bool(q.get("ok")), "error": text("error", 300), "title": text("title", 200), "channel": text("channel", 100),
+                            "seconds": int(q.get("seconds") or 0), "text": text("text", doi_thu.TEXT_MAX + 100)}
+                self.b.cv.notify_all()
         return {}
 
     def beat(self, q: dict) -> dict:
@@ -385,7 +416,7 @@ class Helper:
             if u.path == "/may/xong":
                 h.json({"go": self.finish(str(d.get("vid")), int(d.get("rc") or 0), d.get("chat"))})
                 return
-            act = {"/may/ghep": self.pair, "/may/viec": self.take, "/may/bao": self.beat, "/may/kho": lambda _: self.store(),
+            act = {"/may/ghep": self.pair, "/may/viec": self.take, "/may/bao": self.beat, "/may/doc": self.read_done, "/may/kho": lambda _: self.store(),
                    "/may/gop": self.merge}.get(u.path)
             if not act:
                 raise Denied("Không có", 404)

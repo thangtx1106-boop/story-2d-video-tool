@@ -25,6 +25,10 @@ on:
         description: "Thử video dài 10, 15, 20 phút hoặc truyện audio 30, 45, 60 phút: không vẽ ảnh, không gửi Telegram"
         required: false
         default: ""
+      thu_viet_lai:
+        description: "Thử viết lại từ video YouTube: link video, hoặc mau (lời mẫu). Chỉ in kịch bản, không làm video"
+        required: false
+        default: ""
 
 concurrency:
   group: make-video
@@ -45,7 +49,7 @@ jobs:
           sudo mkdir -p /usr/share/fonts/truetype/bvp
           sudo curl -sL -o /usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf \
             https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf || true
-          pip install -q modal openai edge-tts pillow requests numpy opencv-python-headless skia-python "fastapi[standard]"
+          pip install -q modal openai edge-tts "yt-dlp[default]" pillow requests numpy opencv-python-headless skia-python "fastapi[standard]"
       - name: Lấy kho nhân vật/nền đã lưu
         uses: actions/cache/restore@v4
         with:
@@ -59,6 +63,7 @@ jobs:
           PREVIEW: ${{ inputs.preview }}
           PYTHONUNBUFFERED: "1"
           TEST_LONG: ${{ inputs.thu_dai }}
+          TEST_REWRITE: ${{ inputs.thu_viet_lai }}
           GIONG: ${{ inputs.giong }}
           TEST_TP_VOICE: ${{ github.event_name == 'push' && 'yes' || 'no' }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}

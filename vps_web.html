@@ -48,6 +48,7 @@ nav button{flex:1 1 auto;padding:11px 2px;border:0;border-radius:0;background:no
 nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px;margin-left:5px}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:488px;background:#fff;color:#111;border-radius:12px;padding:12px 14px;font-size:15px;z-index:3}
 details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2px}
+#src summary,#a-src summary{color:var(--txt);font-size:15px;font-weight:600}
 </style></head><body>
 <main id="app" hidden>
   <div id="job"></div>
@@ -57,6 +58,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
       <label class="lb" for="text">Chủ đề / nội dung câu chuyện</label>
       <textarea id="text" maxlength="6000" placeholder="VD: Cô công nhân bị tổ trưởng chèn ép, cuối tháng phát hiện ra sự thật bất ngờ..."></textarea>
       <button class="sec" id="b-ideas" style="width:100%;margin-top:8px">Chưa có ý? Gợi ý 5 ý tưởng</button>
+      <div id="src"></div>
       <div id="opts" style="padding-top:14px"></div>
     </div>
     <div class="card"><div id="chars"></div>
@@ -85,6 +87,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
       <label class="lb" for="a-text">Truyện kể về gì?</label>
       <textarea id="a-text" maxlength="6000" placeholder="VD: Cô gái mang chiếc đồng hồ của mẹ đi sửa, thợ đồng hồ nói đã chờ nó hai mươi bảy năm..."></textarea>
       <button class="sec" id="a-ideas" style="width:100%;margin-top:8px">Chưa có ý? Gợi ý 5 ý tưởng</button>
+      <div id="a-src"></div>
       <div id="a-opts" style="padding-top:14px"></div>
     </div>
     <div class="g"><button class="pri" id="a-write">Viết truyện cho mình duyệt</button><button class="sec" id="a-auto">Làm video luôn, khỏi duyệt</button></div>
@@ -254,6 +257,20 @@ function list(box,items,make,empty){
     els.forEach((e,i)=>{if(box.children[i]!==e)box.insertBefore(e,box.children[i]||null)})}
   els.forEach(e=>{if(e._scroll){e._scroll[0].scrollTop=e._scroll[1];delete e._scroll}});
 }
+// --- viết lại từ video YouTube của kênh khác, dùng ở mục Tạo mới và mục Audio
+const SRC={};   // chữ trong hai ô, theo mục: {link, text, mode}
+function drawSource(box,k){
+  const s=SRC[k]=SRC[k]||{link:"",text:"",mode:"giu"};
+  const link=h("input",{type:"url",inputmode:"url","aria-label":"Link video YouTube",placeholder:"https://youtu.be/...",autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>{s.link=e.target.value}});link.value=s.link;
+  const text=h("textarea",{class:"s","aria-label":"Lời kể của video",maxlength:30000,placeholder:"Chỉ cần khi video không có phụ đề",oninput:e=>{s.text=e.target.value}});text.value=s.text;
+  $(box).replaceChildren(fold("src"+k,"Viết lại từ video YouTube của kênh khác",h("div",{},
+    h("span",{class:"lb"},"Link video"),link,h("span",{class:"lb"},"Viết lại thế nào"),
+    seg(Object.entries(S.modes).map(([v,t])=>[v,t.replace(/, (.*)$/," ($1)")]),s.mode,v=>{s.mode=v;drawSource(box,k)},"g2"),
+    h("p",{class:"hint"},"Máy đọc lời kể của video, rút dàn ý rồi viết kịch bản mới, không chép câu chữ gốc. Muốn đổi gì thì ghi vào ô phía trên."),
+    h("span",{class:"lb"},"Hoặc dán lời kể của video"),text)));
+}
+const hasSource=k=>!!(SRC[k]&&(SRC[k].link.trim()||SRC[k].text.trim()));
+function clearSource(box,k){delete SRC[k];OPEN.delete("src"+k);drawSource(box,k)}
 const BUSY={ideas:"Đang nghĩ ý tưởng, khoảng 1-2 phút...",edit:"Đang sửa kịch bản, khoảng 1-2 phút..."};
 function draftCard(d){
   const mine=o=>d.n in LABEL?Object.assign({},o,{label:LABEL[d.n]}):o;
@@ -268,7 +285,7 @@ function draftCard(d){
   head(d.stage==="script"?d.title:short);
   if(d.note)c.append(h("p",{class:"warn"},d.note));
   if(d.busy){
-    c.append(h("div",{class:"busy"},BUSY[d.busy]||(d.opts.length in S.audio?"Đang viết truyện audio từng phần, khoảng 10-25 phút...":+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
+    c.append(h("div",{class:"busy"},d.source&&!d.source.ready?"Đang đọc lời kể của video, khoảng 1 phút...":BUSY[d.busy]||(d.opts.length in S.audio?"Đang viết truyện audio từng phần, khoảng 10-25 phút...":+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
       h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn."),h("button",{class:"link",onclick:()=>go("stop")},"Dừng"));
     return c}
   const more=(parts,auto)=>{const b=h("div");swap(b,optsUI(d.opts,setOpts,parts,auto));return b};
@@ -524,13 +541,14 @@ function drawAudio(){
 }
 function createAudio(action){
   const text=$("a-text").value.trim();
-  if(!text&&action!=="ideas"){toast("Bạn ghi truyện kể về gì trước nhé.");return $("a-text").focus()}
-  act("api/new",{action,text,opts:AOPTS},()=>{$("a-text").value="";show("drafts")});
+  if(!text&&!hasSource("audio")&&action!=="ideas"){toast("Bạn ghi truyện kể về gì hoặc dán link video trước nhé.");return $("a-text").focus()}
+  act("api/new",{action,text,opts:AOPTS,source:SRC.audio},()=>{$("a-text").value="";clearSource("a-src","audio");show("drafts")});
 }
 $("a-write").onclick=()=>createAudio("write");$("a-ideas").onclick=()=>createAudio("ideas");
-$("a-auto").onclick=async()=>{if(!$("a-text").value.trim()||await ask("Làm luôn không cần đọc duyệt? Máy sẽ bận 1-3 tiếng."))createAudio("auto")};
-let optKey="";
-function drawOnce(){const k=JSON.stringify([S.chars,S.musics,S.bgs]);if(k!==optKey){optKey=k;drawOpts();drawAudio()}}
+$("a-auto").onclick=async()=>{if(!$("a-text").value.trim()&&!hasSource("audio")||await ask("Làm luôn không cần đọc duyệt? Máy sẽ bận 1-3 tiếng."))createAudio("auto")};
+let optKey="",srcDrawn=false;
+function drawOnce(){if(!srcDrawn){srcDrawn=true;drawSource("src","new");drawSource("a-src","audio")}
+  const k=JSON.stringify([S.chars,S.musics,S.bgs]);if(k!==optKey){optKey=k;drawOpts();drawAudio()}}
 function show(p){
   tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===p;b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=!on}
   scrollTo(0,0);
@@ -538,11 +556,11 @@ function show(p){
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.p));
 function create(action){
   const text=$("text").value.trim();
-  if(!text&&action!=="ideas"){toast("Bạn nhập ý tưởng trước nhé.");return $("text").focus()}
-  act("api/new",{action,text,opts:OPTS},()=>{$("text").value="";OPTS.label="";drawOpts();show("drafts")});
+  if(!text&&!hasSource("new")&&action!=="ideas"){toast("Bạn nhập ý tưởng hoặc dán link video trước nhé.");return $("text").focus()}
+  act("api/new",{action,text,opts:OPTS,source:SRC.new},()=>{$("text").value="";clearSource("src","new");OPTS.label="";drawOpts();show("drafts")});
 }
 $("b-write").onclick=()=>create("write");$("b-ideas").onclick=()=>create("ideas");
-$("b-auto").onclick=async()=>{if(!$("text").value.trim()||await ask("Làm luôn không cần duyệt kịch bản? Tiền vẽ ảnh sẽ được tính ngay khi làm."))create("auto")};
+$("b-auto").onclick=async()=>{if(!$("text").value.trim()&&!hasSource("new")||await ask("Làm luôn không cần duyệt kịch bản? Tiền vẽ ảnh sẽ được tính ngay khi làm."))create("auto")};
 (async()=>{
   try{await login();take(await api("api/state",{v:""}));$("gate").hidden=true;$("app").hidden=$("nav").hidden=false;show(new URLSearchParams(location.search).get("p")==="videos"?"videos":"new");refresh()}
   catch(e){$("gate").textContent=e.message}

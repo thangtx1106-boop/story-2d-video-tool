@@ -2,7 +2,7 @@
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
-Vào: {"task": "ideas" | "write" | "edit" | "post" | "remember" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
+Vào: {"task": "source" | "ideas" | "write" | "edit" | "post" | "remember" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
 Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Chỉ ba việc cuối (thêm nhân vật,
 thêm ảnh nền của người dùng, xoá) mới ghi vào kho nhân vật/tranh.
 """
@@ -20,6 +20,7 @@ from pathlib import Path
 
 import app
 import audio_story
+import doi_thu
 import local_run
 import stick_story
 from stories import episode, script_text
@@ -318,6 +319,29 @@ def describe(story: dict, picked: list) -> dict:
             "new_images": app.count_new_images(story)}
 
 
+def source(t: dict) -> dict:
+    """Đọc lời kể của một video YouTube. retry: máy ở mạng khác có thể đọc được."""
+    try:
+        return {"ok": True, **doi_thu.fetch(t["vid"])}
+    except doi_thu.SourceError as e:
+        return {"ok": False, "error": str(e), "retry": e.retry}
+
+
+def from_source(t: dict, work) -> dict:
+    """Nháp viết lại từ video có sẵn: rút dàn ý (một lần), rồi viết theo dàn ý đó thay cho ý tưởng."""
+    src = t.get("source")
+    if not src:
+        return work(t)
+    src = {**src, "brief": src.get("brief") or doi_thu.brief(src, lambda s, u: ask_json(s, u, temperature=0.4))}
+    if t["task"] == "ideas":
+        src["mode"] = "moi"
+    res = work({**t, "topic": doi_thu.topic(src)})
+    res["brief"] = src["brief"]
+    if res.get("script"):
+        res["shared"] = doi_thu.shared_lines(res["script"]["shots"], src["text"])
+    return res
+
+
 def ideas(t: dict) -> dict:
     old = "\nĐã gợi ý rồi, đừng lặp lại: " + "; ".join(t["avoid"]) if t.get("avoid") else ""
     if t.get("series") is not None:
@@ -515,7 +539,7 @@ def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"ideas": ideas, "write": write, "edit": edit, "post": post, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
+        res = {"source": source, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:
