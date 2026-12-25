@@ -333,9 +333,7 @@ def from_source(t: dict, work) -> dict:
     if not src:
         return work(t)
     src = {**src, "brief": src.get("brief") or doi_thu.brief(src, lambda s, u: ask_json(s, u, temperature=0.4))}
-    if t["task"] == "ideas":
-        src["mode"] = "moi"
-    res = work({**t, "topic": doi_thu.topic(src)})
+    res = work({**t, "topic": doi_thu.learn_hint(src) if t["task"] == "ideas" else doi_thu.topic(src, ask_json)})
     res["brief"] = src["brief"]
     if res.get("script"):
         res["shared"] = doi_thu.shared_lines(res["script"]["shots"], src["text"])

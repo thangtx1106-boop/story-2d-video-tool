@@ -374,12 +374,12 @@ def check_rewrite(job, link: str):
     if not src["text"]:
         src.update(doi_thu.fetch(src["vid"]))
         print(f"Đã đọc: {src['title']} ({src['channel']}), {src['seconds']} giây, {len(src['text'])} chữ")
-    for mode, length in (("giu", "vua"), ("moi", "ngan"), ("giu", "30")):
+    for mode, length in (("giu", "vua"), ("moi", "vua"), *((("giu", "30"),) if os.environ.get("TEST_LONG") else ())):
         t0 = time.time()
         r = story_task.from_source({"task": "write", "length": length, "style": "que", "source": {**src, "mode": mode}}, story_task.write)
         src["brief"] = r["brief"]
         if mode == "giu" and length == "vua":
-            print("DÀN Ý:\n" + r["brief"])
+            print("DÀN Ý:", r["brief"])
         shots = r["script"]["shots"]
         print(f"\n{doi_thu.MODES[mode]}, {length}: \"{r['script']['title']}\", {len(shots)} câu, {time.time() - t0:.0f}s, câu trùng lời gốc: {r['shared']}")
         print("\n".join(s["text"] for s in shots[:60]))
