@@ -4880,10 +4880,36 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list
 STORY_TAIL, STORY_XFADE = 0.25, 0.06  # giây: phần đệm sau mỗi câu, độ dài chuyển cảnh
 
 
+def build_shot(job: tuple) -> tuple:
+    """Dựng clip cho một câu. Nằm ngoài render_story để chạy được trong tiến trình riêng."""
+    (i, kind, src, cast), sc, voice_words, adur, total, sdir, marks, first = job
+    audio = os.path.join(sdir, "voice.mp3")
+    dur = adur + STORY_TAIL
+    env = audio_envelope(audio)
+    words = pick_words(sc["voice_text"], voice_words, env, adur)
+    overlay = StoryOverlay(sc, words, dur)
+    if kind == "scene":
+        scn = {**sc, "overlay_text": "", "time_label": "", "location": "", "dark": False}
+        r = SceneRenderer(src, "van_phong", scn, i, total, cast[0]["tag"], words, dur, None, env, None, cast)
+        r.overlay = overlay
+        sfx_ = [(te, k) for te, k, _, _ in r.events]
+    else:
+        img = src if not isinstance(src, (str, Path)) else Image.open(src).convert("RGB")
+        if img.size != (W, H):
+            img = fit_cover(img, W, H)
+        r = ShotRenderer(img, sc, dur, i, overlay)
+        n_words = max(1, len(sc["voice_text"].split()))
+        sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
+                for wi, k in sc["event_marks"]]
+    clip = os.path.join(sdir, "clip.mp4")
+    build_scene_video(r, audio, clip, dur, marks, first)
+    return clip, sfx_, kind, dur
+
+
 def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
                  music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None,
                  music_pick: str = "", label: str = "", label_pos: str = "tl") -> str:
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
     shots = story["shots"]
     places = places or {}
@@ -4927,36 +4953,13 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
             at += n - overlap(ns, STORY_XFADE)
         at += overlap(ns, STORY_XFADE)  # hết phần thì nối thẳng, không chồng
 
-    def build(job):
-        i, kind, src, cast = job
-        sc = shots[i]
-        sdir = os.path.join(workdir, f"shot_{i:02d}")
-        audio = os.path.join(sdir, "voice.mp3")
-        adur = adurs[i]
-        dur = adur + STORY_TAIL
-        env = audio_envelope(audio)
-        words = pick_words(sc["voice_text"], voices[i], env, adur)
-        overlay = StoryOverlay(sc, words, dur)
-        if kind == "scene":
-            scn = {**sc, "overlay_text": "", "time_label": "", "location": "", "dark": False}
-            r = SceneRenderer(src, "van_phong", scn, i, len(shots), cast[0]["tag"], words, dur, None, env, None, cast)
-            r.overlay = overlay
-            sfx_ = [(te, k) for te, k, _, _ in r.events]
-        else:
-            img = src if not isinstance(src, (str, Path)) else Image.open(src).convert("RGB")
-            if img.size != (W, H):
-                img = fit_cover(img, W, H)
-            r = ShotRenderer(img, sc, dur, i, overlay)
-            n_words = max(1, len(sc["voice_text"].split()))
-            sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
-                    for wi, k in sc["event_marks"]]
-        clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(r, audio, clip, dur, marks, firsts[i])
-        return clip, sfx_, kind, dur
-
     clips, emos, sfx = [], [], []
-    with ThreadPoolExecutor(max_workers=max(3, parallel())) as ex:  # dựng nhiều câu cùng lúc
-        for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build, jobs)):
+    tasks = [(job, shots[i], voices[i], adurs[i], len(shots), os.path.join(workdir, f"shot_{i:02d}"), marks, firsts[i])
+             for job in jobs for i in job[:1]]
+    # máy nhiều nhân: mỗi câu một tiến trình, vì các luồng Python phải thay nhau vẽ. VPS ít RAM nên vẫn dùng luồng.
+    pool = ProcessPoolExecutor if os.environ.get("SONG_SONG") and parallel() > 4 else ThreadPoolExecutor
+    with pool(max_workers=max(3, parallel())) as ex:  # dựng nhiều câu cùng lúc
+        for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build_shot, tasks)):
             clips.append(clip)
             sfx.append(sfx_)
             emos.append(shots[i]["emotion"])
