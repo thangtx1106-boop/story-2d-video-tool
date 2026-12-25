@@ -43,7 +43,7 @@ Nhắn `/maytinh` cho bot rồi dán dòng bot gửi vào PowerShell trên máy 
 - Máy Windows tắt hoặc mất mạng quá 4 phút thì video đang làm được làm lại từ đầu, bạn không cần đặt lại.
 - Kho nhân vật, tranh, nhạc, logo được chép qua lại, ảnh vẽ ở máy nào thì máy kia cũng dùng được.
 - Máy Windows không lưu key: key vẽ ảnh đi kèm từng việc. Nó chỉ gọi ra ngoài tới địa chỉ web của VPS, kèm mã bí mật riêng. Địa chỉ đổi thì VPS để lại địa chỉ mới, đã mã hoá, trên [ntfy.sh](https://ntfy.sh).
-- Máy Windows tự lấy đúng bản đang chạy trên VPS, chỉ cần cập nhật VPS. Muốn đổi số video làm cùng lúc: tạo `tuy-chon.json` trong thư mục cài, ví dụ `{"cung_luc": 2}`. Lần chạy đầu máy tự đo và ghi thêm `"giong"` (số tiến trình đọc giọng). Log của video gần nhất: `log-video-gan-nhat.txt`.
+- Máy Windows tự lấy đúng bản đang chạy trên VPS, chỉ cần cập nhật VPS. Muốn đổi số video làm cùng lúc: tạo `tuy-chon.json` trong thư mục cài, ví dụ `{"cung_luc": 2}`. Lúc rảnh máy tự đo xem mấy luồng thì nhanh nhất, ghi vào `do-may.json` (xoá file này để đo lại). Log của video gần nhất: `log-video-gan-nhat.txt`.
 - Đo tốc độ một máy: `python thu_toc_do.py`.
 
 ## Truyện audio 30-60 phút cho YouTube
