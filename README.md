@@ -35,6 +35,17 @@ Bộ cài hỏi token Modal để chép key và nhân vật đã lưu (không c�
 - **Nhân vật cử động thật** (`puppet.py`): tool tự tìm vai, khuỷu, hông, gối trong ảnh nhân vật đã vẽ rồi gắn khớp, nên đi, chạy, nhảy mừng, vẫy tay, chỉ tay, gật đầu, lắc đầu, nhún vai, gãi đầu, run sợ, chớp mắt, nhép miệng đều theo lời kể mà không vẽ thêm ảnh. Ảnh nào không tìm được khớp (váy dài, tóc che tay) thì phần đó chỉ uốn nhẹ. Đặt biến môi trường `NO_PUPPET=1` để quay về cách cũ.
 - Xem log: `journalctl -u story-video -n 50`, `tail /opt/story-video/data/last_job.log`. Key nằm trong `/opt/story-video/data/keys.json` (chỉ tài khoản chạy tool đọc được). VPS không mở cổng nào, giao diện web cũng đi qua kết nối do VPS gọi ra.
 
+## Máy Windows ở nhà cùng làm video với VPS
+
+Nhắn `/maytinh` cho bot rồi làm theo ba bước (dán một dòng vào PowerShell, dán mã). `install-windows.ps1` cài mọi thứ vào một thư mục `story-video` trên ổ còn trống nhiều nhất, không cần quyền quản trị, rồi tự chạy mỗi khi mở máy.
+
+- VPS vẫn là máy chính (`may_phu.py`): nhận lệnh, viết kịch bản, giữ một hàng chờ chung, gửi video vào chat và đăng bài. Máy Windows (`may_windows.py`) nhận trọn từng video để làm, được nhận trước, và nhận truyện audio trước. VPS làm phần còn lại; máy Windows tắt thì VPS làm hết.
+- Máy Windows tắt hoặc mất mạng quá 4 phút thì video đang làm được làm lại từ đầu, bạn không cần đặt lại.
+- Kho nhân vật, tranh, nhạc, logo được chép qua lại, ảnh vẽ ở máy nào thì máy kia cũng dùng được.
+- Máy Windows không lưu key: key vẽ ảnh đi kèm từng việc. Nó chỉ gọi ra ngoài tới địa chỉ web của VPS, kèm mã bí mật riêng. Địa chỉ đổi thì VPS để lại địa chỉ mới, đã mã hoá, trên [ntfy.sh](https://ntfy.sh).
+- Máy Windows tự lấy đúng bản đang chạy trên VPS, chỉ cần cập nhật VPS. Muốn đổi số video làm cùng lúc: tạo `tuy-chon.json` trong thư mục cài, ví dụ `{"cung_luc": 2}`. Log của video gần nhất: `log-video-gan-nhat.txt`.
+- Đo tốc độ một máy: `python thu_toc_do.py`.
+
 ## Truyện audio 30-60 phút cho YouTube
 
 Trong app Telegram, mục **Audio**: ghi truyện kể về gì, chọn 30, 45 hoặc 60 phút. `audio_story.py` viết dàn ý rồi viết từng phần
