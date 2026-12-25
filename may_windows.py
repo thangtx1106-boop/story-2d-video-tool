@@ -37,6 +37,13 @@ UPDATE, REPAIR = 42, 3
 
 
 def say(text: str):
+    try:  # nhật ký để xem lại máy làm mỗi bước mất bao lâu
+        log = ROOT / "nhat-ky.txt"
+        old = log.read_bytes()[-100_000:] if log.exists() and log.stat().st_size > 300_000 else None
+        with open(log, "ab" if old is None else "wb") as f:
+            f.write((old or b"") + (time.strftime("%d/%m %H:%M:%S ") + text + "\n").encode())
+    except OSError:
+        pass
     if WIN:  # phông chữ mặc định của cửa sổ cmd không vẽ được nhiều chữ có dấu
         text = "".join(c for c in unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D")) if not unicodedata.combining(c))
     print(time.strftime("%H:%M:%S ") + text, flush=True)
@@ -251,7 +258,10 @@ class Job:
         lines = [x.rstrip("\r\n") for x in lines if x.endswith("\n")]  # dòng cuối có thể mới ghi được một nửa
         self.msgs = [json.loads(x[8:]) for x in lines if x.startswith("TINNHAN ")]
         if not self.sending:
-            self.step = next((x[7:] for x in reversed(lines) if x.startswith("TIENDO ")), self.step)
+            step = next((x[7:] for x in reversed(lines) if x.startswith("TIENDO ")), self.step)
+            if step != self.step:
+                self.step = step
+                say(f"{self.title}: {step}")
 
     def make(self) -> int:
         out = self.dir / "ra"
