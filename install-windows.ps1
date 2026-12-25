@@ -1,7 +1,7 @@
 # Cài máy phụ trên Windows để cùng VPS làm video. Mở PowerShell (không cần quyền quản trị), dán:
 #   irm https://raw.githubusercontent.com/thangtx1106-boop/story-2d-video-tool/claude/project-thread-xqaawd/install-windows.ps1 | iex
 # Chạy lại lệnh này để cài lại hoặc ghép lại. Mọi thứ nằm trong một thư mục, gỡ bằng cách xoá thư mục đó và hai lối tắt.
-# Biến môi trường để thử: MAY_BRANCH (nhánh), MAY_DIR (thư mục cài), MAY_THU=1 (chỉ cài, không ghép, không tạo lối tắt).
+# Biến môi trường để thử: MAY_BRANCH (nhánh), MAY_DIR (thư mục cài), MAY_THU=1 (cài rồi đo tốc độ, không ghép, không tạo lối tắt).
 
 function Install-MayPhu {
     $ErrorActionPreference = 'Stop'
@@ -99,7 +99,18 @@ timeout /t 20 /nobreak >nul
 goto lap
 "@ -replace "`r?`n", "`r`n" | Set-Content "$dir\chay.cmd" -Encoding ASCII
     Remove-Item $tam -Recurse -Force
-    if ($env:MAY_THU) { Buoc 'Cài xong (bản thử).'; return }
+    if ($env:MAY_THU) {
+        Buoc 'Cài xong. Đang làm thử 2 video ngắn để đo tốc độ (lần đầu tải giọng đọc 900 MB, 5-15 phút)...'
+        $env:PATH = "$dir\ffmpeg;$env:PATH"
+        $env:PYTHONUTF8 = '1'; $env:HF_HOME = "$dir\giong"; $env:HF_HUB_DISABLE_XET = '1'
+        $ErrorActionPreference = 'Continue'
+        foreach ($kieu in 'que', '2d') {
+            & $py "$dir\app\thu_toc_do.py" "$dir\app" "$dir\thu\$kieu" $kieu 12 40 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$dir\thu-$kieu.txt" |
+                Select-String 'KETQUA|ZeroTTS|Đã đọc|TIENDO|Error|LỖI|lỗi' | ForEach-Object { Write-Host $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) }
+        }
+        Buoc "Thử xong. Chụp màn hình này gửi mình. Video thử nằm ở $dir\thu"
+        return
+    }
 
     Buoc '4/4 Ghép với VPS'
     while ($true) {
