@@ -291,6 +291,7 @@ class Bot:
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
+        self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
         self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, self.kitchen_sample)
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
@@ -587,6 +588,15 @@ class Bot:
         mid = (cq.get("message") or {}).get("message_id")
         if act == "lg":
             self.on_logo_button(n, arg, mid)
+            return
+        if act == "na":
+            f = self.clips.pop(n, None)
+            if mid:
+                self.strip(mid)
+            if f:
+                threading.Thread(target=self.add_clip, args=(f,), daemon=True).start()
+            elif n != "thoi":
+                self.say("Nút này đã dùng rồi. Bạn gửi lại video nhé.")
             return
         if act == "tt":
             self.continue_video(n)
@@ -1136,13 +1146,13 @@ class Bot:
         with self.cv:
             d["body"] = [i for i in ids if i]
 
-    def send_post(self, script: dict, series=None, vid: str = "") -> dict:
+    def send_post(self, script: dict, series=None, vid: str = "", credit: str = "") -> dict:
         """Nội dung đăng YouTube/TikTok: chạm là chép được."""
         res = self.run_task({"task": "post", "script": script, "series": series})
         if not res.get("ok"):
             print("Không viết được nội dung đăng:", res.get("error"), flush=True)
-            return {}
-        caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
+            return {"credit": credit} if credit else {}
+        caption = (res["description"] + (f"\n{credit}" if credit else "") + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
         if vid and self.youtube.connected and not self.youtube.conf["auto"]:
@@ -1160,7 +1170,7 @@ class Bot:
                  f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n"
                  f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
                  parse_mode="HTML", reply_markup={"inline_keyboard": copy})
-        return {"title": res["title"], "youtube": res["youtube"], "caption": caption}
+        return {"title": res["title"], "youtube": res["youtube"], "caption": caption, **({"credit": credit} if credit else {})}
 
     def enqueue(self, n: str):
         with self.cv:
@@ -1195,8 +1205,10 @@ class Bot:
             self.add_music(msg.get("audio") or msg["document"])
         elif msg and (msg.get("photo") or str((msg.get("document") or {}).get("mime_type")).startswith("image/")):
             self.add_logo(msg["photo"][-1] if msg.get("photo") else msg["document"])  # ảnh cuối là bản to nhất
+        elif msg and (msg.get("video") or str((msg.get("document") or {}).get("mime_type")).startswith("video/")):
+            self.ask_clip(msg.get("video") or msg["document"])
         elif msg:
-            self.say("Mình chỉ đọc được chữ, file nhạc và ảnh logo. Bạn nhắn ý tưởng bằng chữ nhé.")
+            self.say("Mình chỉ đọc được chữ, file nhạc, ảnh logo và video nấu ăn. Bạn nhắn ý tưởng bằng chữ nhé.")
 
     # --- máy phụ ---------------------------------------------------------
 
@@ -1357,6 +1369,34 @@ class Bot:
                 self.save()
             self.after_job(job, vid, self.started, rc, cancelled)
 
+    def ask_clip(self, f: dict):
+        """Video gửi vào chat: hỏi có dùng làm nền nấu ăn không."""
+        if (f.get("file_size") or 0) > 20 * 1024 * 1024:
+            self.say("Video quá 20 MB, Telegram không cho bot tải. Bạn cắt ngắn hoặc gửi bản nhẹ hơn nhé.")
+            return
+        self.seq += 1
+        n = str(self.seq)
+        self.clips[n] = f["file_id"]
+        self.say("Thêm video này vào các đoạn nấu ăn làm nền truyện audio? Chỉ thêm video bạn được phép dùng.",
+                 reply_markup={"inline_keyboard": [[{"text": "Thêm vào nền", "callback_data": f"na:{n}"}, {"text": "Thôi", "callback_data": "na:thoi"}]]})
+
+    def add_clip(self, file_id: str):
+        try:
+            r = tg_call(self.token, "getFile", file_id=file_id)
+            data = requests.get(f"{TG_API}/file/bot{self.token}/{r['result']['file_path']}", timeout=120)
+            data.raise_for_status()
+            n = self.kitchen.add_own(data.content)
+        except nen_nau_an.KitchenError as e:
+            self.say(f"Chưa thêm được: {e}.")
+            return
+        except Exception as e:  # không in nội dung lỗi: địa chỉ tải có chứa token
+            print("Không thêm được đoạn nấu ăn:", type(e).__name__, flush=True)
+            self.say("Mình không dùng được video này. Bạn thử video khác nhé.")
+            return
+        have = self.kitchen.have
+        self.say((f"Đã thêm {n} đoạn, trong máy có {have} đoạn. " if n else "Kho đoạn nấu ăn đã đầy. ") + (
+            "Vào app, mục Audio, chọn Nấu ăn để dùng." if have >= nen_nau_an.READY else f"Cần ít nhất {nen_nau_an.READY} đoạn, bạn gửi thêm nhé."))
+
     def kitchen_sample(self):
         """Gửi một đoạn ngắn nền nấu ăn vào chat. Không phải video thật nên không vào hàng chờ, không lưu, không tự đăng."""
         tmp = DATA / "xem_thu"
@@ -1390,10 +1430,12 @@ class Bot:
                    -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
             self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
         else:
+            credit = ""
             if job["script"].get("audio") and job["opts"].get("nen") == "nau_an":
+                credit = self.kitchen.credit()
                 self.kitchen.grow()
             try:
-                self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid))
+                self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit))
                 if self.youtube.connected and self.youtube.conf["auto"]:
                     try:
                         self.post_youtube(vid)

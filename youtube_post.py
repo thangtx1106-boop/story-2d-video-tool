@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import requests
 
+from nen_nau_an import CREDIT
 from youtube_title import youtube_line
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -92,9 +93,10 @@ def next_slot(times: list, taken, now=None) -> int:
 
 def metadata(title: str, post: dict, privacy: str) -> dict:
     """Chỉ có tiêu đề kèm hashtag. post là nội dung đăng do story_task viết. Chủ kênh muốn giống video tự đăng tay nên để
-    trống mô tả, thẻ và mục "Đối tượng người xem" (selfDeclaredMadeForKids)."""
+    trống mô tả (trừ dòng ghi nguồn cảnh quay), thẻ và mục "Đối tượng người xem" (selfDeclaredMadeForKids)."""
     line = post.get("youtube") or youtube_line(title, [])
-    return {"snippet": {"title": re.sub(r"[<>]", "", line)[:100],  # YouTube không nhận hai dấu này
+    credit = {"description": post["credit"]} if post.get("credit") else {}  # nguồn cảnh quay bắt ghi (nen_nau_an.CREDIT)
+    return {"snippet": {**credit, "title": re.sub(r"[<>]", "", line)[:100],  # YouTube không nhận hai dấu này
                         "categoryId": CATEGORY, "defaultLanguage": "vi", "defaultAudioLanguage": "vi"},
             "status": {"privacyStatus": privacy}}
 
@@ -425,7 +427,8 @@ class YouTube:
         """Thông tin gửi YouTube, kèm giờ công khai nếu còn ở phía trước."""
         now = time.time()
         for part, k in (("status", "selfDeclaredMadeForKids"), ("snippet", "description"), ("snippet", "tags")):
-            p["meta"][part].pop(k, None)  # video xếp hàng từ bản trước
+            if k != "description" or p["meta"][part].get(k) != CREDIT:
+                p["meta"][part].pop(k, None)  # video xếp hàng từ bản trước
         if p.get("slot") and p["at"] < now + 5 * 60:  # chờ lâu quá nên lỡ khung giờ: lấy khung kế tiếp
             with self.cv:
                 p["at"] = self.next_at(vid)

@@ -182,7 +182,7 @@ function optsUI(o,change,parts,auto){
   if(audio)parts=parts.filter(p=>p!=="series");
   const cook=audio&&o.nen==="nau_an";
   if(audio){lb("Hình trong video");out.push(seg(Object.entries(S.backs),o.nen||"que",v=>set({nen:v}),"g2"));
-    if(cook)out.push(h("p",{class:"hint"},S.kitchen.ready?`Mỗi video tự xáo trộn và ghép ${S.kitchen.have} đoạn nấu ăn đang có trong máy.`:S.kitchen.on?`Đang có ${S.kitchen.have} đoạn, tải thêm vài phút nữa là làm video được.`:"Cần kết nối Pexels một lần để tool tự lấy cảnh nấu ăn, xem ô ở cuối mục Audio."))}
+    if(cook)out.push(h("p",{class:"hint"},S.kitchen.ready?`Mỗi video tự xáo trộn và ghép ${S.kitchen.have} đoạn nấu ăn đang có trong máy.`:S.kitchen.on?`Đang có ${S.kitchen.have} đoạn, tải thêm vài phút nữa là làm video được.`:"Cần kết nối Coverr một lần để tool tự lấy cảnh nấu ăn, xem ô ở cuối mục Audio."))}
   if(cook)parts=parts.filter(p=>p!=="style");
   if(parts.includes("style")){lb("Phong cách");out.push(seg(Object.entries(S.styles).filter(x=>!audio||x[0]!=="2d"),o.style||"2d",v=>set({style:v}),"g2"));
     if(stick&&!audio)out.push(h("p",{class:"hint"},"Người que gần như không tốn tiền vẽ ảnh, không dùng nhân vật và ảnh nền đã lưu."))}
@@ -546,15 +546,15 @@ function kitchenCard(k){
   const warn=k.error&&h("p",{class:"warn"},k.error+".");
   const busy=k.busy&&h("div",{class:"busy"},`Đang tải đoạn nấu ăn, có ${k.have} đoạn`+(k.ready?", làm video được rồi":""));
   if(k.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},`Đoạn nấu ăn: ${k.have}`),
-      h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt Pexels? Các đoạn đã tải vẫn dùng được."))go("disconnect")}},"Ngắt")),busy,warn,
+      h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt Coverr? Các đoạn đã tải vẫn dùng được."))go("disconnect")}},"Ngắt")),busy,warn,
     !k.busy&&(k.error||k.have<k.first)&&h("button",{class:"sec",style:"width:100%",onclick:()=>go("fill")},"Tải thêm"),
-    p("Lấy từ Pexels, được dùng cho video kiếm tiền. Mỗi video xáo trộn khác nhau, làm xong lại tải thêm vài đoạn mới."),
-    h("button",{class:"link",onclick:()=>outside(k.home)},"Video do Pexels cung cấp"));
-  const key=h("input",{type:"password","aria-label":"Khoá Pexels",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>KKEY=e.target.value});key.value=KKEY;
+    p("Lấy từ Coverr, được dùng cho video kiếm tiền. Bot tự ghi một dòng nguồn trong mô tả bài đăng. Mỗi video xáo trộn khác nhau, làm xong lại tải thêm vài đoạn mới."),
+    h("button",{class:"link",onclick:()=>outside(k.home)},"Videos by Coverr"));
+  const key=h("input",{type:"password","aria-label":"Khoá Coverr",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>KKEY=e.target.value});key.value=KKEY;
   return h("div",{class:"card"},h("h2",{},"Kết nối kho video nấu ăn"),k.have>0&&p(`Trong máy đang có ${k.have} đoạn.`),
-    p("Pexels cho dùng miễn phí, kể cả video kiếm tiền. Làm một lần: tạo tài khoản Pexels, mở trang khoá, ghi vài chữ là dùng cho video của bạn, chép khoá rồi dán vào đây."),
+    p("Coverr cho dùng miễn phí, kể cả video kiếm tiền. Làm một lần: mở trang dưới đây, đăng ký tài khoản miễn phí, tạo khoá API (Create app / Get API key) rồi chép dán vào đây. Đừng chọn gói trả tiền."),p("Không muốn đăng ký? Gửi thẳng video nấu ăn quay ngang vào chat với bot, mỗi video dưới 20 MB."),
     h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(k.keys)},"Mở trang lấy khoá"),h("button",{onclick:()=>copy(k.keys)},"Chép link")),
-    h("span",{class:"lb"},"Khoá Pexels"),key,
+    h("span",{class:"lb"},"Khoá Coverr"),key,
     h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>go("connect",{key:KKEY},()=>{KKEY="";toast("Đã kết nối, đang tải các đoạn nấu ăn.")})},"Kết nối"));
 }
 function drawAudio(){
