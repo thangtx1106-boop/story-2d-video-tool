@@ -690,7 +690,7 @@ def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = Tru
     marks_ = app.load_marks(log, label, label_pos)
     jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), marks_, sum(x.frames * app.FPS // x.fps for x in shots[:S.i])) for S in shots]
     clips = []
-    with ProcessPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 1))) as ex:
+    with ProcessPoolExecutor(max_workers=app.parallel(4)) as ex:
         for i, path in enumerate(ex.map(render_shot, jobs), 1):
             clips.append(path)
             if i % 5 == 0 or i == len(jobs):
