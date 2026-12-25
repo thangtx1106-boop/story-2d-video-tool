@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 import requests
 
+import doi_thu
 import logo
 import nen_nau_an
 import stories
@@ -101,7 +102,7 @@ class Web:
     def options(self) -> dict:
         vb, b = self.vb, self.b
         return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
-                "price": vb.IMAGE_PRICE,
+                "price": vb.IMAGE_PRICE, "modes": doi_thu.MODES,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
                 "chars": [{"id": c, "name": m["name"], "gender": {"male": "nam", "female": "nữ"}.get(m.get("gender"), ""),
@@ -143,6 +144,9 @@ class Web:
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
                "busy": (d.get("busy") or {}).get("task", "")}
+        if d.get("source"):
+            s = d["source"]
+            out["source"] = {"title": s["title"], "channel": s["channel"], "vid": s["vid"], "ready": bool(s["text"])}
         if d["stage"] == "ideas":
             out["ideas"] = d["ideas"]
         elif d["stage"] == "script":
@@ -235,7 +239,15 @@ class Web:
         text = str(q.get("text") or "").strip()[:MAX_TEXT]
         if what not in ("ideas", "write", "auto"):
             raise Bad("Thao tác không đúng.")
-        if not text and what != "ideas":
+        src = q.get("source") if isinstance(q.get("source"), dict) else {}
+        link = str(src.get("link") or "")[:500]
+        if not link and doi_thu.video_id(text):  # dán thẳng link vào ô ý tưởng
+            link, text = text, doi_thu.without_link(text)
+        try:
+            source = doi_thu.new_source(link, str(src.get("text") or "")[:doi_thu.TEXT_MAX * 2], str(src.get("mode")), text[:2000])
+        except doi_thu.SourceError as e:
+            raise Bad(f"{e}.")
+        if not text and not source and what != "ideas":
             raise Bad("Bạn nhập ý tưởng trước nhé.")
         with b.cv:
             opts = self.clean_opts(q.get("opts"), b.opts)
@@ -243,7 +255,8 @@ class Web:
                 self.need_kitchen(opts, opts["length"] in self.vb.AUDIO_LENGTHS)
             self.remember(opts)
             seen = [t for d in b.drafts.values() for t in d.get("seen", [])][-30:]
-        n = b.new_draft(text=text or self.vb.ANY_TOPIC, opts=opts, web=True, seen=seen)
+        n = b.new_draft(text=doi_thu.label(source) if source else text or self.vb.ANY_TOPIC, opts=opts, web=True, seen=seen,
+                        **({"source": source} if source else {}))
         b.start_task(n, "ideas" if what == "ideas" else "write", auto=what == "auto")
 
     def on_draft(self, q: dict):

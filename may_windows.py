@@ -24,6 +24,7 @@ from pathlib import Path
 
 import requests
 
+import doi_thu
 import may_phu
 from kho import FileDict
 
@@ -343,6 +344,21 @@ def update(vps: Vps, version: str):
     (ROOT / "ban-moi.txt").write_text(version)  # chay.cmd thấy file này mới đổi thư mục
 
 
+def read_video(vps: Vps, vid: str):
+    """VPS bị YouTube chặn nên nhờ máy này đọc lời kể của một video."""
+    say(f"Đọc lời video YouTube {vid} giúp VPS")
+    try:
+        res = {"ok": True, **doi_thu.fetch(vid)}
+    except doi_thu.SourceError as e:
+        res = {"ok": False, "error": str(e)}
+    except Exception as e:
+        res = {"ok": False, "error": f"máy Windows không đọc được ({type(e).__name__})"}
+    try:
+        vps.call("doc", {"vid": vid, **res}, keep=60)
+    except Exception as e:
+        say(f"Chưa gửi được lời video về VPS ({type(e).__name__})")
+
+
 def capacity() -> int:
     """Làm mấy video cùng lúc. Video đầu tiên đã dùng gần hết các nhân, nên nhiều hơn 2 thì cái nào cũng chậm."""
     return int(read(ROOT / "tuy-chon.json", {}).get("cung_luc") or (2 if (os.cpu_count() or 1) >= 16 else 1))
@@ -441,7 +457,9 @@ def work() -> int:
                     continue
                 update(vps, got["update"])
                 return UPDATE
-            if got.get("job"):
+            if got.get("read"):
+                threading.Thread(target=read_video, args=(vps, got["read"]), daemon=True).start()
+            elif got.get("job"):
                 jobs.append(Job(vps, store, got["job"], alone=not jobs))
             elif len(jobs) >= most:
                 time.sleep(10)

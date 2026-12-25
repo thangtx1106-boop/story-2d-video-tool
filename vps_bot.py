@@ -26,6 +26,7 @@ from pathlib import Path
 
 import requests
 
+import doi_thu
 import logo
 import may_phu
 import nen_nau_an
@@ -66,6 +67,7 @@ REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID
 HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
+        "- Gửi link một video YouTube: mình đọc lời kể của video đó rồi viết lại thành kịch bản mới.\n"
         "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền, gửi ảnh logo để gắn vào mọi video.\n\n"
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
         "/logo: xem và chỉnh logo gắn trên video\n"
@@ -526,6 +528,8 @@ class Bot:
                     f"chuyện xảy ra trong tập {ep} thì trả lời (reply) tin này. Xem và sửa cốt truyện đã nhớ: mở app, mục Truyện.",
                     [[btn(f"Viết tập {ep}", "viet")], [btn(f"Viết tập {ep} và kết thúc truyện", "cuoi")],
                      *settings, [btn("Dừng ở đây", "bo")]])
+        if d.get("source"):
+            settings.insert(0, [btn("Viết lại: " + ("Chuyện khác, chỉ học cách làm" if d["source"]["mode"] == "moi" else "Giữ mạch chuyện"), "cv")])
         settings.append([btn("Kiểu: " + ("Truyện nhiều tập" if o.get("series") else "Một video trọn vẹn"), "tap")])
         if d["stage"] == "ideas":
             lines = []
@@ -673,6 +677,7 @@ class Bot:
             self.show(n)
 
     def pick_idea(self, n: str, x: dict):
+        self.drafts[n].pop("source", None)  # ý tưởng đã là chuyện mới, không viết theo video gốc nữa
         self.drafts[n]["text"] = "\n".join(
             t for t in (x["title"], x.get("hook") and f"Câu mở đầu: {x['hook']}", x["idea"]) if t)
         self.start_task(n, "write")
@@ -695,6 +700,8 @@ class Bot:
             elif act == "pd":
                 o["style"] = arg if arg in STYLES else o.get("style", "2d")
                 d.pop("menu", None)
+            elif act == "cv" and d.get("source"):
+                d["source"]["mode"] = "giu" if d["source"]["mode"] == "moi" else "moi"
             elif act == "tap":
                 o["series"] = not o.get("series")
             elif act == "mm":
@@ -795,7 +802,9 @@ class Bot:
             elif ready:
                 self.start_task(n, "edit", new=True, request=text[:2000])
             else:
-                self.show(self.new_draft(text=text), new=True)
+                src = doi_thu.new_source(text, note=doi_thu.without_link(text)[:2000]) if doi_thu.video_id(text) else {}
+                self.show(self.new_draft(**({"text": doi_thu.label(src), "source": src, "note": "Làm gì với video này?"} if src
+                                            else {"text": text})), new=True)
 
     # --- YouTube ---------------------------------------------------------
 
@@ -1020,6 +1029,29 @@ class Bot:
                 return {"ok": False, "error": "AI trả lời quá lâu"}
             return read_json(out, {"ok": False, "error": "chương trình dừng đột ngột"})
 
+    def read_source(self, d: dict, still) -> dict:
+        """Lấy lời kể của video gốc nếu chưa có. VPS bị YouTube chặn thì nhờ máy Windows. Trả về lỗi, rỗng nếu đã xong."""
+        src = d.get("source")
+        if not src or src.get("text"):
+            return {}
+        res = self.run_task({"task": "source", "vid": src["vid"]}, still)
+        if not res.get("ok") and res.get("retry") and still():
+            print("VPS không đọc được video YouTube:", res.get("error"), flush=True)
+            other = self.helper.read(src["vid"], still)
+            if other:
+                res = other
+            elif self.helper.paired:
+                res["error"] += ". Bạn bật máy Windows rồi thử lại, hoặc dán lời kể của video vào app"
+            else:
+                res["error"] += ". Bạn dán lời kể của video vào app nhé"
+        if not res.get("ok"):
+            return res
+        with self.cv:
+            src.update({k: res[k] for k in ("title", "channel", "seconds", "text")})
+            d["text"] = doi_thu.label(src)
+            self.save()
+        return {}
+
     def writer(self):
         while True:
             with self.cv:
@@ -1032,13 +1064,15 @@ class Bot:
                 busy = d["busy"]
             if d.get("sid"):  # tập trước phải được ghi nhớ xong đã
                 self.learn(d["sid"])
-            with self.cv:
-                task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
-                        "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
-                        "script": d.get("script"), "avoid": d.get("seen", []),
-                        "series": self.series_of(d)}
+            still = lambda: d.get("busy") is busy  # noqa: B023, E731
             try:
-                res = self.run_task(task, lambda: d.get("busy") is busy)
+                res = self.read_source(d, still) if busy["task"] != "edit" else {}
+                with self.cv:
+                    task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
+                            "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
+                            "script": d.get("script"), "avoid": d.get("seen", []), "source": d.get("source"),
+                            "series": self.series_of(d)}
+                res = res or self.run_task(task, still)
             except Exception as e:
                 res = {"ok": False, "error": type(e).__name__}
             try:
@@ -1051,6 +1085,8 @@ class Bot:
             if d.get("busy") is not busy:
                 return  # đã /huy trong lúc chờ
             del d["busy"]
+            if d.get("source") and res.get("brief"):
+                d["source"]["brief"] = res["brief"]
             if not res.get("ok"):
                 print("Lỗi viết:", res.get("error"), flush=True)
                 d["note"] = f"Chưa viết được ({res.get('error', '')[:200]}). Bạn bấm thử lại nhé."
@@ -1060,6 +1096,8 @@ class Bot:
             else:
                 d.update(stage="script", script=res["script"], new_images=res["new_images"],
                          new_chars=res["new_chars"])
+                if res.get("shared"):
+                    d["note"] = f"Câu {', '.join(map(str, res['shared'][:15]))} còn giống lời video gốc, bạn nên sửa trước khi làm."
             self.save()
         if d.get("web"):
             if res.get("ok") and d.get("auto"):
@@ -1129,7 +1167,7 @@ class Bot:
             d = self.drafts.pop(n)
             self.queue.append({"id": n, "at": time.time(), "script": d["script"], "opts": d["opts"], "text": d["text"],
                                "new_images": d["new_images"], "new_chars": d["new_chars"],
-                               **{k: d[k] for k in ("sid", "last", "want") if k in d}})
+                               **{k: d[k] for k in ("sid", "last", "want", "source") if k in d}})
             idle = (0 if self.current else 1) + self.helper.room()
             ahead = 0 if len(self.queue) <= idle else len(self.queue) - 1 + len(self.running())
             self.save()

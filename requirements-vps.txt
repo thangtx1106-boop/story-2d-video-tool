@@ -10,3 +10,4 @@ tokenizers==0.22.1
 praat-parselmouth
 soundfile
 skia-python
+yt-dlp[default]

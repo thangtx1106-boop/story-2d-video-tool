@@ -354,6 +354,38 @@ def check_long(job, length: str):
     return 0
 
 
+SAMPLE = """hôm đó là ngày thứ ba tôi đi làm ở siêu thị mini gần nhà ca đêm từ mười giờ tối tới sáu giờ sáng chị quản lý dặn đúng một câu
+em bán gì cũng được nhưng mà ba giờ sáng có bà cụ vào mua hộp sữa thì em không được lấy tiền tôi tưởng chị đùa ai ngờ đúng ba giờ thật
+cửa tự mở một bà cụ tóc bạc đi dép lê vào lấy đúng một hộp sữa rồi đặt lên quầy hai nghìn đồng tiền cũ tôi nhớ lời nên bảo bà cứ cầm về
+bà nhìn tôi rất lâu rồi hỏi con có thấy thằng Tuấn đâu không tôi nói con mới làm con không biết hôm sau tôi hỏi chị quản lý thì chị im lặng
+mãi mới nói Tuấn là con trai bà ngày xưa làm ca đêm ở đây có lần cướp vào nó giữ ngăn tiền không chịu đưa nên bị đâm trong ngăn tiền lúc đó
+có đúng hai trăm nghìn từ đó đêm nào bà cũng ra mua sữa cho con vì hồi xưa ca đêm nó hay đói tối hôm sau tôi mua sẵn hộp sữa để trên quầy
+ba giờ bà vào tôi nói anh Tuấn nhờ con gửi mẹ anh bảo mẹ về ngủ sớm bà cầm hộp sữa cười rồi khóc sáng ra chị quản lý mở camera cho tôi xem
+trong hình tôi đứng nói chuyện một mình cửa không hề mở nhưng mà hộp sữa trên quầy thì biến mất thật"""
+
+
+def check_rewrite(job, link: str):
+    """Thử viết lại từ video có sẵn: link YouTube, hoặc "mau" để dùng lời mẫu ở trên. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
+    import doi_thu
+    import story_task
+
+    os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
+    src = doi_thu.new_source("" if link == "mau" else link, SAMPLE if link == "mau" else "")
+    if not src["text"]:
+        src.update(doi_thu.fetch(src["vid"]))
+        print(f"Đã đọc: {src['title']} ({src['channel']}), {src['seconds']} giây, {len(src['text'])} chữ")
+    for mode, length in (("giu", "vua"), ("moi", "vua"), *((("giu", "30"),) if os.environ.get("TEST_LONG") else ())):
+        t0 = time.time()
+        r = story_task.from_source({"task": "write", "length": length, "style": "que", "source": {**src, "mode": mode}}, story_task.write)
+        src["brief"] = r["brief"]
+        if mode == "giu" and length == "vua":
+            print("DÀN Ý:", r["brief"])
+        shots = r["script"]["shots"]
+        print(f"\n{doi_thu.MODES[mode]}, {length}: \"{r['script']['title']}\", {len(shots)} câu, {time.time() - t0:.0f}s, câu trùng lời gốc: {r['shared']}")
+        print("\n".join(s["text"] for s in shots[:60]))
+    return 0
+
+
 def main():
     test_long = (os.environ.get("TEST_LONG") or "").strip()
     if test_long:
@@ -377,6 +409,8 @@ def main():
     print("Thiếu key:", ", ".join(missing) if missing else "không")
     if (os.environ.get("GIONG") or "").strip().lower() == "mau":
         return send_voice_samples(job)
+    if os.environ.get("TEST_REWRITE"):
+        return check_rewrite(job, os.environ["TEST_REWRITE"].strip())
     if test_long:
         return check_long(job, test_long)
     if not job["topic"]:
