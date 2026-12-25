@@ -20,7 +20,8 @@ if __name__ == "__main__":
         LLM_API_KEY="x", LLM_BASE_URL="http://127.0.0.1:1", LLM_MODEL="x", TOPAPI_KEY="x", QUIET_START="1", GIONG="quangminh", VOICE="nam", MUSIC="on", MUSIC_PICK="auto", START_MSG="bat dau")
     import multiprocessing as mp
     mp.set_start_method("spawn", force=True)
-    import app, local_run
+    import app, local_run, may_windows
+    may_windows.no_pause()
     def fake(key, prompt, *a, **k):
         im = app.Image.new("RGB", (1024, 1536), "#FF00FF" if app.TP_CHAR_STYLE in prompt else (random.randrange(255), 180, 200))
         from PIL import ImageDraw

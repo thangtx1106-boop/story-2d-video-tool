@@ -6,6 +6,7 @@ install-windows.ps1 cài và tạo lối tắt chạy file này qua chay.cmd:
 Mã thoát: 42 là vừa tải bản mới, chay.cmd thay file rồi chạy lại; 3 là phải ghép lại.
 Máy này không giữ key nào: key vẽ ảnh đi kèm từng việc và chỉ nằm trong bộ nhớ. VPS lo việc nhắn Telegram.
 """
+import atexit
 import io
 import json
 import os
@@ -51,6 +52,19 @@ def write(path: Path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def no_pause():
+    """Bấm chuột vào cửa sổ cmd thì Windows vào chế độ chọn chữ và chương trình đứng im: tắt chế độ đó."""
+    if WIN:
+        import ctypes
+
+        k = ctypes.WinDLL("kernel32")
+        k.GetStdHandle.restype = ctypes.c_void_p
+        h, mode = ctypes.c_void_p(k.GetStdHandle(-10)), ctypes.c_uint32()
+        if k.GetConsoleMode(h, ctypes.byref(mode)):
+            k.SetConsoleMode(h, (mode.value & ~0x40) | 0x80)
+            atexit.register(k.SetConsoleMode, h, mode.value)
 
 
 class Gone(Exception):
@@ -336,6 +350,7 @@ def work() -> int:
         say("Đã có một cửa sổ khác đang chạy.")
         return 0
     shutil.rmtree(WORK, ignore_errors=True)
+    no_pause()
     store, jobs, version = Store(vps), [], may_phu.code_version()
     most, cores = capacity()
     say(f"Sẵn sàng, làm tối đa {most} video cùng lúc. Cứ để cửa sổ này thu nhỏ, đóng lại là máy ngừng nhận video.")
