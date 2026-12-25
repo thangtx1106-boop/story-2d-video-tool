@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -34,6 +35,8 @@ UPDATE, REPAIR = 42, 3
 
 
 def say(text: str):
+    if WIN:  # phông chữ mặc định của cửa sổ cmd không vẽ được nhiều chữ có dấu
+        text = "".join(c for c in unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D")) if not unicodedata.combining(c))
     print(time.strftime("%H:%M:%S ") + text, flush=True)
 
 

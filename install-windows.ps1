@@ -3,6 +3,11 @@
 # Chạy lại lệnh này để cài lại hoặc ghép lại. Mọi thứ nằm trong một thư mục, gỡ bằng cách xoá thư mục đó và hai lối tắt.
 # Biến môi trường để thử: MAY_BRANCH (nhánh), MAY_DIR (thư mục cài), MAY_THU=1 (cài rồi đo tốc độ, không ghép, không tạo lối tắt).
 
+function KhongDau($t) {   # phông chữ mặc định của cửa sổ PowerShell không vẽ được nhiều chữ có dấu
+    $t = "$t".Replace([string][char]0x111, 'd').Replace([string][char]0x110, 'D').Normalize([Text.NormalizationForm]::FormD)
+    [regex]::Replace($t, '\p{Mn}', '')
+}
+
 function Install-MayPhu {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'   # thanh tiến độ làm PowerShell 5 tải chậm đi nhiều lần
@@ -19,7 +24,15 @@ function Install-MayPhu {
     if ($env:MAY_DIR) { $dir = $env:MAY_DIR }
     $tam = Join-Path $dir 'tam'
 
-    function Buoc($t) { Write-Host "`n>> $t" -ForegroundColor Green }
+    function Buoc($t) { Write-Host (KhongDau "`n>> $t") -ForegroundColor Green }
+    function GhiDuoc {   # thử ghi thật vào thư mục cài
+        try {
+            [IO.Directory]::CreateDirectory($dir) | Out-Null
+            [IO.File]::WriteAllText("$dir\thu-ghi.txt", 'ok')
+            [IO.File]::Delete("$dir\thu-ghi.txt")
+            return $true
+        } catch { return $false }
+    }
     function Tai($url, $out) {
         foreach ($i in 1..3) {
             try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out; return }
@@ -36,7 +49,15 @@ function Install-MayPhu {
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Cần Windows 64-bit.' }
     if ((Get-PSDrive ($dir.Substring(0, 1))).Free -lt 8GB) { throw 'Ổ đĩa còn dưới 8 GB trống, bạn dọn bớt rồi chạy lại nhé.' }
 
-    Write-Host "Cài vào $dir"
+    Write-Host (KhongDau "Cài vào $dir")
+    if (-not (GhiDuoc)) {
+        # Có máy khoá gốc ổ D với tài khoản thường: xin quyền quản trị một lần, chỉ để tạo đúng thư mục này và cho tài khoản này dùng
+        Buoc "Windows chưa cho tạo thư mục $dir. Bạn bấm Yes ở cửa sổ vừa hiện để cho phép..."
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $lenh = "/c mkdir `"$dir`" & icacls `"$dir`" /grant *${sid}:(OI)(CI)F"
+        try { Start-Process cmd.exe -ArgumentList $lenh -Verb RunAs -Wait -WindowStyle Hidden } catch { throw "Bạn chưa bấm Yes. Dán lại lệnh để làm lại." }
+        if (-not (GhiDuoc)) { throw "Vẫn không ghi được vào $dir." }
+    }
     Buoc '1/4 Tải công cụ (khoảng 250 MB)...'
     # cửa sổ máy phụ đang chạy thì đóng lại để thay file
     Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like "*$dir\chay.cmd*" } |
@@ -106,7 +127,7 @@ goto lap
         $ErrorActionPreference = 'Continue'
         foreach ($kieu in 'que', '2d') {
             & $py "$dir\app\thu_toc_do.py" "$dir\app" "$dir\thu\$kieu" $kieu 12 40 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$dir\thu-$kieu.txt" |
-                Select-String 'KETQUA|ZeroTTS|Đã đọc|TIENDO|Error|LỖI|lỗi' | ForEach-Object { Write-Host $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length)) }
+                Select-String 'KETQUA|ZeroTTS|Đã đọc|TIENDO|Error|LỖI|lỗi' | ForEach-Object { Write-Host (KhongDau $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length))) }
         }
         Buoc "Thử xong. Chụp màn hình này gửi mình. Video thử nằm ở $dir\thu"
         return
@@ -114,7 +135,7 @@ goto lap
 
     Buoc '4/4 Ghép với VPS'
     while ($true) {
-        $ma = Read-Host 'Dán mã bot gửi trong Telegram (lệnh /maytinh) rồi bấm Enter'
+        $ma = Read-Host (KhongDau 'Dán mã bot gửi trong Telegram (lệnh /maytinh) rồi bấm Enter')
         if (-not $ma.Trim()) { continue }
         & "$dir\chay.cmd" ghep $ma.Trim()
         if ($LASTEXITCODE -eq 0) { break }
@@ -131,4 +152,4 @@ goto lap
     Buoc 'XONG! Máy này đã nhận video cùng VPS. Cửa sổ "May phu lam video" thu nhỏ dưới thanh tác vụ, cứ để đó.'
 }
 
-try { Install-MayPhu } catch { Write-Host "`nLỖI: $($_.Exception.Message)`nChụp màn hình này gửi mình." -ForegroundColor Red }
+try { Install-MayPhu } catch { Write-Host (KhongDau "`nLỖI: $($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)`nChụp màn hình này gửi mình.") -ForegroundColor Red }
