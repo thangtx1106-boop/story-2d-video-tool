@@ -1,30 +1,33 @@
-"""Nền nấu ăn cho truyện audio: các đoạn quay thật, miễn phí từ Pexels (pexels.com), xáo trộn rồi ghép cho đủ độ dài truyện.
+"""Nền nấu ăn cho truyện audio: các đoạn quay thật, miễn phí từ Coverr (coverr.co) hoặc do chủ máy tự gửi, xáo trộn rồi ghép cho đủ độ dài truyện.
 
-- Kitchen chạy trong bot trên VPS: giữ khoá Pexels của chủ máy (data/pexels.json), tìm và tải các đoạn qua API chính thức, chuyển hết
+- Kitchen chạy trong bot trên VPS: giữ khoá Coverr của chủ máy (data/coverr.json), tìm và tải các đoạn qua API chính thức, chuyển hết
   về cùng một cỡ rồi để trong kho (kho/nau_an). Kho được chép sang máy phụ như nhạc và logo, nên máy phụ không cần khoá.
 - timeline() chạy lúc dựng video, audio_story.FootagePainter vẽ từng câu: mỗi video một thứ tự ngẫu nhiên, hết lượt thì xáo lại, tiếng của đoạn quay bỏ hẳn.
 File này không import app: bot chạy suốt trên VPS nên phải nhẹ RAM.
-Giấy phép Pexels cho dùng vào video kiếm tiền và không bắt ghi nguồn; tool vẫn ghi tên người quay trong tin nhắn giao video.
+Coverr cho dùng vào video kiếm tiền; gói API miễn phí yêu cầu mỗi bài đăng ghi một dòng CREDIT trong mô tả, và không cho tải cả thư viện.
+(Pexels ngừng cấp khoá API mới, thấy ngày 25/12/2026.)
 """
+import hashlib
 import json
 import os
 import random
 import shutil
 import subprocess
+import tempfile
 import threading
-import time
 from pathlib import Path
 
 import requests
 
-API = os.environ.get("PEXELS_API") or "https://api.pexels.com"
-HOME, KEY_URL = "https://www.pexels.com", "https://www.pexels.com/api/key/"
+API = os.environ.get("COVERR_API") or "https://api.coverr.co"
+HOME, KEY_URL = "https://coverr.co", "https://coverr.co/developers"
+CREDIT = "Videos by Coverr (coverr.co)"
 FOLDER, INDEX = "nau_an", "nguon.json"
 SIZE = (1920, 1080)
 FPS = 24                       # cảnh quay thật mà 15 khung mỗi giây như người que thì bị giật
 CLIP_MIN, CLIP_MAX = 6, 15     # giây lấy từ mỗi đoạn
 READY = 12                     # có ngần này đoạn là bắt đầu làm video được
-FIRST, GROW, MOST = 80, 10, 200  # lần đầu tải về, thêm sau mỗi video nền nấu ăn, nhiều nhất giữ trong kho (khoảng 1 GB)
+FIRST, GROW, MOST = 60, 6, 150  # lần đầu tải về, thêm sau mỗi video nền nấu ăn, nhiều nhất giữ trong kho (dưới 1 GB)
 MAX_DOWNLOAD = 250 * 1024 * 1024
 FREE_DISK = 4 * 1024 ** 3
 QUERIES = ("cooking food close up", "stir fry wok", "chopping vegetables", "soup boiling pot", "frying pan cooking", "kneading dough",
@@ -41,7 +44,7 @@ class KitchenError(Exception):
 # ---------------------------------------------------------------------------
 
 def library(assets) -> dict:
-    """{đường dẫn: {by, url, frames}} của các đoạn dùng được trong kho."""
+    """{đường dẫn: {src, frames}} của các đoạn dùng được trong kho."""
     folder = Path(assets, FOLDER)
     try:
         index = json.loads((folder / INDEX).read_text(encoding="utf-8"))
@@ -50,10 +53,10 @@ def library(assets) -> dict:
     return {str(folder / f"{k}.mp4"): m for k, m in index.items() if m.get("frames") and (folder / f"{k}.mp4").exists()}
 
 
-def convert(src: str, out: str, sec: float):
+def convert(src: str, out: str, sec: float, start: float = 0):
     """Mọi đoạn về cùng cỡ, cùng số khung mỗi giây, không tiếng, nhiều khung gốc để tua nhanh."""
     W, H = SIZE
-    p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-threads", "2", "-i", src, "-t", f"{sec:.3f}", "-an", "-sn", "-map_metadata", "-1",
+    p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-threads", "2", "-ss", f"{start:.3f}", "-i", src, "-t", f"{sec:.3f}", "-an", "-sn", "-map_metadata", "-1",
                         "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS},format=yuv420p",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "3500k", "-bufsize", "7M", "-g", str(FPS),
                         "-threads", "2", "-f", "mp4", out], capture_output=True, text=True, timeout=600)
@@ -67,22 +70,41 @@ def count_frames(path: str) -> int:
     return int(out) if out.isdecimal() else 0
 
 
-def pick_file(video: dict):
-    """Bản Full HD của một kết quả tìm kiếm; không có thì bản nhỏ nhất to hơn, để khỏi tải 4K vô ích."""
-    ok = [f for f in video.get("video_files") or [] if f.get("file_type") == "video/mp4" and (f.get("width") or 0) >= 1920
-          and (f.get("width") or 0) > (f.get("height") or 0) and str(f.get("link")).startswith("https://")]
-    return min(ok, key=lambda f: f["width"] * f["height"], default=None)
+def probe(path: str) -> tuple:
+    """(rộng, cao, số giây), đã tính cả việc điện thoại ghi hướng xoay riêng."""
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", path], capture_output=True, text=True, timeout=60)
+    try:
+        d = json.loads(p.stdout)
+        s = d["streams"][0]
+        turn = any(abs(int(x.get("rotation") or 0)) % 180 == 90 for x in s.get("side_data_list") or [])
+        w, h = (s["height"], s["width"]) if turn else (s["width"], s["height"])
+        return w, h, float(d["format"]["duration"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise KitchenError("mình không đọc được video này") from None
+
+
+def usable(v: dict) -> str:
+    """Link tải của một kết quả tìm kiếm, rỗng nếu không hợp: đứng dọc, mờ, ngắn quá, trả phí hoặc do AI tạo."""
+    try:
+        w, h, sec = int(v.get("max_width") or 0), int(v.get("max_height") or 0), float(v.get("duration") or 0)
+    except (TypeError, ValueError):
+        return ""
+    link = str((v.get("urls") or {}).get("mp4") or "")
+    bad = v.get("is_premium") or v.get("is_ai_generated") or v.get("is_vertical") or w < 1280 or w <= h or not CLIP_MIN <= sec <= 120
+    return "" if bad or not v.get("id") or not link.startswith("https://") else link
 
 
 class Kitchen:
-    """Phần của bot trên VPS: khoá Pexels và việc tải thêm các đoạn nấu ăn."""
+    """Phần của bot trên VPS: khoá Coverr và việc tải thêm các đoạn nấu ăn."""
 
     def __init__(self, data: Path, assets: Path, read_json, write_json, on_ready=None):
         """on_ready: gọi một lần khi vừa đủ đoạn để làm video (bot gửi đoạn xem thử)."""
         self.on_ready = on_ready
-        self.file, self.tmp, self.assets, self.write = data / "pexels.json", data / "nau_an_tam", assets, write_json
+        self.file, self.tmp, self.assets, self.write = data / "coverr.json", data / "nau_an_tam", assets, write_json
         self.conf = read_json(self.file, {})  # key; pages: {từ khoá: trang đã xem}; bad: các đoạn không dùng được
         self.lock, self.busy, self.error = threading.Lock(), False, ""
+        self.index_lock, self.own_lock = threading.Lock(), threading.Lock()
 
     @property
     def connected(self) -> bool:
@@ -98,31 +120,30 @@ class Kitchen:
         return {"on": self.connected, "have": n, "ready": n >= READY, "first": FIRST, "busy": self.busy, "error": self.error, "home": HOME, "keys": KEY_URL}
 
     def search(self, query: str, page: int, key: str = "") -> list:
+        """page đếm từ 0. Chỉ lấy đoạn quay thật, miễn phí (đoạn trả phí bị đóng dấu), khung ngang."""
         try:
-            for path in ("v1/videos/search", "videos/search"):  # địa chỉ mới, rồi địa chỉ cũ của Pexels
-                r = requests.get(f"{API}/{path}", headers={"Authorization": key or self.conf.get("key", "")}, timeout=30,
-                                 params={"query": query, "orientation": "landscape", "size": "medium", "per_page": 40, "page": page})
-                if r.status_code != 404:
-                    break
+            r = requests.get(f"{API}/videos", headers={"x-api-key": key or self.conf.get("key", "")}, timeout=30,
+                             params={"query": query, "page": page, "page_size": 40, "urls": "true",
+                                     "filter": "is_premium:false,is_vertical:false,-is_ai_generated:true"})
         except requests.RequestException as e:
-            raise KitchenError(f"không kết nối được Pexels ({type(e).__name__})") from None
+            raise KitchenError(f"không kết nối được Coverr ({type(e).__name__})") from None
         if r.status_code in (401, 403):
-            raise KitchenError("Pexels không nhận khoá này, bạn chép lại cả khoá rồi thử lại nhé")
+            raise KitchenError("Coverr không nhận khoá này, bạn chép lại cả khoá rồi thử lại nhé")
         if r.status_code == 429:
-            raise KitchenError("Pexels đang giới hạn số lần tìm, một tiếng nữa bạn bấm Tải thêm nhé")
+            raise KitchenError("Coverr đang giới hạn số lần tìm, một tiếng nữa bạn bấm Tải thêm nhé")
         try:
             r.raise_for_status()
-            return [v for v in r.json().get("videos") or [] if isinstance(v, dict)]
-        except (requests.RequestException, ValueError):
-            raise KitchenError(f"Pexels đang trục trặc (mã {r.status_code})") from None
+            return [v for v in r.json().get("hits") or [] if isinstance(v, dict)]
+        except (requests.RequestException, ValueError, AttributeError):
+            raise KitchenError(f"Coverr đang trục trặc (mã {r.status_code})") from None
 
     def connect(self, key: str):
         key = "".join(key.split())
         if not key:
-            raise KitchenError("bạn dán khoá Pexels trước nhé")
+            raise KitchenError("bạn dán khoá Coverr trước nhé")
         if not key.isascii():
-            raise KitchenError("khoá Pexels chỉ có chữ không dấu và số, bạn chép lại nhé")
-        self.search(QUERIES[0], 1, key)  # khoá sai thì báo ngay
+            raise KitchenError("khoá Coverr chỉ có chữ không dấu và số, bạn chép lại nhé")
+        self.search(QUERIES[0], 0, key)  # khoá sai thì báo ngay
         self.conf["key"] = key
         self.write(self.file, self.conf)
         self.fill(FIRST)
@@ -152,6 +173,9 @@ class Kitchen:
 
     def _run(self, want: int):
         self._fill(want)
+        self.sample_once()
+
+    def sample_once(self):
         if self.on_ready and not self.conf.get("shown") and self.have >= READY:
             self.conf["shown"] = True
             self.write(self.file, self.conf)
@@ -166,11 +190,11 @@ class Kitchen:
                 if self.have >= want or not self.connected:
                     return
                 pages = self.conf.setdefault("pages", {})
-                page = pages.get(query, 0) + 1
+                page = pages.get(query, 0)
                 found = self.search(query, page)
                 got = 0
                 for v in found:
-                    if self.have >= want or got >= 8 or not self.connected:  # mỗi từ khoá vài đoạn, cho kho đủ món
+                    if self.have >= want or got >= 5 or not self.connected:  # mỗi từ khoá vài đoạn, cho kho đủ món
                         break
                     if shutil.disk_usage(self.assets).free < FREE_DISK:
                         raise KitchenError("ổ đĩa sắp đầy nên tool ngừng tải thêm đoạn nấu ăn")
@@ -183,7 +207,7 @@ class Kitchen:
                         if failed >= 5:
                             raise KitchenError("tải các đoạn nấu ăn bị lỗi nhiều lần, bạn bấm Tải thêm để thử lại") from None
                 else:  # đã xem hết trang này, lần sau sang trang kế
-                    pages[query] = page if found else 0
+                    pages[query] = page + 1 if found else 0
                 self.write(self.file, self.conf)
         except KitchenError as e:
             self.error = str(e)[:1].upper() + str(e)[1:]
@@ -196,12 +220,12 @@ class Kitchen:
 
     def add(self, v: dict) -> int:
         """Tải một đoạn vào kho. 1: đã thêm, 0: đoạn này không dùng được hoặc đã có."""
-        vid, f, folder = str(v.get("id")), pick_file(v), self.assets / FOLDER
-        if not vid.isdecimal() or not f or not CLIP_MIN <= (v.get("duration") or 0) <= 90 or (folder / f"{vid}.mp4").exists():
+        link, name = usable(v), "c" + hashlib.md5(str(v.get("id")).encode()).hexdigest()[:14]  # Windows không phân biệt hoa thường
+        if not link or (self.assets / FOLDER / f"{name}.mp4").exists():
             return 0
-        raw, out, size = self.tmp / f"{vid}.goc", self.tmp / f"{vid}.mp4", 0
+        raw, size = self.tmp / f"{name}.goc", 0
         try:
-            with requests.get(f["link"], stream=True, timeout=(15, 60)) as r:
+            with requests.get(link, stream=True, timeout=(15, 60)) as r:
                 r.raise_for_status()
                 with open(raw, "wb") as w:
                     for part in r.iter_content(256 * 1024):
@@ -209,25 +233,54 @@ class Kitchen:
                         if size > MAX_DOWNLOAD:
                             return 0
                         w.write(part)
-            convert(str(raw), str(out), min(CLIP_MAX, v["duration"]))
+            return self.store(raw, name, 0, float(v["duration"]), "coverr")
+        finally:
+            raw.unlink(missing_ok=True)
+
+    def store(self, raw: Path, name: str, start: float, sec: float, src: str) -> int:
+        """Chuyển một khúc của file gốc rồi đưa vào kho."""
+        folder, out = self.assets / FOLDER, raw.with_name(f"{name}.mp4")
+        try:
+            convert(str(raw), str(out), min(CLIP_MAX, sec), start)
             frames = count_frames(str(out))
             if frames < CLIP_MIN * FPS * .9:
                 return 0
             folder.mkdir(parents=True, exist_ok=True)
-            try:
-                index = json.loads((folder / INDEX).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                index = {}
-            index[vid] = {"by": str((v.get("user") or {}).get("name") or "")[:60], "url": str(v.get("url") or "")[:300], "frames": frames}
-            shutil.move(out, folder / f"{vid}.part")   # kho có thể đang được chép sang máy phụ: chỉ hiện ra khi đã đủ
-            os.replace(folder / f"{vid}.part", folder / f"{vid}.mp4")
-            tmp = folder / (INDEX + ".tmp")
-            tmp.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, folder / INDEX)
+            shutil.move(out, folder / f"{name}.part")   # kho có thể đang được chép sang máy phụ: chỉ hiện ra khi đã đủ
+            os.replace(folder / f"{name}.part", folder / f"{name}.mp4")
+            with self.index_lock:
+                try:
+                    index = json.loads((folder / INDEX).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    index = {}
+                index[name] = {"src": src, "frames": frames}
+                tmp = folder / (INDEX + ".tmp")
+                tmp.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, folder / INDEX)
             return 1
         finally:
-            raw.unlink(missing_ok=True)
             out.unlink(missing_ok=True)
+
+    def add_own(self, data: bytes) -> int:
+        """Video người dùng gửi vào chat: cắt thành từng khúc CLIP_MAX giây. Trả về số khúc đã thêm."""
+        with self.own_lock, tempfile.TemporaryDirectory() as d:
+            raw = Path(d, "goc")
+            raw.write_bytes(data)
+            w, h, sec = probe(str(raw))
+            if w <= h:
+                raise KitchenError("video này đứng dọc, truyện audio cần video quay ngang")
+            if sec < CLIP_MIN:
+                raise KitchenError(f"video này ngắn quá, cần ít nhất {CLIP_MIN} giây")
+            code, n, at = "t" + hashlib.md5(data).hexdigest()[:12], 0, 0
+            while sec - at >= CLIP_MIN and self.have < MOST:
+                n += self.store(raw, f"{code}-{at}", at, sec - at, "own")
+                at += CLIP_MAX
+        threading.Thread(target=self.sample_once, daemon=True).start()
+        return n
+
+    def credit(self) -> str:
+        """Dòng ghi nguồn phải có trong mô tả bài đăng, rỗng nếu kho chỉ có video của chủ máy."""
+        return CREDIT if any(m.get("src") == "coverr" for m in library(self.assets).values()) else ""
 
 
 # đoạn xem thử gửi vào chat khi vừa tải xong, để người dùng thấy kiểu hình trước khi làm truyện dài
@@ -270,5 +323,4 @@ def timeline(lib: dict, frames: list, rng=random) -> tuple:
 
 
 def credit(lib: dict, used: list) -> str:
-    names = list(dict.fromkeys(lib[p]["by"] for p in used if lib[p].get("by")))
-    return "Video nền: Pexels" + (f" (quay bởi {', '.join(names[:6])}{' và nhiều người khác' if len(names) > 6 else ''})" if names else "")
+    return CREDIT if any(lib[p].get("src") == "coverr" for p in used) else ""

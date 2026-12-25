@@ -351,10 +351,10 @@ class Web:
         k = self.b.kitchen.status()
         if audio and opts.get("nen") == "nau_an" and not k["ready"]:
             raise Bad(f"Máy đang tải các đoạn nấu ăn ({k['have']}/{nen_nau_an.READY}), chờ vài phút rồi bấm lại nhé." if k["busy"] else
-                      "Chưa có đoạn nấu ăn nào. Bạn kết nối Pexels ở mục Audio, hoặc chọn hình người que.", 409)
+                      "Chưa có đoạn nấu ăn nào. Bạn kết nối Coverr ở mục Audio, gửi video nấu ăn vào chat, hoặc chọn hình người que.", 409)
 
     def on_kitchen(self, q: dict):
-        """Kết nối Pexels để lấy các đoạn nấu ăn làm nền truyện audio."""
+        """Kết nối Coverr để lấy các đoạn nấu ăn làm nền truyện audio."""
         k, what = self.b.kitchen, q.get("action")
         try:
             if what == "connect":

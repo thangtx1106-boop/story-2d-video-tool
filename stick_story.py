@@ -728,7 +728,7 @@ def run_job(job: dict, data: dict, started: float) -> dict:
             for sc in story["shots"]:
                 sc.pop("draw", None)
         else:
-            notes.append("Chưa có đoạn nấu ăn nào trong máy nên video này dùng hình người que. Mở app, mục Audio, chọn nền Nấu ăn để kết nối Pexels.")
+            notes.append("Chưa có đoạn nấu ăn nào trong máy nên video này dùng hình người que. Mở app, mục Audio, chọn nền Nấu ăn để thêm.")
     n = new_images(story)
     app.tg_send_message(token, chat, f"Kịch bản xong ({len(story['shots'])} câu), " + ("truyện audio, nền nấu ăn" if nen else "truyện audio" if story.get("audio") else "kiểu người que") + ". "
                         + (f"Đang vẽ {n} ảnh bằng TopAPI..." if n else "Không cần vẽ ảnh AI, đang dựng hình..."))
