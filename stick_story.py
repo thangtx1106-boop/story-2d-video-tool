@@ -18,6 +18,7 @@ from pathlib import Path
 
 import app
 import audio_story
+import nen_nau_an
 
 STYLES = {"b1": "nét vẽ tay tối giản trên giấy trắng, hợp chuyện công sở, đời thường, hài",
           "b4": "hồi hộp, nền đêm, hợp truyện bí ẩn, rùng rợn, sinh tồn, đếm ngược"}
@@ -299,11 +300,12 @@ CACHE = {}
 class Shot:
     """Dữ liệu dựng một câu: mốc chữ, độ to của giọng, thời điểm nhấn."""
 
-    def __init__(self, i, sc, style, words, env, adur, chars, image, first, last, same_title, audio=False, part=0):
+    def __init__(self, i, sc, style, words, env, adur, chars, image, first, last, same_title, audio=False, part=0, fps=0):
         self.i, self.sc, self.style, self.rms, self.image = i, sc, style, env, image
         self.chars, self.first, self.same_title = chars, first, same_title
         self.audio, self.part = audio, part  # truyện audio: khung ngang, số thứ tự phần nếu là câu mở đầu một phần
-        self.fps = audio_story.FPS if audio else app.FPS
+        self.fps = fps or (audio_story.FPS if audio else app.FPS)
+        self.nen = None  # các đoạn quay thật làm nền (nen_nau_an.py), None là vẽ người que
         self.words = [(w["text"], w["start"], w["end"] - w["start"]) for w in words]
         end = min(adur, self.words[-1][1] + self.words[-1][2] + .3) if self.words else adur
         self.voice_end = end
@@ -470,10 +472,11 @@ def render_shot(job) -> str:
         CACHE.clear()  # nền đã vẽ chiếm 8 MB mỗi cái
     W, H = audio_story.SIZE if S.audio else (app.W, app.H)
     surf = skia.Surface(W, H)
-    paint = (audio_story.WidePainter if S.audio else Painter)(S)
+    paint = (audio_story.FootagePainter if S.nen else audio_story.WidePainter if S.audio else Painter)(S)
+    rate = ["-crf", "28", "-maxrate", "1500k", "-bufsize", "3M"] if S.nen else ["-crf", "27" if S.audio else "20"]  # cảnh quay thật nặng hơn nhiều
     signs = [(m, skia.Image.fromarray(np.array(m[0]), colorType=skia.kRGBA_8888_ColorType)) for m in marks]
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(S.fps),
-                          "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "27" if S.audio else "20", "-threads", "1", "-g", str(2 * S.fps),
+                          "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", *rate, "-threads", "1", "-g", str(2 * S.fps),
                           "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out], stdin=subprocess.PIPE)
     try:
         for i in range(S.frames):
@@ -667,7 +670,7 @@ def voices(story: dict, voice: str, wd: str, tts) -> list:
         voice, wd, tts)
 
 
-def build_shots(story: dict, wd: str, marks: list, images: dict) -> tuple:
+def build_shots(story: dict, wd: str, marks: list, images: dict, fps: int = 0) -> tuple:
     chars = {c["name"]: c for c in story["characters"]}
     shots, audio, prev, part = [], [], "", 0
     for i, sc in enumerate(story["shots"]):
@@ -678,15 +681,23 @@ def build_shots(story: dict, wd: str, marks: list, images: dict) -> tuple:
         title = sc.get("title", "")
         part += bool(sc.get("chapter"))
         shots.append(Shot(i, sc, story["style"], words, env, dur, {n: chars[n] for n in sc.get("cast", [])}, images.get(sc.get("draw")),
-                          i == 0, i == len(story["shots"]) - 1, bool(title) and title == prev, bool(story.get("audio")), part if sc.get("chapter") else 0))
+                          i == 0, i == len(story["shots"]) - 1, bool(title) and title == prev, bool(story.get("audio")), part if sc.get("chapter") else 0, fps))
         audio.append(path)
         prev = title
     return shots, audio
 
 
 def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = True, music_pick: str = "", log=print,
-           label: str = "", label_pos: str = "tl") -> str:
-    shots, audio = build_shots(story, wd, marks, images)
+           label: str = "", label_pos: str = "tl", nen: dict | None = None) -> str:
+    """nen: kho các đoạn quay thật làm nền thay cho hình người que (chỉ cho truyện audio)."""
+    if nen:
+        shots, audio = build_shots(story, wd, marks, images, nen_nau_an.FPS)
+        plan, used = nen_nau_an.timeline(nen, [S.frames for S in shots])
+        for S, parts in zip(shots, plan):
+            S.nen = parts
+        story["credit"] = nen_nau_an.credit(nen, used)
+    else:
+        shots, audio = build_shots(story, wd, marks, images)
     marks_ = app.load_marks(log, label, label_pos)
     jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), marks_, sum(x.frames * app.FPS // x.fps for x in shots[:S.i])) for S in shots]
     clips = []
@@ -710,10 +721,17 @@ def run_job(job: dict, data: dict, started: float) -> dict:
     """Làm video từ kịch bản đã duyệt rồi gửi Telegram. Gọi từ app.run_story_job."""
     token, chat = job.get("telegram_bot_token", ""), job.get("telegram_chat_id", "")
     story = normalize(data)
+    nen, notes = None, []
+    if story.get("audio") and job.get("nen") == "nau_an":
+        nen = nen_nau_an.library(app.ASSETS_DIR)
+        if nen:  # hình người que không dùng tới, khỏi vẽ ảnh
+            for sc in story["shots"]:
+                sc.pop("draw", None)
+        else:
+            notes.append("Chưa có đoạn nấu ăn nào trong máy nên video này dùng hình người que. Mở app, mục Audio, chọn nền Nấu ăn để kết nối Pexels.")
     n = new_images(story)
-    app.tg_send_message(token, chat, f"Kịch bản xong ({len(story['shots'])} câu), " + ("truyện audio" if story.get("audio") else "kiểu người que") + ". "
+    app.tg_send_message(token, chat, f"Kịch bản xong ({len(story['shots'])} câu), " + ("truyện audio, nền nấu ăn" if nen else "truyện audio" if story.get("audio") else "kiểu người que") + ". "
                         + (f"Đang vẽ {n} ảnh bằng TopAPI..." if n else "Không cần vẽ ảnh AI, đang dựng hình..."))
-    notes = []
     with tempfile.TemporaryDirectory() as wd:
         voice = job.get("voice", "vi-VN-HoaiMyNeural")
         app.progress("đang đọc giọng")
@@ -729,10 +747,10 @@ def run_job(job: dict, data: dict, started: float) -> dict:
             marks = voices(story, voice, wd, tts)
             images = pics.result()
         final = render(story, wd, marks, images, job.get("music", "on") != "off", job.get("music_pick") or "", notes.append,
-                       job.get("label") or "", job.get("label_pos") or "tl")
+                       job.get("label") or "", job.get("label_pos") or "tl", nen)
         app.progress("đang gửi video")
         if story.get("audio"):
-            audio_story.deliver(final, wd, token, chat, story, notes, started)
+            audio_story.deliver(final, wd, token, chat, story, notes, started, story.get("credit", ""))
             return {"ok": True, "title": story["title"], "shots": len(story["shots"])}
         final = app.fit_telegram(final, wd, notes.append, always=len(app.chapter_starts(story["shots"])) > 1)
         mb, dur = os.path.getsize(final) / 1024 / 1024, app.media_duration(final)

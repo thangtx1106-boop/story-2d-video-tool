@@ -7,9 +7,11 @@ giữ trong app, chỉ gửi vào chat một đoạn xem thử.
 import json
 import os
 import re
+import subprocess
 import time
 
 import app
+import nen_nau_an
 
 SIZE, FPS = (1920, 1080), 15
 GAP = .28                                 # nghỉ giữa hai khung (giây)
@@ -224,6 +226,7 @@ class WidePainter:
         import stickman as sm
 
         self.S, self.ss, self.sm, self.st, self.skia = S, ss, sm, st, skia
+        self.look = S.style
         sc = S.sc
         self.lines = sm.split_caption(sc["text"], S.words or [("", 0, .3)], 46)
         self.actors = []
@@ -326,7 +329,7 @@ class WidePainter:
     def overlay(self, c, t):
         sm, skia, S = self.sm, self.skia, self.S
         W, H = SIZE
-        if S.style == "b4":
+        if self.look == "b4":
             def shade(cv):
                 cv.clear(0)
                 cv.drawRect(skia.Rect.MakeWH(W, H), sm.radial(W / 2, H / 2, 1250, [0, 0, sm.color(0xFF05050F, .6)], [0, .55, 1]))
@@ -337,14 +340,14 @@ class WidePainter:
         if S.part:  # tên phần ở đầu khung, vài giây đầu
             a = sm.ramp(t, .1, .4) * (1 - sm.ramp(t, 4.6, .5))
             if a > 0:
-                name, dark = ("hand", False) if S.style == "b1" else ("round", True)
+                name, dark = ("hand", False) if self.look == "b1" else ("round", True)
                 s = S.sc["chapter"]
                 size = min(92, 92 * 1300 / max(1, sm.text_width(s, name, 92)))
                 w = max(sm.text_width(s, name, size) + 120, 420)
                 c.drawRoundRect(skia.Rect.MakeXYWH((W - w) / 2, 48, w, 190), 28, 28, sm.paint(0xFF101430 if dark else 0xFFFFFFFF, a=.86 * a))
                 sm.text(c, f"PHẦN {S.part}", W / 2, 108, 44, name, 0xFFFFD628 if dark else sm.RED, a=a)
                 sm.text(c, s, W / 2, 200, size, name, 0xFFFFF8EC if dark else sm.INK, bold=0 if dark else 2, a=a)
-        sm.caption(c, self.lines if t < S.voice_end + .3 else [], t, 1015, S.style, W)
+        sm.caption(c, self.lines if t < S.voice_end + .3 else [], t, 1015, self.look, W)
 
     def item_frame(self, c, k, t):
         ss, sm, skia, S = self.ss, self.sm, self.skia, self.S
@@ -369,16 +372,60 @@ class WidePainter:
                      max(.001, .82 * z * sm.back_out(min(1, t / .25 + .35))), t, S)
 
 
+class FootagePainter(WidePainter):
+    """Vẽ một câu: đoạn nấu ăn ở dưới, tên phần và phụ đề ở trên."""
+
+    def __init__(self, S):
+        import skia
+
+        import stick_story as st
+        import stickman as sm
+
+        self.S, self.sm, self.st, self.skia = S, sm, st, skia
+        self.look = "b4"  # chữ sáng viền đậm mới đọc được trên cảnh quay
+        self.lines = sm.split_caption(S.sc["text"], S.words or [("", 0, .3)], 46)
+        self.frames, self.last = self.read(), None
+
+    def read(self):
+        """Lần lượt từng khung nền của câu này."""
+        W, H = SIZE
+        for path, at, n in self.S.nen:
+            p = subprocess.Popen(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0, at - .5) / nen_nau_an.FPS:.4f}", "-i", path, "-frames:v", str(n),
+                                  "-f", "rawvideo", "-pix_fmt", "rgba", "-"], stdout=subprocess.PIPE)
+            try:
+                for _ in range(n):
+                    raw = p.stdout.read(W * H * 4)
+                    if len(raw) < W * H * 4:
+                        break
+                    yield raw
+            finally:
+                p.kill()
+                p.stdout.close()
+                p.wait()
+
+    def frame(self, c, t):
+        import numpy as np
+
+        W, H = SIZE
+        raw = next(self.frames, None)
+        if raw:
+            self.last = self.skia.Image.fromarray(np.frombuffer(raw, np.uint8).reshape(H, W, 4), colorType=self.skia.kRGBA_8888_ColorType)
+        c.clear(0xFF14182F)
+        if self.last is not None:  # đoạn ngắn hơn đã ghi thì giữ khung cuối
+            c.drawImage(self.last, 0, 0)
+        self.overlay(c, t)
+
+
 # ---------------------------------------------------------------------------
 # Giao video
 # ---------------------------------------------------------------------------
 
-def deliver(final: str, wd: str, token: str, chat: str, story: dict, notes: list, started: float):
+def deliver(final: str, wd: str, token: str, chat: str, story: dict, notes: list, started: float, credit: str = ""):
     """Bản đầy đủ để trong app (Telegram chỉ nhận file tới 50 MB), chat nhận một đoạn xem thử."""
     mb, dur = os.path.getsize(final) / 1024 / 1024, app.media_duration(final)
     if notes:
         app.tg_send_message(token, chat, "Lưu ý:\n" + "\n".join(notes)[:3500])
-    about = f"{story['title']}\n{dur / 60:.0f} phút • {mb:.0f} MB • xong sau {(time.time() - started) / 60:.0f} phút"
+    about = f"{story['title']}\n{f'{dur / 60:.0f} phút' if dur >= 60 else f'{dur:.0f} giây'} • {mb:.0f} MB • xong sau {(time.time() - started) / 60:.0f} phút" + (f"\n{credit}" if credit else "")
     if mb <= app.TG_MAX_MB:
         app.tg_send_video(token, chat, final, about, size=SIZE)
         return

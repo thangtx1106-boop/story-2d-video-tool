@@ -113,7 +113,7 @@ def build_job() -> dict:
         "tts_provider": "zero" if giong in giong_that.VOICES else "edge" if giong in ("", "edge", "mien phi", "miễn phí") else "topapi",
         "tp_tts_service": "voice" if giong in ("that2", "v2") else "chatgpt-tts",
         "tp_voice": "" if giong in ("", "that", "that2", "v2", "mau") else giong,
-        "bg_mode": "topapi", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
+        "bg_mode": "topapi", "nen": env("NEN") or "", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
         "label": env("LABEL") or "", "label_pos": env("LABEL_POS") or "tl",
         "img_api_key": "", "img_style": "cartoon",
     }

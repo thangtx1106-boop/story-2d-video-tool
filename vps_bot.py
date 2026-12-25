@@ -28,6 +28,7 @@ import requests
 
 import logo
 import may_phu
+import nen_nau_an
 import stories
 import tiktok_post
 import vps_web
@@ -77,7 +78,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
 DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto",
-                "label": "", "label_pos": "tl"}  # label: chữ ở góc video (số tập), ghi trong giao diện web
+                "label": "", "label_pos": "tl", "nen": "que"}  # nen: hình của truyện audio; label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
 VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
@@ -85,6 +86,7 @@ VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam 
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
+BACKS = {"que": "Người que (diễn theo truyện)", "nau_an": "Nấu ăn (cảnh quay thật)"}  # hình của truyện audio
 ALL_LENGTHS = {**LENGTHS, **{k: f"Truyện audio {v}" for k, v in AUDIO_LENGTHS.items()}}
 LONG = ("10", "15", "20", *AUDIO_LENGTHS)
 # chọn trong giao diện web; mã giống app.SETTINGS
@@ -287,6 +289,7 @@ class Bot:
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
+        self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, self.kitchen_sample)
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -1254,6 +1257,7 @@ class Bot:
         at = " trên " + (where or "VPS") if two else ""
         return {"VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
                "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
+               "NEN": o["nen"] if script.get("audio") else "",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "QUIET_START": "1",
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\"{at}. " + (
@@ -1305,6 +1309,26 @@ class Bot:
                 self.save()
             self.after_job(job, vid, self.started, rc, cancelled)
 
+    def kitchen_sample(self):
+        """Gửi một đoạn ngắn nền nấu ăn vào chat. Không phải video thật nên không vào hàng chờ, không lưu, không tự đăng."""
+        tmp = DATA / "xem_thu"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        write_json(tmp / "script.json", nen_nau_an.SAMPLE)
+        env = {**self.child_env(), "SCRIPT_FILE": str(tmp / "script.json"), "TMPDIR": str(tmp), "NEN": "nau_an", "VOICE": "nu", "GIONG": "edge",
+               "MUSIC": "on", "QUIET_START": "1", "START_MSG": "Đã có đủ đoạn nấu ăn. Mình làm một đoạn ngắn cho bạn xem thử kiểu hình này."}
+        env.pop("VIDEO_OUT", None)
+        try:
+            with open(tmp / "log.txt", "w", encoding="utf-8") as log:
+                rc = subprocess.run([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=1800).returncode
+            if rc:
+                print("Không làm được đoạn xem thử:", (tmp / "log.txt").read_text(encoding="utf-8", errors="replace")[-500:], flush=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            print("Không làm được đoạn xem thử:", type(e).__name__, flush=True)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def after_job(self, job: dict, vid: str, started: float, rc: int, cancelled: bool = False):
         """Việc sau khi một video dừng hoặc xong, dù làm ở VPS hay ở máy phụ."""
         info = {"title": job["script"]["title"], "created": int(started), "script": job["script"],
@@ -1318,6 +1342,8 @@ class Bot:
                    -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
             self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
         else:
+            if job["script"].get("audio") and job["opts"].get("nen") == "nau_an":
+                self.kitchen.grow()
             try:
                 self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid))
                 if self.youtube.connected and self.youtube.conf["auto"]:
@@ -1360,6 +1386,7 @@ class Bot:
         self.youtube.start()
         self.tiktok.start()
         self.facebook.start()
+        self.kitchen.start()
         self.web.start()
         threading.Thread(target=self.helper.watch, daemon=True).start()
         if not self.logo_told:
