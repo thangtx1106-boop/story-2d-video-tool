@@ -57,6 +57,7 @@ AUDIO_JOB_TIMEOUT = 9 * 3600  # truyện audio 30-60 phút
 AUDIO_TASK_TIMEOUT = 2 * 3600
 IMAGE_PRICE = 45  # đồng mỗi ảnh, theo bảng giá TopAPI
 MAX_DRAFTS = 20
+MAX_WAITS = 3  # máy phụ bật lên mà vẫn không đọc được video thì chờ lại tối đa ngần này lần
 HELPER_FIRST, AUDIO_WAIT = 20, 600  # máy phụ đang rảnh thì được nhận trước ngần này giây; truyện audio chờ máy phụ lâu hơn
 
 # tên biến môi trường của local_run.py -> tên trong kho key của web
@@ -760,7 +761,7 @@ class Bot:
             self.say(s)
         elif cmd == "/huy":
             with self.cv:
-                stopped = [n for n, d in self.drafts.items() if d.pop("busy", None)]
+                stopped = [n for n, d in self.drafts.items() if any([d.pop("busy", None), d.pop("waiting", None)])]
                 away = list(self.remote)
                 had = bool(self.current or away or self.queue or stopped)
                 self.queue.clear()
@@ -1000,8 +1001,8 @@ class Bot:
         with self.cv:
             d = self.drafts[n]
             d["busy"], d["auto"] = {"task": task, **extra}, auto
-            d.pop("menu", None)
-            d.pop("note", None)
+            for k in ("menu", "note", "waiting"):
+                d.pop(k, None)
             self.save()
             self.cv.notify_all()
         self.show(n, new=new)
@@ -1044,14 +1045,20 @@ class Bot:
         src = d.get("source")
         if not src or src.get("text"):
             return {}
-        res = self.run_task({"task": "source", "vid": src["vid"]}, still)
+        res = self.helper.read(src["vid"], still) if src.get("blocked") else {}  # đã biết VPS bị chặn thì nhờ máy phụ ngay
+        if not res:
+            res = self.run_task({"task": "source", "vid": src["vid"]}, still)
         if not res.get("ok") and res.get("retry") and still():
             print("VPS không đọc được video YouTube:", res.get("error"), flush=True)
-            other = self.helper.read(src["vid"], still)
+            other = {} if src.get("blocked") else self.helper.read(src["vid"], still)
+            src["blocked"] = True
             if other:
                 res = other
+            elif self.helper.paired and src.get("waits", 0) < MAX_WAITS:
+                src["waits"] = src.get("waits", 0) + self.helper.online  # máy đang tắt thì chờ bao lâu cũng được
+                res["wait"] = True
             elif self.helper.paired:
-                res["error"] += ". Bạn bật máy Windows rồi thử lại, hoặc dán lời kể của video vào app"
+                res["error"] += ", máy Windows cũng không trả lời. Bạn xem máy đó có đang chạy không, hoặc dán lời kể của video vào app"
             else:
                 res["error"] += ". Bạn dán lời kể của video vào app nhé"
         if not res.get("ok"):
@@ -1061,6 +1068,13 @@ class Bot:
             d["text"] = doi_thu.label(src)
             self.save()
         return {}
+
+    def resume_waiting(self):
+        """Máy phụ vừa gọi về: viết tiếp các nháp đang chờ nó đọc video."""
+        with self.cv:
+            todo = [(n, d.pop("waiting")) for n, d in self.drafts.items() if d.get("waiting") and not d.get("busy")]
+        for n, w in todo:
+            self.start_task(n, w["task"], auto=w["auto"])
 
     def writer(self):
         while True:
@@ -1097,7 +1111,11 @@ class Bot:
             del d["busy"]
             if d.get("source") and res.get("brief"):
                 d["source"]["brief"] = res["brief"]
-            if not res.get("ok"):
+            if res.get("wait"):
+                d["waiting"] = {"task": busy["task"], "auto": bool(d.get("auto"))}
+                d["note"] = ("YouTube chặn VPS nên phải nhờ máy Windows đọc video này, mà máy đó đang tắt hoặc chưa nối được. Bật máy lên là "
+                             "mình tự viết tiếp, bạn không cần bấm lại. Không muốn chờ thì tạo mục mới và dán lời kể của video.")
+            elif not res.get("ok"):
                 print("Lỗi viết:", res.get("error"), flush=True)
                 d["note"] = f"Chưa viết được ({res.get('error', '')[:200]}). Bạn bấm thử lại nhé."
             elif busy["task"] == "ideas":
