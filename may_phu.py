@@ -243,6 +243,7 @@ class Helper:
             self.free, self.old_since = 0, self.old_since or time.time()
             return {"update": self.version}
         self.old_since = 0.0
+        b.resume_waiting()
         have = {str(x) for x in q.get("have") or []}
         end = time.time() + WAIT
         with b.cv:
@@ -278,7 +279,7 @@ class Helper:
 
     def read(self, vid: str, still, wait: float = 120) -> dict:
         """Nhờ máy phụ đọc lời kể một video YouTube: mạng nhà không bị chặn như mạng máy chủ. Rỗng nếu không nhờ được."""
-        if not self.online:
+        if not self.online or self.old_since:
             return {}
         end, x = time.time() + wait, {"given": False, "res": {}}
         with self.b.cv:
