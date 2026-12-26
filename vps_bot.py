@@ -292,6 +292,7 @@ class Bot:
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
+        self.reader = doi_thu.Reader(DATA, read_json, write_json)
         self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
         self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, self.kitchen_sample)
         self.web = vps_web.Web(self)
@@ -1041,26 +1042,36 @@ class Bot:
             return read_json(out, {"ok": False, "error": "chương trình dừng đột ngột"})
 
     def read_source(self, d: dict, still) -> dict:
-        """Lấy lời kể của video gốc nếu chưa có. VPS bị YouTube chặn thì nhờ máy Windows. Trả về lỗi, rỗng nếu đã xong."""
+        """Lấy lời kể của video gốc nếu chưa có. VPS bị YouTube chặn thì hỏi Supadata, rồi nhờ máy Windows. Trả về lỗi, rỗng nếu đã xong."""
         src = d.get("source")
         if not src or src.get("text"):
             return {}
-        res = self.helper.read(src["vid"], still) if src.get("blocked") else {}  # đã biết VPS bị chặn thì nhờ máy phụ ngay
-        if not res:
-            res = self.run_task({"task": "source", "vid": src["vid"]}, still)
-        if not res.get("ok") and res.get("retry") and still():
-            print("VPS không đọc được video YouTube:", res.get("error"), flush=True)
-            other = {} if src.get("blocked") else self.helper.read(src["vid"], still)
-            src["blocked"] = True
-            if other:
-                res = other
-            elif self.helper.paired and src.get("waits", 0) < MAX_WAITS:
+        vps = lambda: self.run_task({"task": "source", "vid": src["vid"]}, still)  # noqa: E731
+        others = [lambda: self.reader.read(src["vid"], still), lambda: self.helper.read(src["vid"], still)]
+        res, said, asked = {}, [], False
+        for way in ([*others, vps] if src.get("blocked") else [vps, *others]):  # đã biết VPS bị chặn thì để VPS sau cùng
+            if not still():
+                return {"ok": False, "error": "đã dừng"}
+            got = way()
+            if not got:
+                continue  # chưa có khoá, hoặc máy phụ đang tắt
+            res = got
+            if res.get("ok") or not res.get("retry"):
+                asked = True
+                break
+            print("Chưa đọc được video YouTube:", res.get("error"), flush=True)
+            said.append(res.get("error") or "")
+            if way is vps:
+                src["blocked"] = True
+        if not asked:
+            res = {"ok": False, "error": ", ".join(dict.fromkeys(said))}
+            if self.helper.paired and src.get("waits", 0) < MAX_WAITS:
                 src["waits"] = src.get("waits", 0) + self.helper.online  # máy đang tắt thì chờ bao lâu cũng được
                 res["wait"] = True
-            elif self.helper.paired:
-                res["error"] += ", máy Windows cũng không trả lời. Bạn xem máy đó có đang chạy không, hoặc dán lời kể của video vào app"
             else:
-                res["error"] += ". Bạn dán lời kể của video vào app nhé"
+                res["error"] += (", máy Windows cũng không trả lời" if self.helper.paired else "") + (
+                    ". Bạn dán lời kể của video vào app nhé" if self.reader.connected else
+                    ". Bạn dán khoá Supadata hoặc dán lời kể của video vào app nhé")
         if not res.get("ok"):
             return res
         with self.cv:
@@ -1070,7 +1081,7 @@ class Bot:
         return {}
 
     def resume_waiting(self):
-        """Máy phụ vừa gọi về: viết tiếp các nháp đang chờ nó đọc video."""
+        """Máy phụ vừa gọi về hoặc vừa có khoá Supadata: viết tiếp các nháp đang chờ nó đọc video."""
         with self.cv:
             todo = [(n, d.pop("waiting")) for n, d in self.drafts.items() if d.get("waiting") and not d.get("busy")]
         for n, w in todo:
@@ -1113,8 +1124,9 @@ class Bot:
                 d["source"]["brief"] = res["brief"]
             if res.get("wait"):
                 d["waiting"] = {"task": busy["task"], "auto": bool(d.get("auto"))}
-                d["note"] = ("YouTube chặn VPS nên phải nhờ máy Windows đọc video này, mà máy đó đang tắt hoặc chưa nối được. Bật máy lên là "
-                             "mình tự viết tiếp, bạn không cần bấm lại. Không muốn chờ thì tạo mục mới và dán lời kể của video.")
+                d["note"] = (f"Chưa đọc được video này: {res['error'][:200]}. Bạn " if self.reader.connected else
+                             "YouTube chặn VPS. Muốn đọc được cả khi máy Windows tắt, bạn mở mục Viết lại từ video YouTube và dán khoá Supadata. Không thì ") + (
+                    "bật máy Windows lên là mình tự viết tiếp, bạn không cần bấm lại. Không muốn chờ thì tạo mục mới và dán lời kể của video.")
             elif not res.get("ok"):
                 print("Lỗi viết:", res.get("error"), flush=True)
                 d["note"] = f"Chưa viết được ({res.get('error', '')[:200]}). Bạn bấm thử lại nhé."

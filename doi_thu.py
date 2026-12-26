@@ -1,7 +1,8 @@
 """Viết lại từ video YouTube của kênh khác: lấy lời kể của video, rút ra dàn ý, để AI viết thành truyện mới.
 
 - fetch(): đọc phụ đề (người làm hoặc YouTube tự tạo) bằng yt-dlp, không tải hình hay tiếng. YouTube hay chặn địa chỉ mạng của
-  máy chủ thuê, nên VPS bị chặn thì nhờ máy Windows ở nhà lấy giúp (may_phu.py, may_windows.py).
+  máy chủ thuê, nên VPS bị chặn thì hỏi dịch vụ Supadata (class Reader, cần khoá của người dùng), rồi mới nhờ máy Windows ở nhà
+  (may_phu.py, may_windows.py).
 - brief(): AI đọc lời gốc, ghi lại dàn ý, cách làm và những dấu hiệu riêng (tên, nơi chốn, đồ vật).
 - topic(): từ đó lập dàn ý một truyện mới, còn sót dấu hiệu riêng thì làm lại. Người viết kịch bản chỉ thấy dàn ý mới này.
   shared_lines() đếm lại lần cuối xem có câu nào còn trùng lời gốc.
@@ -9,6 +10,7 @@
 import json
 import random
 import re
+import time
 
 TEXT_MAX = 30000   # lời gốc dài hơn thì giữ phần đầu và phần cuối
 TEXT_MIN = 80      # ngắn hơn thì coi như video không có lời kể
@@ -17,6 +19,10 @@ MODES = {"giu": "Giữ mạch chuyện, đổi hết lời, tên, bối cảnh",
 LINK = re.compile(r"(?:https?://)?(?:www\.|m\.|music\.)?(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:shorts/|live/|embed/|v/|watch\?(?:[^\s#]*&)?v=))"
                   r"([\w-]{11})(?![\w-])[^\s]*", re.I)
 NO_WORDS = "Video này không có phụ đề nên không đọc được lời. Bạn dán lời kể của video vào ô bên dưới link nhé"
+
+READER_API = "https://api.supadata.ai/v1"
+READER_KEY_URL = "https://dash.supadata.ai/organizations/api-key"
+READER_WAIT = 90   # giây, chờ dịch vụ đọc xong một video dài
 
 
 class SourceError(Exception):
@@ -137,6 +143,102 @@ def fetch(vid: str) -> dict:
         raise SourceError(NO_WORDS, retry=bool(track))
     return {"title": str(info.get("title") or "")[:200], "channel": str(info.get("channel") or info.get("uploader") or "")[:100],
             "seconds": int(info.get("duration") or 0), "text": shorten(text)}
+
+
+class Reader:
+    """Đọc lời video qua dịch vụ Supadata khi YouTube chặn VPS. Chỉ xin phụ đề có sẵn (mode=native, 1 lượt mỗi video),
+    không để dịch vụ nghe rồi chép lại vì tốn 2 lượt mỗi phút. Chỉ gửi đi link video và khoá của người dùng."""
+
+    def __init__(self, data, read_json, write_json):
+        self.file, self.write = data / "supadata.json", write_json
+        self.conf = read_json(self.file, {})
+
+    @property
+    def connected(self) -> bool:
+        return bool(self.conf.get("key"))
+
+    def ask(self, path: str, params: dict | None = None, key: str = "") -> dict:
+        import requests
+
+        try:
+            r = requests.get(READER_API + path, params=params, headers={"x-api-key": key or self.conf.get("key", "")}, timeout=60)
+            got = r.json()
+        except (requests.RequestException, ValueError) as e:
+            raise SourceError(f"chưa hỏi được dịch vụ Supadata ({type(e).__name__})", retry=True) from None
+        got = got if isinstance(got, dict) else {}
+        code = got.get("error") if isinstance(got.get("error"), str) else ""
+        if r.status_code in (200, 202) and not code:
+            return got
+        print("Supadata:", r.status_code, code, flush=True)
+        if r.status_code == 206 or code == "transcript-unavailable":
+            raise SourceError(NO_WORDS)
+        if r.status_code == 401 or code == "unauthorized":
+            raise SourceError("khoá Supadata không đúng hoặc đã bị xoá", retry=True)
+        if r.status_code in (402, 429):
+            raise SourceError("Supadata báo hết lượt đọc hoặc gọi quá nhanh", retry=True)
+        if r.status_code in (403, 404):
+            raise SourceError("Supadata không mở được video này", retry=True)
+        raise SourceError(f"Supadata đang lỗi (mã {r.status_code})", retry=True)
+
+    def left(self, key: str = "") -> int:
+        """Số lượt còn lại trong kỳ này. Hỏi câu này không tốn lượt đọc."""
+        me = self.ask("/me", key=key)
+        return max(0, int((me.get("maxCredits") or 0) - (me.get("usedCredits") or 0)))
+
+    def connect(self, key: str) -> int:
+        """Thử khoá rồi mới lưu. Trả về số lượt còn lại."""
+        key = key.strip()
+        if not re.fullmatch(r"[\x21-\x7e]{10,300}", key):
+            raise SourceError("Khoá chưa đúng. Bạn chép lại cả khoá trong trang Supadata nhé.")
+        left = self.left(key)
+        self.conf = {"key": key}
+        self.write(self.file, self.conf)
+        return left
+
+    def disconnect(self):
+        self.conf = {}
+        self.write(self.file, self.conf)
+
+    def fetch(self, vid: str, still=lambda: True) -> dict:
+        """Giống fetch() ở trên."""
+        got = self.ask("/transcript", {"url": f"https://www.youtube.com/watch?v={vid}", "lang": "vi", "mode": "native"})
+        job, end = got.get("jobId"), time.time() + READER_WAIT
+        while job and got.get("status") != "completed":  # video dài: dịch vụ đưa số phiếu, hỏi lại tới khi xong
+            if got.get("status") == "failed":
+                raise SourceError("Supadata không đọc được video này", retry=True)
+            if time.time() > end or not still():
+                raise SourceError("Supadata đọc quá lâu", retry=True)
+            time.sleep(2)
+            got = self.ask(f"/transcript/{job}")
+        parts = got.get("content") or []
+        if isinstance(parts, str):
+            parts = [{"text": parts}]
+        text = clean_words(" ".join(str(p.get("text") or "") for p in parts))
+        if len(text) < TEXT_MIN:
+            raise SourceError(NO_WORDS)
+        last = parts[-1]
+        return {**name_of(vid), "seconds": int(((last.get("offset") or 0) + (last.get("duration") or 0)) / 1000), "text": shorten(text)}
+
+    def read(self, vid: str, still) -> dict:
+        """Kết quả kiểu việc của story_task.py. Rỗng nếu chưa có khoá."""
+        if not self.connected:
+            return {}
+        try:
+            return {"ok": True, **self.fetch(vid, still)}
+        except SourceError as e:
+            return {"ok": False, "error": str(e), "retry": e.retry}
+
+
+def name_of(vid: str) -> dict:
+    """Tên video và kênh, hỏi thẳng YouTube (trang này ít khi bị chặn). Không có cũng không sao."""
+    import requests
+
+    try:
+        got = requests.get("https://www.youtube.com/oembed", params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"},
+                           timeout=15).json()
+        return {"title": str(got.get("title") or "")[:200], "channel": str(got.get("author_name") or "")[:100]}
+    except (requests.RequestException, ValueError, AttributeError):
+        return {"title": "", "channel": ""}
 
 
 BRIEF = """Bạn phân tích video kể chuyện để biên kịch khác làm một video MỚI.

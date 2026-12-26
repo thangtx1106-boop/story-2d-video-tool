@@ -272,7 +272,20 @@ function drawSource(box,k){
     h("span",{class:"lb"},"Link video"),link,h("span",{class:"lb"},"Viết lại thế nào"),
     seg(Object.entries(S.modes).map(([v,t])=>[v,t.replace(/, (.*)$/," ($1)")]),s.mode,v=>{s.mode=v;drawSource(box,k)},"g2"),
     h("p",{class:"hint"},"Máy đọc lời kể của video, rút dàn ý rồi viết kịch bản mới, không chép câu chữ gốc. Muốn đổi gì thì ghi vào ô phía trên."),
-    h("span",{class:"lb"},"Hoặc dán lời kể của video"),text)));
+    h("span",{class:"lb"},"Hoặc dán lời kể của video"),text,readerUI())));
+}
+// khoá Supadata: để VPS đọc được video khi bị YouTube chặn mà máy Windows đang tắt
+let RKEY="";
+function readerUI(){
+  const r=S.reader,redraw=()=>{drawSource("src","new");drawSource("a-src","audio")},p=x=>h("p",{class:"hint"},x),line="border-top:1px solid var(--line);margin-top:16px;padding-top:12px";
+  if(r.on)return h("div",{class:"top",style:line},p("Đã có khoá Supadata: YouTube chặn thì vẫn đọc được, không cần bật máy Windows."),
+    h("button",{type:"button",class:"link",onclick:async()=>{if(await ask("Bỏ khoá Supadata? Sau đó video bị YouTube chặn sẽ phải chờ máy Windows."))act("api/reader",{action:"disconnect"},redraw)}},"Bỏ khoá"));
+  const key=h("input",{type:"password","aria-label":"Khoá Supadata",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>RKEY=e.target.value});key.value=RKEY;
+  return h("div",{style:line},h("b",{},"Đọc video khi máy Windows tắt"),
+    p("YouTube hay chặn VPS. Dịch vụ Supadata đọc phụ đề giúp, gói miễn phí được 100 lượt mỗi tháng, mỗi video khoảng 1 lượt. Làm một lần: mở trang này, tạo tài khoản, chép khoá API rồi dán vào ô dưới. Khoá chỉ lưu trên máy của bạn."),
+    h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{type:"button",class:"sec",onclick:()=>outside(r.keys)},"Mở trang lấy khoá"),h("button",{type:"button",onclick:()=>copy(r.keys)},"Chép link")),
+    h("span",{class:"lb"},"Khoá Supadata"),key,
+    h("button",{type:"button",class:"sec",style:"width:100%;margin-top:10px",onclick:()=>act("api/reader",{action:"connect",key:RKEY},()=>{RKEY="";redraw();toast("Đã lưu khoá, từ giờ máy Windows tắt vẫn đọc được.")})},"Lưu khoá"));
 }
 const hasSource=k=>!!(SRC[k]&&(SRC[k].link.trim()||SRC[k].text.trim()));
 function clearSource(box,k){delete SRC[k];OPEN.delete("src"+k);drawSource(box,k)}

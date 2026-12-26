@@ -202,7 +202,8 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status()}
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(),
+                "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
 
@@ -232,7 +233,7 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/reader": self.on_reader}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -367,6 +368,19 @@ class Web:
                 raise Bad("Thao tác không đúng.")
         except nen_nau_an.KitchenError as e:
             raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+
+    def on_reader(self, q: dict):
+        """Khoá dịch vụ đọc lời video YouTube (Supadata)."""
+        if q.get("action") == "disconnect":
+            self.b.reader.disconnect()
+        elif q.get("action") == "connect":
+            try:
+                self.b.reader.connect(str(q.get("key") or "")[:400])
+            except doi_thu.SourceError as e:
+                raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+            self.b.resume_waiting()
+        else:
+            raise Bad("Thao tác không đúng.")
 
     def on_tiktok(self, q: dict):
         """Kết nối TikTok qua Buffer, chọn cách đăng, đăng hoặc bỏ hẹn một video."""
@@ -758,7 +772,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok", "/api/kitchen"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/reader"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)
