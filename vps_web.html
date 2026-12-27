@@ -158,7 +158,7 @@ async function refresh(){
   if(document.hidden)return;
   try{if(!busy)take(await api("api/state",{v:V}));fails=0}
   catch(e){if(++fails===3)toast(e.message)}
-  const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.videos.some(v=>v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
+  const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.videos.some(v=>v.cover.busy||v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
@@ -520,12 +520,24 @@ function longHint(v){
   if(!v.audio||["done","up"].includes(v.yt.state))return null;
   return h("p",{class:"hint"},"YouTube chỉ nhận video dài hơn 15 phút khi kênh đã xác minh số điện thoại. ",h("button",{class:"link",style:"padding:0;min-height:0;text-decoration:underline",onclick:()=>outside("https://www.youtube.com/verify")},"Xác minh kênh"));
 }
+function coverBox(v){
+  const c=v.cover,y=v.yt,css="width:100%;margin-top:8px";
+  if(!v.audio)return null;
+  const make=async()=>{if(await ask(`Máy vẽ một ảnh bìa ${c.id?"mới thay ảnh này":"cho video này"}, tốn khoảng ${money(S.price)}. Vẽ nhé?`))act("api/video",{action:"cover",id:v.id})};
+  return h("div",{},h("span",{class:"lb",style:"margin-top:12px"},"Ảnh bìa YouTube"),
+    c.img&&h("img",{src:c.img,alt:"Ảnh bìa của "+v.title,style:"width:100%;border-radius:10px;display:block"}),
+    c.busy?h("div",{class:"busy"},"Đang vẽ ảnh bìa, vài phút nữa xong"):h("div",{},c.error&&h("p",{class:"warn"},`Lần vẽ gần nhất: ${c.error}.`),
+      h("button",{class:"sec",style:css,onclick:make},c.id?"Vẽ lại ảnh bìa":"Vẽ ảnh bìa")),
+    y.cover_error&&h("p",{class:"warn"},`Chưa gắn được lên YouTube: ${y.cover_error}.`),
+    c.id&&!c.busy&&y.state==="done"&&(y.cover===c.id?h("p",{class:"hint"},"Ảnh này đã gắn vào video trên YouTube."):
+      h("button",{class:"sec",style:css,onclick:()=>act("api/youtube",{action:"cover",id:v.id},()=>toast("Đã gắn ảnh bìa."))},"Gắn ảnh bìa này lên YouTube")));
+}
 function videoCard(v){
   const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
     h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
-    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),longHint(v),ytButton(v),fbButton(v),!v.audio&&ttButton(v),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),coverBox(v),longHint(v),ytButton(v),fbButton(v),!v.audio&&ttButton(v),
     h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }

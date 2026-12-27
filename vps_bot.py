@@ -289,6 +289,7 @@ class Bot:
         self.app_url = st.get("app_url", "")       # địa chỉ của nút đó
         self.logo_told = st.get("logo_told", False)  # đã báo cho người dùng biết video có logo
         self.logo_lock = threading.Lock()
+        self.covers = {}  # ảnh bìa đang làm: {mã video: ""}, hoặc lý do lần vẽ gần nhất chưa được như ý
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
@@ -837,6 +838,49 @@ class Bot:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
         self.youtube.add(vid, info, pick)
 
+    # --- ảnh bìa YouTube -------------------------------------------------
+
+    def make_cover(self, vid: str):
+        """Vẽ ảnh bìa cho một truyện audio đã xong rồi gửi vào chat. Hỏng thì video vẫn đăng được, chỉ không có ảnh bìa."""
+        info, out = read_json(VIDEOS / f"{vid}.json", None), VIDEOS / f"{vid}.jpg"
+        with self.cv:
+            if not info or not (info.get("script") or {}).get("audio") or self.covers.get(vid) == "":
+                return
+            self.covers[vid] = ""
+        why = "máy gặp lỗi"
+        try:
+            tmp = VIDEOS / f"{vid}.jpg.moi"
+            res = self.run_task({"task": "cover", "script": info["script"], "title": info["title"], "video": str(VIDEOS / f"{vid}.mp4"),
+                                 "out": str(tmp), "channel": self.youtube.conf.get("channel") or ""})
+            if res.get("ok") and (VIDEOS / f"{vid}.mp4").exists():  # video có thể vừa bị xoá
+                tmp.replace(out)
+                why = "" if res["ai"] else f"chưa vẽ được tranh ({res['why']}) nên dùng tạm một cảnh trong video"
+            else:
+                why = res.get("error") or "video không còn trong máy"
+            tmp.unlink(missing_ok=True)
+        except Exception as e:
+            print("Lỗi làm ảnh bìa:", type(e).__name__, e, flush=True)
+        finally:
+            with self.cv:
+                self.covers.pop(vid, None)
+                if why:
+                    self.covers[vid] = why
+        if out.exists() and (not why or "dùng tạm" in why):
+            self.send_photo(out, f"Ảnh bìa YouTube: \"{info['title']}\". " + (f"Lần này {why}. " if why else "")
+                            + "Muốn hình khác thì mở app, mục Video, bấm Vẽ lại ảnh bìa.")
+        else:
+            self.say(f"Chưa làm được ảnh bìa cho \"{info['title']}\": {why}. Mở app, mục Video để thử lại.")
+
+    def send_photo(self, path: Path, caption: str):
+        try:
+            with open(path, "rb") as f:
+                r = requests.post(f"{TG_API}/bot{self.token}/sendPhoto", files={"photo": ("anh-bia.jpg", f, "image/jpeg")}, timeout=120,
+                                  data={"chat_id": self.chat, "caption": caption[:1000]}).json()
+            if not r.get("ok"):
+                print("Không gửi được ảnh:", r.get("description"), flush=True)
+        except Exception as e:  # không in nội dung lỗi: địa chỉ có chứa token
+            print("Không gửi được ảnh:", type(e).__name__, flush=True)
+
     # --- TikTok ----------------------------------------------------------
 
     def send_tiktok(self):
@@ -1330,6 +1374,7 @@ class Bot:
             if i and (i >= MAX_VIDEOS or total > MAX_VIDEO_BYTES):
                 f.unlink()
                 f.with_suffix(".json").unlink(missing_ok=True)
+                f.with_suffix(".jpg").unlink(missing_ok=True)
 
     @staticmethod
     def kill(proc):
@@ -1464,6 +1509,7 @@ class Bot:
             if job["script"].get("audio") and job["opts"].get("nen") == "nau_an":
                 credit = self.kitchen.credit()
                 self.kitchen.grow()
+            self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
             try:
                 self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit))
                 if self.youtube.connected and self.youtube.conf["auto"]:
