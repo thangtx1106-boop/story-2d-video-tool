@@ -128,11 +128,16 @@ class Web:
                 out.append({"id": f.stem, "title": info.get("title") or "Video", "created": info.get("created", 0),
                             "mb": round(f.stat().st_size / 1048576, 1), "post": post,
                             "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")), "audio": bool((info.get("script") or {}).get("audio")),
-                            "yt": self.b.youtube.status(f.stem),
+                            "yt": self.b.youtube.status(f.stem), "cover": self.cover(f.stem),
                             "fb": self.b.facebook.status(f.stem),
                             "tk": self.b.tiktok.status(f.stem),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
+
+    def cover(self, vid: str) -> dict:
+        """Ảnh bìa YouTube của một video: link ảnh, đang vẽ hay không, lỗi lần vẽ gần nhất."""
+        mark, now = self.b.youtube.cover_id(vid), self.b.covers.get(vid)
+        return {"id": mark, "img": f"{self.link(f'/media/cover/{vid}')}&v={mark}" if mark else "", "busy": now == "", "error": now or ""}
 
     @staticmethod
     def minutes(script: dict) -> int:
@@ -323,9 +328,13 @@ class Web:
 
     def on_video(self, q: dict):
         vid = str(q.get("id"))
-        if q.get("action") != "delete" or not re.fullmatch(r"\d{1,20}", vid):
+        if q.get("action") not in ("delete", "cover") or not re.fullmatch(r"\d{1,20}", vid):
             raise Bad("Thao tác không đúng.")
-        for ext in (".mp4", ".json"):
+        if q["action"] == "cover":
+            threading.Thread(target=self.b.make_cover, args=(vid,), daemon=True).start()
+            time.sleep(.3)  # để trang nhận về đã thấy "đang vẽ"
+            return
+        for ext in (".mp4", ".json", ".jpg"):
             (self.vb.VIDEOS / (vid + ext)).unlink(missing_ok=True)
 
     def on_youtube(self, q: dict):
@@ -342,6 +351,8 @@ class Web:
                 y.disconnect()
             elif what == "post":
                 self.b.post_youtube(str(q.get("id")), str(q.get("when") or ""))
+            elif what == "cover":
+                y.set_cover(str(q.get("id")))
             else:
                 raise Bad("Thao tác không đúng.")
         except youtube_post.YouTubeError as e:
@@ -697,9 +708,15 @@ class Handler(BaseHTTPRequestHandler):
     def media(self, path: str, q: dict):
         if not self.web.valid(path, q.get("k", [""])[0]):
             raise Bad("Link đã hết hạn, bạn mở lại app nhé.", 403)
-        m = re.fullmatch(r"/media/(char|bg|video)/(\w{1,40})", path)
+        m = re.fullmatch(r"/media/(char|bg|video|cover)/(\w{1,40})", path)
         if not m:
             raise Bad("Không có file này", 404)
+        if m[1] == "cover":
+            try:
+                self.reply(200, (self.web.vb.VIDEOS / f"{m[2]}.jpg").read_bytes(), "image/jpeg", Cache_Control="private, max-age=3600")
+            except FileNotFoundError:
+                raise Bad("Không có ảnh bìa", 404)
+            return
         if m[1] != "video":
             self.reply(200, self.web.image(m[1], m[2]), "image/png", Cache_Control="private, max-age=3600")
             return

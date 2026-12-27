@@ -36,6 +36,7 @@ PRIVACY = {"public": "Công khai", "unlisted": "Ai có link mới xem", "private
 CATEGORY = "24"  # Giải trí
 CHUNK = 8 * 1024 * 1024  # phải là bội số của 256 KB
 TRIES = 8
+COVER_TRIES = 4
 KEEP = 200  # số lần đăng được nhớ
 VN = timezone(timedelta(hours=7))
 LEAD = 30 * 60  # hẹn cách lúc này ít nhất chừng này, để YouTube kịp xử lý video
@@ -296,7 +297,7 @@ class YouTube:
     def status(self, vid: str) -> dict:
         """Cho giao diện: không kèm mã phiên."""
         p = self.posts.get(vid)
-        return {k: p[k] for k in ("state", "percent", "url", "error", "privacy", "at") if p.get(k)} if p else {}
+        return {k: p[k] for k in ("state", "percent", "url", "error", "privacy", "at", "cover", "cover_error") if p.get(k)} if p else {}
 
     @staticmethod
     def parse_time(text: str) -> int:
@@ -369,21 +370,72 @@ class YouTube:
                     for k in ("session", "meta", "percent"):
                         p.pop(k, None)
                 self.save_posts()
+            if end["state"] == "done" and self.cover_id(vid):
+                try:
+                    self.set_cover(vid)
+                except YouTubeError:
+                    pass  # lý do đã ghi trong bài đăng, tell() sẽ báo
             try:
                 self.tell(vid, p, asked)
             except Exception as e:
                 print("Lỗi báo kết quả đăng YouTube:", type(e).__name__, flush=True)
 
+    def cover_id(self, vid: str) -> int:
+        """Dấu nhận biết ảnh bìa hiện có của video, đổi khi vẽ lại; 0 là chưa có ảnh."""
+        try:
+            return (self.videos / f"{vid}.jpg").stat().st_mtime_ns // 1_000_000
+        except OSError:
+            return 0
+
+    def set_cover(self, vid: str):
+        """Gắn ảnh bìa cho video đã đăng. Quyền đăng video đã xin dùng được cho việc này."""
+        p, mark = self.posts.get(vid) or {}, self.cover_id(vid)
+        if p.get("state") != "done" or not mark:
+            raise YouTubeError("Video chưa đăng xong hoặc chưa có ảnh bìa.")
+        try:
+            self.send_cover(p["url"].rsplit("/", 1)[1], (self.videos / f"{vid}.jpg").read_bytes())
+            why = ""
+        except YouTubeError as e:
+            why = str(e)
+        except Exception as e:
+            print("Lỗi gắn ảnh bìa:", type(e).__name__, flush=True)
+            why = f"mạng chập chờn ({type(e).__name__})"
+        with self.cv:
+            p.update({"cover_error": why} if why else {"cover": mark})
+            if not why:
+                p.pop("cover_error", None)
+            self.save_posts()
+        if why:
+            raise YouTubeError(f"Chưa gắn được ảnh bìa: {why}.")
+
+    def send_cover(self, yid: str, data: bytes):
+        for n in range(COVER_TRIES):
+            try:
+                r = requests.post(f"{API}/upload/youtube/v3/thumbnails/set", params={"videoId": yid, "uploadType": "media"}, data=data,
+                                  timeout=120, headers={"Authorization": f"Bearer {self.token()}", "Content-Type": "image/jpeg"})
+                if r.status_code == 403 and reason(r) not in REASONS.values():
+                    raise YouTubeError("YouTube chưa cho kênh này dùng ảnh bìa riêng, thường là vì kênh chưa xác minh số điện thoại. "
+                                       "Bạn xác minh ở https://www.youtube.com/verify rồi vào app bấm Gắn ảnh bìa")
+                if r.status_code == 429:
+                    raise YouTubeError("YouTube báo hôm nay đổi ảnh bìa nhiều quá, mai bạn bấm Gắn ảnh bìa trong app")
+                self.check(r)
+                return
+            except requests.RequestException:
+                if n == COVER_TRIES - 1:
+                    raise
+                time.sleep(2 ** (n + 1))
+
     def tell(self, vid: str, p: dict, asked: str):
+        cover = f"\n\nVideo chưa có ảnh bìa: {p['cover_error']}." if p.get("cover_error") else ""
         if p["state"] == "done" and p.get("at", 0) > time.time():
             studio = p["url"].replace("https://youtu.be/", "https://studio.youtube.com/video/") + "/edit"
             self.b.say(f"Đã tải lên YouTube và hẹn công khai lúc {when(p['at'])}: \"{p['title']}\"\n{p['url']}\n\n"
-                       f"Muốn đổi giờ thì mở YouTube Studio: {studio}")
+                       f"Muốn đổi giờ thì mở YouTube Studio: {studio}{cover}")
         elif p["state"] == "done":
             note = ("" if p["privacy"] == asked else
                     f"\nBạn chọn {PRIVACY[asked].lower()} nhưng YouTube để thành {PRIVACY.get(p['privacy'], p['privacy']).lower()}. "
                     "Bạn kiểm tra trong YouTube Studio nhé.")
-            self.b.say(f"Đã đăng lên YouTube ({PRIVACY.get(p['privacy'], p['privacy']).lower()}): \"{p['title']}\"\n{p['url']}{note}")
+            self.b.say(f"Đã đăng lên YouTube ({PRIVACY.get(p['privacy'], p['privacy']).lower()}): \"{p['title']}\"\n{p['url']}{note}{cover}")
         else:
             self.b.say(f"Chưa đăng được \"{p['title']}\" lên YouTube: {p['error']}.",
                        reply_markup={"inline_keyboard": [[{"text": "Đăng lại", "callback_data": f"yt:{vid}"}]]})

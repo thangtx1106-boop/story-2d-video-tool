@@ -54,7 +54,10 @@ Trong app Telegram, mục **Audio**: ghi truyện kể về gì, chọn 30, 45 h
 Video đầy đủ nằm ở mục Video của app để xem, tải về hoặc đăng YouTube; chat chỉ nhận một phút xem thử vì Telegram giới hạn 50 MB.
 Ở ô **Hình trong video** có thể đổi người que thành **Nấu ăn**: `nen_nau_an.py` lấy cảnh nấu ăn quay thật từ [Coverr](https://coverr.co)
 qua API chính thức (khoá miễn phí, dán ở mục Audio, chỉ lưu trên VPS), giữ trong kho `nau_an` và xáo trộn, ghép lại cho đủ độ dài mỗi truyện.
-Kênh YouTube phải [xác minh số điện thoại](https://www.youtube.com/verify) mới đăng được video dài hơn 15 phút.
+**Ảnh bìa** (`anh_bia.py`): video xong là máy tự vẽ một ảnh bìa ngang (TopAPI, khoảng 45đ một ảnh): cảnh hay nhất của truyện, tên truyện chữ cọ lớn,
+logo và tên kênh. Ảnh được gửi vào chat và gắn vào video lúc đăng YouTube. Trong mục Video có nút vẽ lại, và nút gắn cho video đã đăng.
+TopAPI hỏng thì dùng tạm một cảnh trong video. Video ngắn (Shorts) chưa có ảnh bìa riêng.
+Kênh YouTube phải [xác minh số điện thoại](https://www.youtube.com/verify) mới đăng được video dài hơn 15 phút và dùng được ảnh bìa riêng.
 
 ## Triển khai
 

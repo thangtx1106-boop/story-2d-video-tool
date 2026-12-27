@@ -2,7 +2,7 @@
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
-Vào: {"task": "source" | "ideas" | "write" | "edit" | "post" | "remember" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
+Vào: {"task": "source" | "ideas" | "write" | "edit" | "post" | "remember" | "cover" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
 Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Chỉ ba việc cuối (thêm nhân vật,
 thêm ảnh nền của người dùng, xoá) mới ghi vào kho nhân vật/tranh.
 """
@@ -18,6 +18,7 @@ import traceback
 import unicodedata
 from pathlib import Path
 
+import anh_bia
 import app
 import audio_story
 import doi_thu
@@ -498,6 +499,14 @@ def post(t: dict) -> dict:
         return clean_post({}, title, ep)
 
 
+def cover(t: dict) -> dict:
+    """Ảnh bìa YouTube cho một truyện audio đã dựng xong. t: script, title, video, out, channel."""
+    text = shorten(" ".join(s["text"] for s in t["script"]["shots"]), 9000)
+    got = anh_bia.make(t["title"], text, t["video"], t["out"], app.ASSETS_DIR, lambda s, u: ask_json(s, u, temperature=0.8),
+                       lambda want: app.topapi_image(os.environ.get("TOPAPI_KEY") or "", want, aspect="16:9", timeout=300), t.get("channel") or "")
+    return {"ok": True, **got}
+
+
 def char(t: dict) -> dict:
     """Vẽ dáng gốc của nhân vật mới rồi lưu lại. Các tư thế khác được vẽ khi có video cần tới."""
     meta = app.new_char_meta(t["name"], t["gender"], t["age"], t["desc"])
@@ -537,7 +546,7 @@ def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"source": source, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
+        res = {"source": source, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:
