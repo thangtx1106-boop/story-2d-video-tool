@@ -333,10 +333,19 @@ def from_source(t: dict, work) -> dict:
     src = t.get("source")
     if not src:
         return work(t)
-    src = {**src, "brief": src.get("brief") or doi_thu.brief(src, lambda s, u: ask_json(s, u, temperature=0.4))}
+    b = src.get("brief") or {}
+    if "kind" not in b:  # nháp của bản cũ chưa ghi thể loại
+        b = doi_thu.brief(src, lambda s, u: ask_json(s, u, temperature=0.4))
+    src, light = {**src, "brief": b}, bool(b["kind"]) and b["kind"] not in doi_thu.DARK
+    if light and t["task"] == "write" and not t.get("series") and (t.get("style") == "que" or (
+            t.get("length") in audio_story.PARTS and t.get("style") in (None, "2d"))):
+        t = {**t, "style": "b1"}  # AI tự chọn kiểu người que hay chọn kiểu nền đêm
     res = work({**t, "topic": doi_thu.learn_hint(src) if t["task"] == "ideas" else doi_thu.topic(src, ask_json)})
     res["brief"] = src["brief"]
     if res.get("script"):
+        if light and res["script"].get("genre") == "kinh_di":  # thể loại quyết định nhạc nền và cảnh tối
+            res["script"]["genre"] = "co_trang" if b["kind"] == "co_trang" else "hien_dai"
+        res["dark_look"] = light and res["script"].get("style") == "b4"
         res["shared"] = doi_thu.shared_lines(res["script"]["shots"], src["text"])
     return res
 

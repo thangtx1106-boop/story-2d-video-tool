@@ -397,6 +397,7 @@ def check_rewrite(job, link: str):
         src["brief"] = r["brief"]
         if mode == "giu":
             print("DÀN Ý:", r["brief"])
+            print("THỂ LOẠI:", r["brief"].get("kind"), "|", r["brief"].get("mood"))
         shots = r["script"]["shots"]
         print(f"\n{doi_thu.MODES[mode]}, {length}: \"{r['script']['title']}\", {len(shots)} câu, {time.time() - t0:.0f}s, câu trùng lời gốc: {r['shared']}")
         print("Thể loại:", r["script"].get("genre"), "| kiểu hình:", r["script"].get("style"), "| cảm xúc:", dict(Counter(s.get("emotion") for s in shots)))
