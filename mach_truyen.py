@@ -31,9 +31,9 @@ Quy tắc:
 - Không chép lại truyện, phim có sẵn. Không emoji."""
 
 SCENE = """Bạn chia dàn ý truyện audio thành từng cảnh. Chỉ trả về MỘT object JSON:
-{{"scenes": [{{"chapter": số phần, "place": "ở đâu, lúc nào", "who": "những ai có mặt", "happens": "2-3 câu: việc cụ thể nhìn thấy được, ai làm gì, ai nói điều gì quan trọng, bị cản ra sao", "new": "sau cảnh này có điều gì mới mà trước đó chưa có"}}]}}
+{{"scenes": [{{"place": "ở đâu, lúc nào", "who": "những ai có mặt", "happens": "2-3 câu: việc cụ thể nhìn thấy được, ai làm gì, ai nói điều gì quan trọng, bị cản ra sao", "new": "sau cảnh này có điều gì mới mà trước đó chưa có"}}]}}
 Quy tắc:
-- Đúng {k} cảnh cho mỗi phần được giao, theo thứ tự thời gian. Cảnh cuối của phần dẫn tới câu hỏi của phần đó.
+- Đúng {k} cảnh cho phần được giao, theo thứ tự thời gian. Cảnh cuối của phần dẫn tới câu hỏi của phần đó.
 - Mỗi cảnh làm câu chuyện nhích lên một bước không quay lại được. Không có cảnh chỉ để nghĩ ngợi, nhớ lại, đi tới đi lui, hỏi lại điều đã hỏi, tìm lại thứ đã tìm.
 - Không lặp kiểu cảnh đã có: đã có một lần bị bắt gặp, một cuộc gọi đe doạ, một lần tìm thấy giấy tờ thì lần sau chuyện phải xảy ra theo cách khác, ở nơi khác, với người khác.
 - Phần 1 phải giữ được người nghe ngay: cảnh 1 đang ở giữa một việc lạ, có người muốn một thứ và gặp trở ngại; hết cảnh 2 đã rõ nhân vật chính có thể mất gì; hết cảnh 3 có một chuyện ngoài dự đoán; cảnh 5 khiến không thể quay lại như cũ. Không mở bằng giới thiệu, đi dạo quanh hay tả trời.
@@ -122,22 +122,18 @@ def scenes(plan: dict, ask, log=print) -> list:
     head = "Dàn ý:\n" + json.dumps({k: plan.get(k) for k in ("title", "world", "secret", "characters")}, ensure_ascii=False)
     parts = "\n".join(f"Phần {i}: {json.dumps(c, ensure_ascii=False)}" for i, c in enumerate(chapters, 1))
     system = SCENE.format(k=SCENES)
-    for a in range(0, len(chapters), 3):
-        todo = list(range(a + 1, min(a + 3, len(chapters)) + 1))
+    for k in range(1, len(chapters) + 1):  # từng phần một để cảnh sau tránh được mọi cảnh trước
         done = f"\n\nCác cảnh đã có, không được lặp lại:\n{brief(out)}" if out else ""
         for last in (False, True):
-            got = ask(system, f"{head}\n{parts}{done}\n\nBây giờ chia cảnh cho phần {', '.join(map(str, todo))}, đúng {SCENES} cảnh mỗi phần.").get("scenes")
-            by = defaultdict(list)
-            for x in got if isinstance(got, list) else []:
-                if isinstance(x, dict) and str(x.get("happens") or "").strip() and str(x.get("chapter")).strip().isdecimal():
-                    by[int(x["chapter"])].append(x)
-            if all(len(by[k]) >= 2 for k in todo):
+            got = ask(system, f"{head}\n{parts}{done}\n\nBây giờ chia cảnh cho PHẦN {k}, đúng {SCENES} cảnh.").get("scenes")
+            new = [x for x in got if isinstance(x, dict) and str(x.get("happens") or "").strip()] if isinstance(got, list) else []
+            if len(new) >= 3:
                 break
-            if last:
+            print("AI chia cảnh hỏng:", str(got)[:300], flush=True)
+            if last and not new:
                 raise ValueError("AI không chia được cảnh")
-        for k in todo:
-            for x in by[k][:SCENES]:
-                out.append(_scene(x, {"n": len(out) + 1, "chapter": k, "place": "", "who": "", "new": ""}))
+        for x in new[:SCENES]:
+            out.append(_scene(x, {"n": len(out) + 1, "chapter": k, "place": "", "who": "", "new": ""}))
     try:
         fixes = ask(REVIEW, f"{head}\n\nDanh sách cảnh:\n{brief(out)}").get("scenes")
     except Exception as e:
