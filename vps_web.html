@@ -98,9 +98,9 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
     </div>
     <div id="kitchen"></div>
     <div class="card"><h2>Tìm video nền</h2>
-      <p class="hint">Gõ tiêu đề, máy tìm trong kho miễn phí được dùng cho video kiếm tiền và lọc ra 20 video. Chạm vào hình để xem thử.</p>
+      <p class="hint">Chọn loại cảnh hoặc gõ tiêu đề, máy tìm trong kho miễn phí được dùng cho video kiếm tiền và lọc ra 20 video. Chạm vào hình để xem thử.</p>
       <div id="f-key"></div>
-      <div id="f-ask"><label class="lb" for="f-title">Tiêu đề</label><input id="f-title" maxlength="200" enterkeyhint="search" placeholder="VD: Người mẹ nấu bữa cơm cuối cùng">
+      <div id="f-ask"><span class="lb">Tìm nhanh</span><div class="g g2" id="f-kinds"></div><label class="lb" for="f-title">Hoặc gõ tiêu đề</label><input id="f-title" maxlength="200" enterkeyhint="search" placeholder="VD: Người mẹ nấu bữa cơm cuối cùng">
       <button class="sec act" id="b-find" style="width:100%">Tìm 20 video</button></div>
       <div id="f-note"></div><div id="found"></div><div id="f-more"></div>
     </div>
@@ -681,9 +681,10 @@ function drawFind(f){
   if(FTITLE===null)$("f-title").value=f.title;
   const any=f.on||f.coverr;
   $("f-ask").hidden=!any;$("b-find").disabled=f.busy;$("b-find").textContent=f.busy?"Đang tìm...":"Tìm 20 video";
+  list($("f-kinds"),f.kinds.map(([k,name])=>[k,{k,name,busy:f.busy}]),x=>h("button",{class:"sec",disabled:x.busy,onclick:()=>{FTITLE=null;act("api/find",{action:"search",kind:x.k})}},x.name));
   list($("f-key"),[["k",{on:f.on,coverr:f.coverr,keys:f.keys}]],findKey);
   list($("f-note"),[["n",{busy:f.busy,error:f.error,words:f.words,note:f.note,n:f.list.length,any}]],x=>h("div",{},
-    x.busy&&h("div",{class:"busy"},"AI đang nghĩ từ khoá, tìm và lọc, khoảng nửa phút"),x.error&&h("p",{class:"warn"},x.error+"."),x.any&&x.note&&h("p",{class:"warn"},x.note+"."),
+    x.busy&&h("div",{class:"busy"},"Đang tìm và lọc, khoảng nửa phút"),x.error&&h("p",{class:"warn"},x.error+"."),x.any&&x.note&&h("p",{class:"warn"},x.note+"."),
     x.words.length>0&&hint(`Đã tìm: ${x.words.join(", ")}. `+(x.n>=20?"Có 20 video.":x.n?`Chỉ có ${x.n} video hợp.`:"Không có video nào hợp, bạn thử tiêu đề khác nhé."))));
   const have=new Map(S.own.list.map(v=>[v.id,v.state]));
   list($("found"),f.list.map((v,i)=>[v.id,{...v,i,has:have.get(v.code)||""}]),foundRow);
