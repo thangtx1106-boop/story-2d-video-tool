@@ -25,7 +25,20 @@ KINDS = {"nau_an": ("Nấu ăn", ("cooking hands", "home cooking", "asian cookin
                                "cooking rice", "kneading dough", "washing vegetables", "kitchen cooking", "stir fry")),
          "don_nha": ("Dọn nhà", ("house cleaning", "cleaning kitchen", "washing dishes", "wiping table", "mopping floor", "vacuum cleaner", "folding clothes",
                                  "cleaning window", "sweeping floor", "laundry", "cleaning hands", "making bed"))}
+# từ trong tên tiếng Anh của video cho biết là cảnh gì, để xếp ngăn trong kho video nền
+SCENES = {"don_nha": re.compile(r"\b(clean|wash|wip|mop|vacuum|laundry|sweep|broom|tidy|dust|iron(ing)?\b|housework|housekeep|chores?\b|detergent|soap|sponge|dish(es|wash)|fold|making bed)", re.I),
+          "nau_an": re.compile(r"\b(cook|food|chop|slic|cut|knife|vegetable|kitchen|fry|fried|stir|pan\b|pot\b|wok|soup|noodle|rice|dough|knead|bak(e|ing)|meal|recipe|meat|chef|boil|"
+                               r"grill|ingredient|garlic|onion|cabbage|broccoli|cucumber|carrot|tomato|egg|dish\b|cuisine|salad|spice)", re.I)}
 SITES = {"pixabay": "Pixabay", "coverr": "Coverr"}
+
+
+def scene(name: str) -> str:
+    """Ngăn của một video chọn từ kết quả tìm: loại có nhiều từ khớp nhất trong KINDS, không khớp gì thì là "khac"."""
+    n = {k: len(r.findall(name)) for k, r in SCENES.items()}
+    if re.search(r"\bwash\w*\b.*\b(vegetable|fruit|rice|salad)", name, re.I):   # rửa rau là nấu ăn
+        n["don_nha"] = 0
+    best = max(n, key=n.get)
+    return best if n[best] else "khac"
 
 
 class Finder:

@@ -31,6 +31,7 @@ import khung_vien
 import nen_nau_an
 import video_nen
 import stories
+import tim_video
 import vps_tunnel
 import facebook_post
 import tiktok_post
@@ -223,6 +224,7 @@ class Web:
         st = self.b.own.status()
         for v in st["list"]:
             v["img"] = self.link(f"/media/nen/{v['id']}") if v.pop("thumb") else ""
+            v["kind"] = tim_video.scene(v["name"]) if v.pop("by") else "own"
         a = self.vb.ASSETS
         key = hashlib.md5(f"{khung_vien.version(a)}{next((v['id'] for v in st['list'] if v['img']), '')}".encode()).hexdigest()[:8]
         return {**st, "frame": {"name": khung_vien.name(a), "max": khung_vien.NAME_MAX, "logo": bool(khung_vien.own_logo(a)),
@@ -466,7 +468,13 @@ class Web:
         if job and job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
             raise Bad("Máy đang làm một truyện dùng video nền của bạn, xong truyện đó rồi hãy xoá nhé.", 409)
         try:
-            self.b.own.delete(str(q.get("id") or ""))
+            ids = q.get("ids") if isinstance(q.get("ids"), list) else [q.get("id")]
+            for i in ids[:500]:
+                try:
+                    self.b.own.delete(str(i or ""))
+                except nen_nau_an.KitchenError:   # đã xoá từ trước: xoá nhiều video thì cứ xoá tiếp
+                    if len(ids) == 1:
+                        raise
         except nen_nau_an.KitchenError as e:
             raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 

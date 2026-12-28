@@ -58,7 +58,7 @@ class OwnVideos:
     def status(self) -> dict:
         clips = self.clips()
         with self.lock:
-            rows = [{"id": k, "name": v["name"], "sec": round(v.get("sec") or 0), "clips": len(clips.get(k, ())), "total": v.get("total", 0),
+            rows = [{"id": k, "name": v["name"], "by": v.get("by", ""), "sec": round(v.get("sec") or 0), "clips": len(clips.get(k, ())), "total": v.get("total", 0),
                      "state": v["state"], "load": self.progress.get(k, (0, 0)), "error": v.get("error", ""), "retry": self.can_retry(k, v), "thumb": (self.raw / f"{k}.jpg").exists()}
                     for k, v in sorted(self.videos.items(), key=lambda x: -x[1]["added"])]
             busy = self.busy or self.loading
