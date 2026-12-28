@@ -18,25 +18,8 @@ SIZE, FPS = (1920, 1080), 15
 GAP = .28                                 # nghỉ giữa hai khung (giây)
 PARTS = {"30": 6, "45": 9, "60": 12}      # số phút -> số phần, mỗi phần khoảng 5 phút
 RATE = 200                                # số tiếng đọc được mỗi phút, tính cả chỗ nghỉ (đo trên truyện thật dài 43 phút)
-PART_SYLLABLES = 5 * RATE                 # số tiếng cần cho mỗi phần
 ZOOM, TOP = 1.08, 560                     # khung ngang nhìn vào khoảng TOP..TOP+1000 của cảnh dọc
 PREVIEW = 60                              # giây xem thử gửi vào chat
-
-OUTLINE = """Bạn là tác giả truyện dài chuyên viết truyện audio tiếng Việt cho người nghe lúc làm việc hoặc trước khi ngủ.
-Lập dàn ý cho MỘT câu chuyện hoàn chỉnh dài khoảng {minutes} phút, chia {n} phần. Chỉ trả về MỘT object JSON:
-{{"title": "tên truyện, gợi tò mò, dưới 60 ký tự", "genre": "hien_dai | co_trang | kinh_di", "style": "b1 (đời thường, tình cảm, hài) | b4 (bí ẩn, rùng rợn, sinh tồn)",
- "characters": [{{"name": "tên riêng", "gender": "male | female", "age": 25, "hair": "", "extra": "", "color": ""}}],
- "world": "4-6 câu: thời gian, nơi chốn, hoàn cảnh, quan hệ giữa các nhân vật, các con số và mốc thời gian phải giữ đúng",
- "secret": "bí mật lớn của truyện, chỉ lộ ở gần cuối",
- "chapters": [{{"title": "tên phần, dưới 40 ký tự", "events": "5-7 câu: từng cảnh xảy ra theo thứ tự, ở đâu, ai muốn gì, bị chặn thế nào", "turn": "điều làm đổi hướng câu chuyện trong phần này", "cliff": "điều bỏ lửng khiến người nghe muốn nghe tiếp"}}]}}
-Quy tắc:
-- Đúng {n} phần, 3 đến 4 nhân vật có tên, nhân vật chính đứng đầu, tính cách và ước muốn khác hẳn nhau. Người phụ không cần tên thì gọi bằng vai (bác bảo vệ, cô y tá).
-- hair là một trong: {hairs}. extra là một trong: {extras}, hoặc để trống. color là một trong: {colors}. Mỗi người một kiểu tóc khác nhau.
-- Mỗi phần có cảnh mới và biến cố mới, là hậu quả của phần trước. Không phần nào chỉ kể lại hay lấp chỗ trống.
-- Gài chi tiết nhỏ từ sớm để bí mật vừa bất ngờ vừa hợp lý. Giữa truyện có một cú lật. Phần áp chót là lúc khó khăn nhất. Phần cuối trả lời hết các câu hỏi và để lại dư âm.
-- Tình tiết đời thường cụ thể, người thật việc thật kiểu Việt Nam; tránh cốt truyện sáo mòn (tổng tài, người nghèo hoá ra chủ tịch, hoá ra là mơ).
-- Không chép lại truyện, phim có sẵn. Không emoji."""
-
 
 def prompt(style: str) -> str:
     from stick_scenes import ITEMS, MOODS, PLACES, POSES
@@ -79,117 +62,97 @@ Quy tắc hình:
 - emotion đúng nét mặt nhân vật. "creepy" chỉ dùng cho ma hoặc lúc lộ mặt thật."""
 
 
-CHECK = """Bạn là đạo diễn hình ảnh, soát từng câu của truyện xem hình người que có diễn đúng điều câu đó đang kể không.
-Chỉ trả về MỘT object JSON: {{"fixes": [{{"line": số câu, "cast": ["tên"], "poses": {{"tên": "mã tư thế"}}, "view": "wide | close | item", "place": "mã nơi chốn", "item": "mã đồ vật hoặc rỗng", "emotion": "mã", "highlight": "một từ có trong câu"}}]}}
-Chỉ liệt kê những câu hình đang sai: sai người (người làm việc trong câu không có trong hình, hoặc có người chưa tới), sai hành động, sai nơi so với mạch truyện, thiếu đồ vật được nhắc tới hoặc hiện đồ vật không liên quan, sai nét mặt. Mỗi câu ghi đủ mọi trường theo hình đúng. Câu đã đúng thì bỏ qua. Không sửa lời kể.
-Câu chỉ tả cảnh, suy nghĩ hay ký ức thì để nhân vật đang nghĩ tới điều đó trong hình.
+DRAW = """Bạn là đạo diễn hình ảnh, chọn hình minh hoạ người que cho từng câu của một truyện audio. Lời kể đã chốt, không sửa.
+Chỉ trả về MỘT object JSON: {{"shots": [{{"line": số câu, "cast": ["tên nhân vật có mặt trong hình, tối đa 3, nhân vật chính của câu đứng đầu"], "poses": {{"tên": "mã tư thế"}}, "view": "wide | close | item", "place": "mã nơi chốn", "item": "mã đồ vật hoặc rỗng", "item_text": "chữ ngắn hiện trên đồ vật, tối đa 6 từ, hoặc rỗng", "emotion": "mã nét mặt", "highlight": "MỘT từ có trong câu, lúc đọc tới thì hình phản ứng", "sound": "mã tiếng động hoặc rỗng"}}]}}
+Đủ mọi câu, đúng thứ tự, không bỏ câu nào.
 NHÂN VẬT: {people}
 NƠI CHỐN: {places}
 TƯ THẾ: {poses}
 ĐỒ VẬT: {items}
-NÉT MẶT: {moods}"""
-VISUAL = ("cast", "poses", "view", "place", "item", "emotion", "highlight")
+NÉT MẶT: {moods}
+TIẾNG ĐỘNG: {sounds}
+- Ai làm gì trong câu thì hình có đúng người đó, đúng việc đó, đúng nơi đó. Người chưa tới hoặc đã đi thì không có trong cast. Câu chỉ tả cảnh, suy nghĩ hay ký ức thì để nhân vật đang nghĩ tới điều đó.
+- Tư thế đổi luôn, không để hai câu liền nhau giống hệt cả tư thế lẫn khung nhìn.
+- "wide" khoảng 2/3 số câu; "close" khi nói câu quan trọng hoặc phản ứng mạnh; "item" chỉ có đồ vật cận cảnh, khi câu chỉ tả đồ vật đó, tối đa 1/6 số câu, cast để rỗng.
+- item chỉ thêm khi câu có nhắc tới đồ vật đó. sound chỉ dùng khi trong truyện thật sự có tiếng động đó, không quá 6 lần. "creepy" chỉ dùng cho ma hoặc lúc lộ mặt thật."""
+VISUAL = ("cast", "poses", "view", "place", "item", "item_text", "emotion", "highlight", "sound")
 
 
-def check_pictures(shots: list, characters: list, ask) -> list:
-    """Hỏi AI lần nữa xem hình từng câu có đúng lời không, thay hình những câu sai. Không soát được thì giữ nguyên."""
+def pictures(lines: list, characters: list, ask) -> list:
+    """Lời đã chốt [{"who", "text"}] -> các shot có hình. Câu nào AI bỏ sót thì giữ nơi chốn và người của câu trước."""
     from stick_scenes import ITEMS, MOODS, PLACES, POSES
-    from stick_story import _menu
+    from stick_story import SFX, _menu
 
-    lines = []
-    for i, s in enumerate(shots, 1):
-        who = ", ".join(f"{n}: {s['poses'].get(n, 'stand')}" for n in s.get("cast", [])) or "không có ai"
-        lines.append(f"{i}. [{s['speaker']}] {s['text']} || {s['view']}, {s.get('place')}, {who}, đồ vật: {s.get('item') or 'không'}, {s['emotion']}")
-    system = CHECK.format(people=", ".join(c["name"] for c in characters), places=_menu(PLACES, 1), poses=_menu(POSES, 1),
-                          items=_menu(ITEMS, 1), moods=", ".join(MOODS))
-    try:
-        got = ask(system, "\n".join(lines)).get("fixes")
-    except Exception as e:
-        print("Không soát được hình:", type(e).__name__, str(e)[:200], flush=True)
-        return shots
-    out, n = list(shots), 0
-    for x in got if isinstance(got, list) else []:
+    system = DRAW.format(people=", ".join(str(c.get("name")) for c in characters if isinstance(c, dict)), places=_menu(PLACES, 1), poses=_menu(POSES, 1),
+                         items=_menu(ITEMS, 1), moods=", ".join(MOODS), sounds="; ".join(f"{k} ({v})" for k, v in SFX.items()))
+    found = {}
+    for a in range(0, len(lines), 40):  # mỗi lần 40 câu để câu trả lời không bị cắt
+        text = "\n".join(f"{i}. [{x['who']}] {x['text']}" for i, x in enumerate(lines, 1) if a < i <= a + 40)
+        before = "Các câu ngay trước, để biết mạch truyện:\n" + "\n".join(x["text"] for x in lines[max(0, a - 8):a]) + "\n\n" if a else ""
         try:
-            i = int(x["line"]) - 1
-        except (TypeError, ValueError, KeyError):
-            continue
-        if 0 <= i < len(out):
-            new = {**out[i], **{k: x[k] for k in VISUAL if k in x}}
-            if new.get("item") != out[i].get("item"):
-                new.pop("item_text", None)
-            out[i], n = new, n + 1
-    print(f"Soát hình: sửa {n}/{len(out)} câu", flush=True)
+            got = ask(system, f"{before}Chọn hình cho các câu:\n{text}").get("shots")
+        except Exception as e:
+            print("Không chọn được hình:", type(e).__name__, str(e)[:200], flush=True)
+            got = []
+        for x in got if isinstance(got, list) else []:
+            if isinstance(x, dict) and str(x.get("line")).isdecimal():
+                found[int(x["line"])] = {k: x[k] for k in VISUAL if k in x}
+    out, last = [], {}
+    for i, x in enumerate(lines, 1):
+        look = found.get(i) or {k: last[k] for k in ("cast", "place") if k in last}
+        out.append({"text": x["text"], "speaker": x["who"], **look})
+        last = look
+    print(f"Chọn hình: {len(found)}/{len(lines)} câu", flush=True)
     return out
 
 
-def syllables(shots: list) -> int:
-    return sum(len(re.findall(r"\w+", s["text"])) for s in shots)
-
-
 def generate(topic: str, setting: str, style: str, length: str, hint: str, key: str, base_url: str, model: str, log=print) -> dict:
-    """Dàn ý, rồi viết lần lượt từng phần. Phần nào ngắn quá thì viết nối thêm cho đủ thời lượng."""
+    """Dàn ý rồi viết lần lượt từng phần (mach_truyen). Hình của phần đã xong được chọn song song trong lúc viết phần sau."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import mach_truyen as mt
     import stick_story as st
 
     n = PARTS[length]
-    ask = f"Bối cảnh: {setting}.\nChủ đề / nội dung: {topic}\n{hint}"
-    system = OUTLINE.format(n=n, minutes=length, hairs=", ".join(st.HAIRS), extras=", ".join(st.EXTRAS), colors=", ".join(st.ACCENTS))
+    beats = mt.shape(n)
+    system = mt.OUTLINE.format(n=n, beats="\n".join(f"Phần {i}: {b}" for i, b in enumerate(beats, 1)), hairs=", ".join(st.HAIRS),
+                               extras=", ".join(st.EXTRAS), colors=", ".join(st.ACCENTS))
+
+    def ask(sys_prompt: str, user: str) -> dict:
+        return app.llm_json(sys_prompt, user, key, base_url, model, .8)
+
+    def think(sys_prompt: str, user: str, sec: int = 360) -> dict:
+        return app.llm_json(sys_prompt, user, key, base_url, model, .9, think=sec)
+
     for last in (False, True):
-        plan = app.llm_json(system, ask + "\nViết dàn ý JSON.", key, base_url, model)
+        plan = think(system, f"Bối cảnh: {setting}.\nChủ đề / nội dung: {topic}\n{hint}\nViết dàn ý JSON.", 600)
         chapters = [c for c in plan.get("chapters") or [] if isinstance(c, dict)][:n]
-        if len(chapters) == n and plan.get("characters"):
+        if len(chapters) == n and any(isinstance(c, dict) for c in plan.get("characters") or []):
             break
         if last:
             raise app.LLMError("AI viết không lập được dàn ý đủ phần")
+    keep = re.search(r"THỂ LOẠI PHẢI GIỮ:[^\n]*", topic)  # viết lại từ video khác: các bước sau không thấy topic, chỉ thấy tone
+    plan.update(chapters=chapters, beats=beats, tone=" ".join(x for x in (str(plan.get("tone") or ""), keep and keep[0]) if x))
+    print("DÀN Ý:", json.dumps(plan, ensure_ascii=False), flush=True)
     base = {**{k: plan.get(k) for k in ("title", "genre", "style", "characters")}, "audio": True}
-    writer = prompt(style)
+    told = mt.Told(c.get("name") or "" for c in plan["characters"] if isinstance(c, dict))
+    lines, parts, looks = [], [], []
+    with ThreadPoolExecutor(2) as pool:
+        for k, ch in enumerate(chapters, 1):
+            part = mt.write_part(k, plan, lines, told, hint, ask, think)
+            if not part:
+                raise app.LLMError(f"AI viết để trống phần {k}")
+            lines += part
+            parts.append(part)
+            looks.append(pool.submit(pictures, part, plan["characters"], ask))
+            total = sum(len(re.findall(r"\w+", x["text"])) for x in lines)
+            log(f"Đã viết phần {k}/{n}: {len(part)} đoạn, cả truyện khoảng {total / RATE:.0f} phút", flush=True)
     shots = []
-
-    def write(rules: list, least: int) -> list:
-        for last in (False, True):
-            part = app.llm_json(writer, "\n".join(rules) + "\nViết JSON theo đúng cấu trúc.", key, base_url, model)
-            got = [x for x in part.get("shots") or [] if isinstance(x, dict) and str(x.get("text") or "").strip()]
-            if len(got) >= least or last:
-                return st.normalize({**base, "shots": got}, style)["shots"] if got else []
-
-    def tail(xs: list) -> str:
-        return "Lời kể ngay trước đó (viết nối liền mạch, không lặp lại):\n" + " ".join(x["text"] for x in xs[-22:])
-
-    for k, ch in enumerate(chapters, 1):
-        rules = [ask, f"Dàn ý cả truyện:\n{json.dumps(plan, ensure_ascii=False)}",
-                 f"Bây giờ chỉ viết PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}",
-                 "Bám dàn ý, giữ đúng tên, tuổi, con số trong world. Không kể trước chuyện của phần sau, không để lộ bí mật sớm.",
-                 "Câu đầu tiên của truyện vào thẳng một tình huống lạ khiến người nghe phải nghe tiếp, không chào hỏi." if k == 1 else ""]
-        end = ("Đây là phần cuối: trả lời hết các câu hỏi đã gài (trừ khi yêu cầu ở trên nói truyện còn tập sau), kết có dư âm, đoạn cuối "
-               "cùng cảm ơn người nghe và mời theo dõi kênh bằng một câu." if k == n else
-               "Phần này CHƯA hết truyện: kết đúng chỗ bỏ lửng trong dàn ý. Không chào, không mời theo dõi, không nói 'phần sau'.")
-        got = write([*rules, tail(shots) if shots else "", "Bây giờ viết NỬA ĐẦU của phần này, gồm 32 đến 36 shots, tổng khoảng 500 tiếng. Dừng giữa chừng, chưa tới biến cố chính."], 20)
-        want = PART_SYLLABLES * k  # tính dồn: phần trước dài thì phần này ngắn hơn cũng được
-        if got:
-            left = max(300, min(600, want - syllables(shots + got)))  # nửa đầu lỡ viết dài thì nửa sau ngắn lại
-            m = round(left / 15)
-            got += write([*rules, tail(shots + got), end, f"Bây giờ viết NỬA SAU của phần này, nối tiếp nửa đầu ở trên, gồm {m - 2} đến {m + 2} shots, tổng khoảng {left} tiếng."], m // 2)
-        if not got:
-            raise app.LLMError(f"AI viết để trống phần {k}")
-        for _ in range(2):
-            short = want - syllables(shots + got)
-            if short < PART_SYLLABLES * .15:
-                break
-            extra = max(8, min(42, round(short / 15)))
-            hold, got_end = got[:-3], got[-3:]  # giữ đoạn kết của phần, chèn cảnh mới vào trước nó
-            more = write([*rules, tail(shots + hold), "Phần này đã viết phần đầu ở trên nhưng còn ngắn. Viết thêm cảnh mới cho giàu chi tiết, "
-                          "có đối thoại và diễn biến tâm lý, không kể lại chuyện đã kể, rồi dẫn tới đúng đoạn kết đã có sẵn sau đây "
-                          "(không chép lại đoạn này): " + " ".join(x["text"] for x in got_end),
-                          f"Chỉ viết đúng {extra} shots mới."], 3)
-            if not more:
-                break
-            got = hold + more[:extra + 6] + got_end
-        got = check_pictures(got, plan["characters"], lambda s, u: app.llm_json(s, u, key, base_url, model, 0.3))
-        for x in got:
-            x.pop("chapter", None)
-            x.pop("title", None)
-        got[0]["chapter"] = str(ch.get("title") or f"Phần {k}").strip()
+    for ch, part, look in zip(chapters, mt.last_check(parts), looks):
+        left = {x["text"] for x in part}
+        got = [x for x in look.result() if x["text"] in left]
+        got[0]["chapter"] = str(ch.get("title") or "").strip() or f"Phần {len(shots) + 1}"
         shots += got
-        log(f"Đã viết phần {k}/{n}: {len(got)} đoạn, {syllables(got)} tiếng, cả truyện khoảng {syllables(shots) / RATE:.0f} phút", flush=True)
     return st.normalize({**base, "shots": shots}, style)
 
 

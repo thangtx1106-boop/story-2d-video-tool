@@ -12,13 +12,15 @@ import threading
 import time
 from pathlib import Path
 
+import giong_that
+
 MARK, TIMES = "TIENDO% ", "THOIGIAN "
 RATES = "_toc_do.json"
 NAMES = {"giong": "đọc giọng", "anh": "vẽ ảnh", "hinh": "dựng hình", "tieng": "trộn tiếng", "xuat": "xuất video", "gui": "nén và gửi"}
 UNITS = {"giong": "câu", "hinh": "câu", "tieng": "câu", "xuat": "giây", "gui": "giây"}
 ORDER = ["hinh", "tieng", "xuat", "gui"]  # sau khi có giọng và ảnh thì làm lần lượt
 # Giây cho mỗi tiếng của lời kể (ảnh: cho mỗi 8 ảnh vẽ cùng lúc) khi máy chưa từng làm. Đoán dư, để % chạy nhanh dần chứ không đứng.
-GUESS = {"giong": .25, "giong:edge": .06, "anh": 75, "hinh": .2, "hinh:que": .15, "hinh:audio-que": .13, "hinh:2d": .4, "tieng": .03, "xuat": .02, "gui": .01, "gui:nen": .12}
+GUESS = {"giong": .25, "giong:vieneu": .3, "giong:edge": .06, "anh": 75, "hinh": .2, "hinh:que": .15, "hinh:audio-que": .13, "hinh:2d": .4, "tieng": .03, "xuat": .02, "gui": .01, "gui:nen": .12}
 # Kiểu người que và truyện audio trộn tiếng ngay trong lúc dựng hình (stick_story.render), nên hai bước sau chỉ vài giây
 GUESS |= {f"{k}:{x}": v for x in ("b1", "b4", "que", "audio-que", "audio-nau_an", "audio-cua_toi") for k, v in (("tieng", .001), ("xuat", .002))}
 GUESS |= {"hinh:audio-nau_an": .12, "hinh:audio-cua_toi": .12}
@@ -160,7 +162,7 @@ class Meter:
     def left(self, now: float) -> tuple:
         """(còn mấy giây, đã đủ cơ sở để nói ra chưa)"""
         s = self.steps
-        voice = s["giong"].measured() if self.keys["giong"] == "giong:zero" and not self.bad else None
+        voice = s["giong"].measured() if self.keys["giong"] in ("giong:zero", "giong:vieneu") and not self.bad else None
         if voice and not s["hinh"].start:  # máy này đọc giọng nhanh chậm hơn mức đoán bao nhiêu thì dựng hình cũng vậy
             for k in ("hinh", "tieng", "xuat"):
                 if not s[k].known and not s[k].start:
@@ -255,7 +257,7 @@ def follow(job: dict, assets: str):
         script = json.loads(job["topic"])
         style = script.get("style") or "2d"
         kind = "2d" if style == "2d" else ("audio-" + (job["nen"] if job.get("nen") not in ("", "que", None) else "que")) if script.get("audio") else style
-        return Follow(log, Meter(script, kind, job.get("tts_provider") or "edge", Path(assets, RATES)))
+        return Follow(log, Meter(script, kind, "vieneu" if job.get("tts_voice") in giong_that.VIENEU else job.get("tts_provider") or "edge", Path(assets, RATES)))
     except Exception as e:
         print("Không bật được thanh %:", type(e).__name__, str(e)[:200], flush=True)
         return None

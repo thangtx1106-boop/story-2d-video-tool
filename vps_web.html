@@ -27,6 +27,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .link{background:none;border:0;color:var(--mut);min-height:44px;padding:8px}
 .g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
 .seg button{font-size:14px}.seg small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.vos>:first-child{grid-column:1/3}.vo{display:grid;grid-template-columns:1fr 46px;gap:4px}.vo button{padding-inline:4px}
 .act{margin-top:14px}
 .chs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin:0 -14px;padding-inline:14px}
 .chs button{flex:none;width:92px;padding:6px 4px;font-size:13px;position:relative;overflow-wrap:anywhere}
@@ -142,7 +143,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
     </div>
     <div class="card" id="a-plan"></div>
     <div class="g"><button class="pri" id="a-write">Viết truyện cho mình duyệt</button><button class="sec" id="a-auto">Làm video luôn, khỏi duyệt</button></div>
-    <p class="hint">Viết truyện mất khoảng 10-25 phút, làm video khoảng 1-3 tiếng. Bạn cứ đóng app, xong bot sẽ nhắn. Video đầy đủ nằm ở mục Video, chat chỉ nhận một phút xem thử.</p>
+    <p class="hint">Viết truyện mất khoảng 25-60 phút vì AI nghĩ kỹ từng phần, làm video khoảng 1-3 tiếng. Bạn cứ đóng app, xong bot sẽ nhắn. Video đầy đủ nằm ở mục Video, chat chỉ nhận một phút xem thử.</p>
   </section>
   <section id="p-kho" hidden>
     <button class="link" id="o-back" style="padding-left:0">‹ Quay lại Audio</button>
@@ -273,6 +274,21 @@ function seg(list,value,pick,cls){
     const m=/^(.*?)\s*\((.*)\)$/.exec(name);
     return h("button",{type:"button",class:v===value&&"on","aria-pressed":String(v===value),onclick:()=>v!==value&&pick(v)},m?m[1]:name,m&&h("small",{},m[2]))}));
 }
+// Giọng kể của mục Audio: chạm tên để chọn, chạm ▶ để nghe thử
+const PLAYER=new Audio();let playing="";
+function playMark(v){playing=v;document.querySelectorAll("[data-hear]").forEach(b=>{const on=b.dataset.hear===v;b.textContent=on?"■":"▶\uFE0E";b.setAttribute("aria-label",(on?"Dừng ":"Nghe thử ")+b.dataset.name)})}
+PLAYER.onended=()=>playMark("");
+function hear(v){
+  if(playing===v){PLAYER.pause();return playMark("")}
+  PLAYER.src=S.samples[v];playMark(v);
+  PLAYER.play().catch(e=>{if(e.name!=="AbortError"){playMark("");toast("Chưa phát được giọng mẫu, bạn thử lại nhé.")}});
+}
+function voicesUI(value,pick){
+  return h("div",{class:"g g2 seg vos"},Object.entries(S.audio_voices).map(([v,name])=>{
+    const b=seg([[v,name]],value,pick,"").firstChild;if(!S.samples[v])return b;
+    const on=playing===v;
+    return h("div",{class:"vo"},b,h("button",{type:"button",class:"sec","data-hear":v,"data-name":name,"aria-label":(on?"Dừng ":"Nghe thử ")+name,onclick:()=>hear(v)},on?"■":"▶\uFE0E"))}));
+}
 function optsUI(o,change,parts,auto){
   const out=[],lb=t=>out.push(h("span",{class:"lb"},t)),set=x=>change(Object.assign({},o,x));
   const stick=(o.style||"2d")!=="2d",audio=o.length in S.audio;
@@ -286,9 +302,10 @@ function optsUI(o,change,parts,auto){
   if(parts.includes("style")){lb("Phong cách");out.push(seg(Object.entries(S.styles).filter(x=>!audio||x[0]!=="2d"),o.style||"2d",v=>set({style:v}),"g2"));
     if(stick&&!audio)out.push(h("p",{class:"hint"},"Người que gần như không tốn tiền vẽ ảnh, không dùng nhân vật và ảnh nền đã lưu."))}
   if(parts.includes("setting")){lb("Bối cảnh");out.push(seg(Object.entries(S.settings),o.setting||"auto",v=>set({setting:v}),"g3"))}
-  lb("Giọng kể");out.push(seg(Object.entries(S.voices),o.voice,v=>set({voice:v}),"g3"));
+  lb("Giọng kể");out.push(audio?voicesUI(o.voice,v=>set({voice:v})):seg(Object.entries(S.voices),o.voice,v=>set({voice:v}),"g3"));
   if(auto&&o.voice==="auto")out.push(h("p",{class:"hint"},auto));
   if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(audio?S.audio:S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
+    if(audio&&S.quick.includes(o.voice))out.push(h("p",{class:"hint"},`${S.audio_voices[o.voice].replace(/^N\S+ /,"")} đọc nhanh nên truyện ngắn hơn: chọn ${o.length} phút thì video khoảng ${Math.round(o.length*.8)} phút.`));
     if(+o.length&&!audio)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu"+(stick?" hơn.":" và cần vẽ nhiều ảnh hơn.")))}
   if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"));
     if(o.series)out.push(h("p",{class:"hint"},"Làm xong tập đầu, truyện nằm ở mục Truyện để viết tiếp."))}
@@ -441,7 +458,7 @@ function draftCard(d){
   head(d.stage==="script"?d.title:short);
   if(d.note)c.append(h("p",{class:"warn"},d.note));
   if(d.busy){
-    c.append(h("div",{class:"busy"},d.source&&!d.source.ready?"Đang đọc lời kể của video, khoảng 1 phút...":BUSY[d.busy]||(d.opts.length in S.audio?"Đang viết truyện audio từng phần, khoảng 10-25 phút...":+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
+    c.append(h("div",{class:"busy"},d.source&&!d.source.ready?"Đang đọc lời kể của video, khoảng 1 phút...":BUSY[d.busy]||(d.opts.length in S.audio?"Đang viết truyện audio từng phần, khoảng 25-60 phút...":+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
       d.bar&&bar(()=>(S.drafts.find(x=>x.n===d.n)||{}).bar),
       h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn."),h("button",{class:"link",onclick:()=>go("stop")},"Dừng"),plan()||"");
     return c}
@@ -465,7 +482,7 @@ function draftCard(d){
     c.append(fold("e"+d.n,"Sửa kịch bản",h("div",{class:"g"},ta,h("div",{class:"g g2"},
         h("button",{class:"sec",onclick:()=>ta.value.trim()?go("edit",ta.value,()=>{delete EDIT[d.n]}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
         h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Bản hiện tại sẽ mất."))go("write")}},"Viết bản khác")))),
-      fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.voices[d.auto_voice]+(d.main?", theo "+d.main:""))),plan()||"");
+      fold("o"+d.n,"Giọng và nhạc",more([],"Kịch bản này: giọng "+S.audio_voices[d.auto_voice]+(d.main?", theo "+d.main:""))),plan()||"");
   }else{
     c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("write")},"Viết kịch bản"),
         !d.sid&&h("button",{class:"sec",onclick:()=>go("ideas")},"Gợi ý 5 ý tưởng")),
@@ -930,6 +947,7 @@ function drawOnce(){if(!srcDrawn){srcDrawn=true;drawSource("src","new");drawSour
 function show(p){
   if(FROM&&FROM!==tab)return;  // máy trả lời xong thì chủ máy đã sang mục khác: để yên
   tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===(p==="kho"?"audio":p);b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=b.dataset.p!==p}
+  PLAYER.pause();playMark("");
   $("p-kho").hidden=p!=="kho";try{if(has("6.1"))tg.BackButton[p==="kho"?"show":"hide"]()}catch(e){}
   TABS[p]();scrollTo(0,0);
 }

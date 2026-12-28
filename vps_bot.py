@@ -40,6 +40,7 @@ import tiktok_post
 import tim_video
 import vps_web
 import facebook_post
+import giong_that
 import youtube_post
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -61,7 +62,7 @@ TASK_TIMEOUT = 15 * 60
 LONG_JOB_TIMEOUT = 5 * 3600   # video 10-20 phút
 LONG_TASK_TIMEOUT = 60 * 60
 AUDIO_JOB_TIMEOUT = 9 * 3600  # truyện audio 30-60 phút
-AUDIO_TASK_TIMEOUT = 2 * 3600
+AUDIO_TASK_TIMEOUT = 3 * 3600
 IMAGE_PRICE = 45  # đồng mỗi ảnh, theo bảng giá TopAPI
 MAX_DRAFTS = 20
 MAX_WAITS = 3  # máy phụ bật lên mà vẫn không đọc được video thì chờ lại tối đa ngần này lần
@@ -91,8 +92,10 @@ DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto"
                 "label": "", "label_pos": "tl", "nen": "que", "chu": False}  # nen: hình của truyện audio; chu: hiện phụ đề trên video nền của chủ máy; label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
-VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
-          "nam": "Nam (giọng cũ)"}
+VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "huuduc": "Nam Hữu Đức",
+          "nu": "Nữ (giọng cũ)", "nam": "Nam (giọng cũ)"}
+AUDIO_VOICES = {"auto": "Tự động", **{k: f"{'Nữ' if g == 'female' else 'Nam'} {name}" for k, (name, g) in giong_that.VOICES.items()},
+                "nu": VOICES["nu"], "nam": VOICES["nam"]}  # mục Audio có đủ giọng ZeroTTS
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
@@ -492,7 +495,7 @@ class Bot:
         if d.get("busy"):
             if d["busy"]["task"] == "write" and o["length"] in LONG:
                 return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng "
-                        f"{'10-25' if o['length'] in AUDIO_LENGTHS else '2-5'} phút. "
+                        f"{'25-60' if o['length'] in AUDIO_LENGTHS else '2-5'} phút. "
                         f"Xong mình nhắn...\n\n{d['text'][:300]}", [])
             what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
             return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []
@@ -517,7 +520,7 @@ class Bot:
             text = ("Chọn tối đa 3 nhân vật, người chọn trước là nhân vật chính. Không chọn ai thì AI tự chọn."
                     if rows else "Chưa có nhân vật nào được lưu. Nhân vật mới sẽ tự được vẽ và lưu lại khi làm video.")
             return text, rows[:30] + ([[btn("Xem ảnh nhân vật", "anh")]] if rows else []) + [[btn("Xong", "back")]]
-        voice, music = btn(f"Giọng: {VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
+        voice, music = btn(f"Giọng: {AUDIO_VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
         if d["stage"] == "script":
             sc = d["script"]
             if o["voice"] == "auto":
@@ -716,11 +719,13 @@ class Bot:
         with self.cv:
             o = d["opts"]
             if act == "vo":
-                o["voice"] = after(VOICES, o["voice"])
+                o["voice"] = after(AUDIO_VOICES if o["length"] in AUDIO_LENGTHS else VOICES, o["voice"])
             elif act == "le":
                 d["menu"] = "length"
             elif act == "ld":
                 o["length"] = arg if arg in LENGTHS else o["length"]
+                if o["length"] in LENGTHS and o["voice"] not in VOICES:  # giọng chỉ có ở mục Audio
+                    o["voice"] = "auto"
                 d.pop("menu", None)
             elif act == "ph":
                 d["menu"] = "style"
@@ -1257,6 +1262,9 @@ class Bot:
                          new_chars=res["new_chars"])
                 if res.get("shared"):
                     d["note"] = f"Câu {', '.join(map(str, res['shared'][:15]))} còn giống lời video gốc, bạn nên sửa trước khi làm."
+                if res.get("dark_look"):
+                    d["note"] = (d.get("note", "") + " Bạn đang chọn kiểu Người que, hồi hộp nên hình sẽ tối như truyện rùng rợn. Truyện này không "
+                                 "thuộc loại đó, muốn hình sáng thì đổi Phong cách rồi viết lại.").strip()
             self.save()
         if d.get("web"):
             if res.get("ok") and d.get("auto"):
@@ -1466,8 +1474,8 @@ class Bot:
         voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" else o["voice"]
         two = self.helper.paired
         at = " trên " + (where or "VPS") if two else ""
-        return {"VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
-               "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
+        return {"VOICE": {"female": "nu", "male": "nam"}.get(giong_that.VOICES.get(voice, ("", ""))[1], voice),
+               "GIONG": voice if voice in giong_that.VOICES else "edge",
                "NEN": o["nen"] if script.get("audio") else "",
                "PHU_DE": "off" if o["nen"] == "cua_toi" and not o["chu"] else "",
                "CHAO": loi_chao.line(ASSETS) if script.get("audio") else "",

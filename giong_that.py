@@ -1,4 +1,5 @@
 """Giọng đọc giống người thật cho cả truyện: ZeroTTS (mã nguồn mở, giấy phép MIT, chạy ngay trên máy, không cần key).
+Giọng kể Trúc Ly là giọng có sẵn của VieNeu-TTS v3 Turbo (Apache-2.0), cũng chạy trên máy, tải thêm khoảng 600 MB lần đầu.
 
 app.story_voices gọi read_story() một lần cho cả truyện. Việc đọc chạy ở tiến trình riêng (python giong_that.py việc.json)
 để trả lại khoảng 1,5 GB RAM trước khi dựng hình. Lần chạy đầu tải khoảng 900 MB từ Hugging Face vào HF_HOME.
@@ -12,8 +13,13 @@ import sys
 import tempfile
 import time
 
-VOICES = {"kimoanh": ("Kim Oanh", "female"), "quangminh": ("Quang Minh", "male")}  # giọng người dùng chọn 22/12/2026
+# Giọng kể: (tên, giới tính). Hai giọng đầu là giọng tự động; giọng nào chọn được ở đâu thì xem VOICES, AUDIO_VOICES trong vps_bot.py
+VOICES = {"kimoanh": ("Kim Oanh", "female"), "maichi": ("Mai Chi", "female"), "hamy": ("Hà My", "female"), "baotrang": ("Bảo Trang", "female"),
+          "trucly": ("Trúc Ly", "female"),
+          "quangminh": ("Quang Minh", "male"), "huuduc": ("Hữu Đức", "male"), "giahuy": ("Gia Huy", "male"), "tiendat": ("Tiến Đạt", "male")}
 OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat", "huuduc")}  # cho nhân vật trong truyện
+VIENEU = {"trucly": "Trúc Ly"}  # giọng của VieNeu, chỉ để kể chuyện: đọc nhanh, nghỉ ngắn
+PACE, BREATH = 1.04, 0.16       # tăng tốc và chỗ nghỉ dài nhất trong câu (giây) của các giọng này
 SR = 48000
 
 # Nhấn nhá thêm vào giọng đọc: (độ trầm bổng, nâng/hạ giọng theo nửa cung, tốc độ, to nhỏ dB, kéo dài chỗ ngắt)
@@ -146,6 +152,9 @@ def express(x, voice: str, emotion: str):
 
     wide, up, speed, db, rest = EMOTION.get(emotion, EMOTION["normal"])
     wide *= LIFT.get(voice, 1.0)
+    quick = voice in VIENEU
+    if quick:
+        speed = (1 + speed) / 2  # buồn thì chỉ chậm lại một nửa, giữ nhịp nhanh của cả truyện
     x = np.asarray(x, "float64")
     if wide != 1 or up or speed != 1:
         man = call(parselmouth.Sound(x, SR), "To Manipulation", 0.01, 70, 500)
@@ -167,6 +176,11 @@ def express(x, voice: str, emotion: str):
     out, last = [], 0
     for a, b in quiet_gaps(x):
         m = (a + b) // 2
+        if quick:
+            half = min(b - a, int(BREATH * rest * SR)) // 2
+            out.append(x[last:a + half])
+            last = b - half
+            continue
         out += [x[last:m], np.zeros(int(min((b - a) * (rest - 1), 0.35 * SR)))]
         last = m
     x = np.concatenate([*out, x[last:]])
@@ -179,10 +193,15 @@ def speak(tts, text: str, voice: str, emotion: str):
     """Đọc một câu. Máy thỉnh thoảng đọc cụt hoặc lan man: thấy dài ngắn bất thường thì đọc lại."""
     import numpy as np
 
-    say, want = spoken(text), 0.23 * syllables(spoken(text)) + 0.25
+    if voice in VIENEU:  # có bộ đổi số, ngày giờ thành chữ riêng
+        say = re.sub(r"\s+", " ", re.sub(r"[\"“”«»*_#()\[\]]", " ", text)).strip()
+        read, want = lambda: tts.infer(say, voice=VIENEU[voice]), 0.19 * syllables(spoken(text)) + 0.2
+    else:
+        say = spoken(text)
+        read, want = lambda: tts.synthesize(say, voice=voice), 0.23 * syllables(say) + 0.25
     best, off = None, 0
     for _ in range(4):
-        x = trim(tts.synthesize(say, voice=voice).reshape(-1))
+        x = trim(np.asarray(read()).reshape(-1))
         rest = sum(b - a for a, b in quiet_gaps(x))
         d = abs(np.log(max(len(x) - rest, 1) / SR / want))
         if best is None or d < off:
@@ -202,15 +221,39 @@ def cast_voices(story: dict, narrator: str) -> dict:
         if c.get("name") not in talks:
             continue
         g = "female" if c.get("gender") == "female" else "male"
-        pool = [v for v, (_, vg) in VOICES.items() if vg == g] + list(OTHERS[g])
+        pool = [v for v, (_, vg) in VOICES.items() if vg == g and v not in OTHERS[g] and v not in VIENEU] + list(OTHERS[g])
         try:
             if int(c.get("age")) >= 55 and g == "male":
                 pool.insert(0, "huuduc")
         except (TypeError, ValueError):
             pass
-        out[c["name"]] = next((v for v in pool if v not in used), pool[-1])
+        out[c["name"]] = next((v for v in pool if v not in used), next(v for v in reversed(pool) if v != narrator))
         used.add(out[c["name"]])
     return out
+
+
+def read_lines(lines: list, workdir: str, before: int = 0, total: int = 0):
+    """Đọc các câu của một bộ giọng ở tiến trình riêng. before, total: đã đọc mấy câu, cả truyện mấy câu (để in ra log)."""
+    k = max(1, min(int(os.environ.get("GIONG_TIEN_TRINH") or 1), len(lines)))  # máy nhiều nhân: chia câu cho vài tiến trình
+    procs, errors, end = [], [], time.time() + 1200 + 20 * len(lines)
+    try:
+        for j in range(k):
+            task, err = os.path.join(workdir, f"giong{j}.json"), tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
+            with open(task, "w", encoding="utf-8") as f:
+                json.dump(lines[j::k], f, ensure_ascii=False)
+            errors.append(err)
+            procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), task, str(before), str(total)], stderr=err))
+        codes = [p.wait(timeout=max(1, end - time.time())) for p in procs]
+        texts = [(e.seek(0), e.read())[1] for e in errors]
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        for e in errors:
+            e.close()
+    if any(codes) or any(x["text"] and not os.path.exists(x["out"]) for x in lines):
+        raise RuntimeError(next((t.strip()[-300:] for c, t in zip(codes, texts) if c and t.strip()), "") or f"mã {codes}")
 
 
 def read_story(story: dict, narrator: str, workdir: str) -> list:
@@ -232,26 +275,11 @@ def read_story(story: dict, narrator: str, workdir: str) -> list:
                 text = " ".join(text.split()[skip:])
         lines.append({"text": text, "emotion": s.get("emotion") or "normal", "out": os.path.join(d, "voice.mp3"),
                       "voice": who.get(s.get("speaker") or "narrator", narrator)})
-    k = max(1, min(int(os.environ.get("GIONG_TIEN_TRINH") or 1), len(lines)))  # máy nhiều nhân: chia câu cho vài tiến trình
-    procs, errors, end = [], [], time.time() + 1200 + 20 * len(lines)
-    try:
-        for j in range(k):
-            task, err = os.path.join(workdir, f"giong{j}.json"), tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
-            with open(task, "w", encoding="utf-8") as f:
-                json.dump(lines[j::k], f, ensure_ascii=False)
-            errors.append(err)
-            procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), task], stderr=err))
-        codes = [p.wait(timeout=max(1, end - time.time())) for p in procs]
-        texts = [(e.seek(0), e.read())[1] for e in errors]
-    finally:
-        for p in procs:
-            if p.poll() is None:
-                p.kill()
-                p.wait()
-        for e in errors:
-            e.close()
-    if any(codes) or any(x["text"] and not os.path.exists(x["out"]) for x in lines):
-        raise RuntimeError(next((t.strip()[-300:] for c, t in zip(codes, texts) if c and t.strip()), "") or f"mã {codes}")
+    before = 0
+    for vieneu in (False, True):  # mỗi bộ giọng chạy riêng, xong bộ này mới tới bộ kia, cho đỡ tốn RAM
+        if part := [x for x in lines if x["text"] and (x["voice"] in VIENEU) == vieneu]:
+            read_lines(part, workdir, before, sum(bool(x["text"]) for x in lines) if len(part) < len(lines) else 0)
+            before += len(part)
     marks = [[] for _ in lines]
     for i, (clip, skip, upto) in sounds.items():
         try:
@@ -263,36 +291,44 @@ def read_story(story: dict, narrator: str, workdir: str) -> list:
     return marks
 
 
-def main(task: str):
+def main(task: str, before: int = 0, total: int = 0):
     from concurrent.futures import ThreadPoolExecutor
 
     import soundfile as sf
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-    from zerotts import ZeroTTS
 
     with open(task, encoding="utf-8") as f:
         lines = [x for x in json.load(f) if x["text"]]
+    if not lines:
+        return
     cores = int(os.environ.get("GIONG_LUONG") or os.environ.get("SONG_SONG") or 0) or os.cpu_count() or 1
     # Đo trên 4 nhân: 4 câu cùng lúc, mỗi câu một nhân, nhanh gấp khoảng 1,4 lần 2 câu mỗi câu 2 nhân. Máy nhiều nhân chưa đo nên giữ như cũ.
     each = 1 if cores <= 4 else 2
     t0 = time.time()
-    tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=each)
-    print(f"Giọng ZeroTTS: nạp xong sau {time.time() - t0:.0f}s", flush=True)
-    done = []
+    if lines[0]["voice"] in VIENEU:  # đo trên 4 nhân: đọc lần lượt, mỗi câu dùng hết nhân, nhanh gần gấp đôi chia ra nhiều tiến trình
+        from vieneu import Vieneu
+        each, workers = min(cores, 8), 1
+        tts = Vieneu(backend="onnx", threads=each)
+    else:
+        from zerotts import ZeroTTS
+        workers = max(1, cores // each)
+        tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=each)
+    print(f"Giọng {'VieNeu' if lines[0]['voice'] in VIENEU else 'ZeroTTS'}: nạp xong sau {time.time() - t0:.0f}s", flush=True)
+    done, total = [], total or len(lines)
 
     def one(x):
         wav = x["out"] + ".wav"
         sf.write(wav, speak(tts, x["text"], x["voice"], x["emotion"]), SR)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", "alimiter=limit=0.95:level=0",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (f"atempo={PACE}," if x["voice"] in VIENEU else "") + "alimiter=limit=0.95:level=0",
                         "-ar", "44100", "-b:a", "160k", x["out"]], check=True)
         os.remove(wav)
         done.append(1)
         if len(done) % 10 == 0 or len(done) == len(lines):
-            print(f"Đã đọc {len(done)}/{len(lines)} câu, {time.time() - t0:.0f}s", flush=True)
+            print(f"Đã đọc {before + len(done)}/{total} câu, {time.time() - t0:.0f}s", flush=True)
 
-    with ThreadPoolExecutor(max_workers=max(1, cores // each)) as ex:
+    with ThreadPoolExecutor(max_workers=workers) as ex:
         list(ex.map(one, lines))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], *map(int, sys.argv[2:]))
