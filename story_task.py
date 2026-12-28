@@ -370,6 +370,15 @@ def ideas(t: dict) -> dict:
     return {"ok": True, "ideas": out[:5]}
 
 
+MIN_SHOTS = 8  # AI thỉnh thoảng trả về kịch bản cụt vài câu: coi như hỏng, viết lại
+
+
+def whole(story: dict) -> dict:
+    if len(story["shots"]) < MIN_SHOTS:
+        raise ValueError("AI viết kịch bản bị cụt")
+    return story
+
+
 def write(t: dict) -> dict:
     picked, series, topic = picked_chars(t.get("chars") or []), t.get("series"), topic_of(t)
     going = bool(series and series.get("past"))  # có tập trước để nối theo
@@ -383,18 +392,18 @@ def write(t: dict) -> dict:
             if style != "2d":
                 if style == "que":  # các tập sau giữ kiểu của tập đầu
                     style = (series or {}).get("style") or style
-                story = stick_story.generate(
+                story = whole(stick_story.generate(
                     topic, app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), style, length,
                     "\n".join(x for x in ("" if audio else HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
-                    os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"])
+                    os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"]))
                 if going:
                     check_story(story, series)
                     story = stick_story.normalize(keep_characters(story, series), story["style"])
                 return describe(mark_episode(story, series, (series or {}).get("name", "")), [])
-            story = (app.generate_long_story if length in app.LONG_CHAPTERS else app.generate_story)(
+            story = whole((app.generate_long_story if length in app.LONG_CHAPTERS else app.generate_story)(
                 topic, app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"),
                 os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], hint=story_hint(picked, series),
-                length=length)
+                length=length))
             if going:
                 raw = app.story_to_raw(story)
                 check_story(raw, series)
