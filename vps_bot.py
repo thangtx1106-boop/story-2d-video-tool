@@ -61,7 +61,7 @@ TASK_TIMEOUT = 15 * 60
 LONG_JOB_TIMEOUT = 5 * 3600   # video 10-20 phút
 LONG_TASK_TIMEOUT = 60 * 60
 AUDIO_JOB_TIMEOUT = 9 * 3600  # truyện audio 30-60 phút
-AUDIO_TASK_TIMEOUT = 2 * 3600
+AUDIO_TASK_TIMEOUT = 3 * 3600
 IMAGE_PRICE = 45  # đồng mỗi ảnh, theo bảng giá TopAPI
 MAX_DRAFTS = 20
 MAX_WAITS = 3  # máy phụ bật lên mà vẫn không đọc được video thì chờ lại tối đa ngần này lần
@@ -492,7 +492,7 @@ class Bot:
         if d.get("busy"):
             if d["busy"]["task"] == "write" and o["length"] in LONG:
                 return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng "
-                        f"{'10-25' if o['length'] in AUDIO_LENGTHS else '2-5'} phút. "
+                        f"{'25-60' if o['length'] in AUDIO_LENGTHS else '2-5'} phút. "
                         f"Xong mình nhắn...\n\n{d['text'][:300]}", [])
             what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
             return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []

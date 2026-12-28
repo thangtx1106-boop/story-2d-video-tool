@@ -62,6 +62,7 @@ Quy tắc:
 - Mỗi cảnh làm câu chuyện nhích lên một bước không quay lại được. Không có cảnh chỉ để nghĩ ngợi, nhớ lại, đi tới đi lui, hỏi lại điều đã hỏi, giành lại đúng món đồ đã giành.
 - Giữ đúng thể loại và không khí (tone) của truyện.
 - Đọc lại lời đã kể: việc nào, kiểu cảnh nào đã có (bị bắt gặp, giằng giấy tờ, đe doạ, tìm thấy đồ giấu, điện thoại reo đúng lúc) thì lần này phải xảy ra theo cách khác hẳn.
+- LỜI ĐÃ KỂ đúng hơn dàn ý. Chỗ nào dàn ý của phần này không còn khớp (người đã được cứu, điều đã lộ, việc đã xảy ra, đồ vật đã ở tay người khác) thì đổi việc của phần này cho khớp, vẫn giữ vai trò của phần và tình thế lúc kết phần.
 - Khớp mọi chi tiết đã kể. Việc xảy ra phải có lý do, người đọc kỹ không bắt bẻ được.
 - Có ít nhất một chỗ người nghe không đoán ra, một chi tiết đời thường đáng nhớ, và một lúc đổi không khí."""
 
@@ -76,7 +77,8 @@ Cách kể:
 - Luôn ở bên nhân vật chính, chỉ kể điều người đó thấy, nghe, nghĩ. Không kể việc xảy ra sau lưng họ.
 - Kể có nguyên nhân có kết quả: vì sao người ta làm thế, họ được mất gì, trong đầu nghĩ gì. Người nghe phải hiểu và lo cho nhân vật, không chỉ thấy một chuỗi hành động.
 - Lời thoại khoảng 1/3 số câu, đúng giọng riêng từng người, có ý ngầm, có lúc nói một đằng nghĩ một nẻo. Câu có who là nhân vật thì text chỉ gồm lời nói. Trước lời thoại phải có câu kể cho biết ai sắp nói (người đó làm gì, quay sang ai). Hai người đối đáp nhau thì được nối tối đa 3 lời thoại liền.
-- Câu dài câu ngắn xen nhau. Mỗi câu là câu trọn, đủ chủ ngữ. Mỗi câu thêm một điều mới; không nói một ý hai lần bằng hai câu khác chữ.
+- Kể đúng việc và đúng kết quả ghi trong từng cảnh, không thêm biến cố lớn, không để lộ điều cảnh chưa cho lộ.
+- Câu dài câu ngắn xen nhau, câu kể nối việc này với việc kia cho có nhịp. Không để ba câu liền mở đầu bằng cùng một tên. Mỗi câu là câu trọn, đủ chủ ngữ. Mỗi câu thêm một điều mới; không nói một ý hai lần bằng hai câu khác chữ.
 - Tả bằng chi tiết riêng, cụ thể (món ăn, đồ nghề, thói quen, câu nói quê), không tả mưa gió, bóng tối, tiếng bước chân cho dài.
 - Cảm xúc hiện qua việc làm. Cấm các cụm mòn: tim đập thình thịch, mồ hôi lạnh, lạnh sống lưng, nuốt nước bọt, tay run run, nhìn chằm chằm, chết lặng, sững sờ, ánh mắt lóe lên, trong lòng dấy lên, không hiểu sao, như chưa từng có gì xảy ra.
 - LỜI ĐÃ KỂ thì người nghe nhớ hết: không kể lại, không tóm tắt lại, không cho nhân vật phát hiện lại, không mở phần bằng cách nhắc chuyện cũ.
@@ -85,6 +87,7 @@ Cách kể:
 EDIT = """Bạn là biên tập viên khó tính của một kênh truyện audio. Đọc lời đã kể, rồi soát phần mới viết, từng câu có đánh số.
 Chỉ trả về MỘT object JSON: {"cut": [số câu bỏ hẳn], "rewrite": [{"line": số câu, "text": "câu mới 8-22 tiếng, nối liền với câu trước và câu sau"}]}
 Bỏ hẳn: việc đã kể rồi mà kể thêm lần nữa bằng chữ khác (giữ lần đầu); câu nói lại điều đã nói, câu tả lại điều đã tả, câu hỏi tu từ nhắc điều người nghe đã biết, câu tóm tắt chuyện cũ.
+Bỏ lời thoại nào thì bỏ luôn câu kể dẫn vào lời đó. Câu kể nào hứa có lời nói ("hỏi một câu", "nói thêm") mà sau đó không có lời thì bỏ hoặc viết lại.
 Viết lại: câu sai với chi tiết đã kể (tên, số tiền, ngày giờ, ai đang giữ cái gì, ai đã biết gì); câu khó hiểu khi chỉ nghe; câu dùng cụm mòn hoặc cụm đã dùng nhiều; câu kể ngay trước lời thoại mà chưa cho biết ai sắp nói; câu dịch gượng, không giống người Việt nói.
 Câu [tên nói] thì câu mới cũng chỉ gồm lời người đó nói. Chỉ sửa câu thật sự có lỗi, phần lớn các câu để nguyên."""
 
@@ -147,17 +150,6 @@ class Told:
         t = tokens(text)
         return set(zip(t, t[1:], t[2:]))
 
-    def fresh(self, shots: list) -> tuple:
-        """(các câu mới, các câu kể lại). Câu mới được ghi nhớ luôn. shots: danh sách có "text"."""
-        keep, old = [], []
-        for s in shots:
-            if self.again(s["text"]):
-                old.append(s["text"])
-            else:
-                self.add(s["text"])
-                keep.append(s)
-        return keep, old
-
     def worn(self, most: int = 40) -> list:
         """Các cụm từ đã dùng nhiều lần, bỏ cụm chỉ là tên người."""
         out = []
@@ -182,7 +174,7 @@ def speech(text: str, who: str) -> str:
     """Lời thoại chỉ giữ lời nói: "Bà Lụa gõ bàn: Trả đây" -> "Trả đây"."""
     said = re.fullmatch(r"([^:]{2,60}):\s*['\"“]?(.+?)['\"”]?", text)
     if said and (who.lower() in said[1].lower() or re.match(r"(tôi|nó|bà|ông|anh|chị|cô|cậu|hắn|con bé|thằng bé|mẹ|bố|bác|chú)\b", said[1].lower())):
-        return said[2]
+        return said[2][0].upper() + said[2][1:]
     return text
 
 
@@ -236,11 +228,37 @@ def named(lines: list, me: str, calls: dict) -> list:
     return out
 
 
-def edit(lines: list, told_lines: list, worn: list, me: str, ask) -> list:
+LEADS = re.compile(r"\b(nói|hỏi|đáp|bảo|quát|gọi|giọng|thì thầm|lên tiếng|cãi lại|nhắc)\b", re.I)
+PROMISE = re.compile(r"\b(nói|hỏi|đáp|kể|bảo)( thêm| tiếp| một câu| lại| khẽ)?(, (như|giọng) [^.,]{1,30})?\s*[.:]$|\bgiọng [^.,]{1,25}[.:]$", re.I)
+
+
+def without(lines: list, cut: set) -> list:
+    """Bỏ các câu trong cut. Lời thoại bị bỏ thì câu dẫn vào nó cũng bỏ, để không còn câu "cô hỏi một câu" mà chẳng có lời nào."""
+    cut = set(cut)
+    for i in sorted(cut):
+        if i and lines[i]["who"] != "narrator" and lines[i - 1]["who"] == "narrator" and LEADS.search(lines[i - 1]["text"]):
+            if i + 1 >= len(lines) or i + 1 in cut or lines[i + 1]["who"] == "narrator":
+                cut.add(i - 1)
+    left = [x for i, x in enumerate(lines) if i not in cut]
+    return [x for i, x in enumerate(left) if not (x["who"] == "narrator" and i + 1 < len(left) and left[i + 1]["who"] == "narrator" and i and PROMISE.search(x["text"]))]
+
+
+def fresh(lines: list, told_lines: list) -> tuple:
+    """(các câu mới, các câu kể lại bị bỏ), so với mọi câu đã kể và các câu đứng trước."""
+    told, cut = Told(lines=told_lines), set()
+    for i, x in enumerate(lines):
+        if told.again(x["text"]):
+            cut.add(i)
+        else:
+            told.add(x["text"])
+    return without(lines, cut), [lines[i]["text"] for i in sorted(cut)]
+
+
+def edit(lines: list, told_lines: list, worn: list, me: str, known: str, ask) -> list:
     """Biên tập một phần đã viết: bỏ câu thừa, sửa câu sai hoặc mòn. Lỗi thì giữ nguyên."""
     text = "\n".join(f"{i}. {'' if x['who'] == 'narrator' else '[' + x['who'] + ' nói] '}{x['text']}" for i, x in enumerate(lines, 1))
     who, twice, before = unclear(lines, me), doubles(lines, told_lines), script(told_lines)
-    user = "\n\n".join(x for x in (f"LỜI ĐÃ KỂ ở các phần trước:\n{before}" if before else "", "Cụm từ đã dùng quá nhiều: " + "; ".join(worn) if worn else "",
+    user = "\n\n".join(x for x in (f"LỜI ĐÃ KỂ ở các phần trước:\n{before}\n\n{known}" if before else "", "Cụm từ đã dùng quá nhiều: " + "; ".join(worn) if worn else "",
                                    f"Lời thoại nghe chưa rõ ai nói, cần sửa câu kể ngay trước để có tên người nói: câu {', '.join(map(str, who))}" if who else "",
                                    "Câu nghi là kể lại việc đã kể, xem từng câu: đúng là kể lại thì bỏ, không phải thì viết lại cho khác hẳn:\n"
                                    + "\n".join(f"câu {i} giống câu: {same}" for i, same in twice) if twice else "",
@@ -255,9 +273,9 @@ def edit(lines: list, told_lines: list, worn: list, me: str, ask) -> list:
         return int(x) - 1 if str(x).isdecimal() else -1
 
     cut = {num(x) for x in (got.get("cut") if isinstance(got.get("cut"), list) else [])}
-    # giữ câu mở, câu kết và câu kể dẫn vào lời thoại
-    cut = {i for i in cut if 0 < i < len(lines) - 1 and not (lines[i]["who"] == "narrator" and lines[i + 1]["who"] != "narrator")}
+    cut = {i for i in cut if 0 < i < len(lines) - 1}  # giữ câu mở và câu kết
     cut = set(sorted(cut)[:len(lines) // 4])
+    cut = {i for i in cut if not (lines[i]["who"] == "narrator" and lines[i + 1]["who"] != "narrator" and i + 1 not in cut)}  # câu dẫn vào lời thoại
     out, n = [dict(x) for x in lines], 0
     for x in got.get("rewrite") if isinstance(got.get("rewrite"), list) else []:
         i = num(x.get("line")) if isinstance(x, dict) else -1
@@ -266,7 +284,7 @@ def edit(lines: list, told_lines: list, worn: list, me: str, ask) -> list:
             said = new[0]["text"]
             out[i]["text"], n = said if out[i]["who"] == "narrator" else speech(said, out[i]["who"]), n + 1
     print(f"Biên tập: bỏ {len(cut)}, viết lại {n} trên {len(lines)} câu, nghi kể lại {len(twice)}, lời thoại chưa rõ người nói {len(who)}", flush=True)
-    return [x for i, x in enumerate(out) if i not in cut]
+    return without(out, cut)
 
 
 def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask, think) -> list:
@@ -303,7 +321,10 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
         extra.append("Truyện CHƯA hết: dừng bằng một việc hay một lời nói khiến phải nghe tiếp, không tổng kết, không chào, không mời theo dõi.")
     if worn:
         extra.append("Cụm từ đã dùng nhiều, không dùng nữa: " + "; ".join(worn))
-    user = (f"{head}Bây giờ viết {job}\n{known}" + ("CÁC CẢNH PHẢI KỂ, mỗi cảnh một lần:\n" + "\n".join(scenes) if scenes else "Kể trọn phần này trong 5 cảnh.")
+    # người viết chỉ thấy cảnh của phần này: đưa cả dàn ý thì hay kể lấn sang phần sau và làm lộ bí mật
+    people = json.dumps({x: plan.get(x) for x in ("title", "tone", "characters", "world")}, ensure_ascii=False)
+    user = (f"TRUYỆN (điều nhân vật đang giấu thì chưa được kể ra khi cảnh chưa cho lộ):\n{people}\n\n" + (f"LỜI ĐÃ KỂ:\n{before}\n\n" if before else "")
+            + (f"Bây giờ viết phần {k}/{n}.\n{known}" if scenes else f"Bây giờ viết {job}\n") + ("CÁC CẢNH PHẢI KỂ, mỗi cảnh một lần:\n" + "\n".join(scenes) if scenes else "Kể trọn phần này trong 5 cảnh.")
             + "\n\n" + "\n".join(extra))
     best, count = [], len(scenes) or 5
     for last in (False, True):
@@ -314,8 +335,8 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
             break
     calls = {str(c.get("name") or ""): str(c.get("call") or "").strip() for c in plan["characters"] if isinstance(c, dict)}
     if best:
-        best = edit(best, told_lines, worn, names[0], ask)
-        keep, old = Told(lines=told_lines).fresh(best)
+        best = edit(best, told_lines, worn, names[0], known, think)
+        keep, old = fresh(best, told_lines)
         if old:
             print(f"Bỏ {len(old)}/{len(best)} câu kể lại: " + " | ".join(old[:6]), flush=True)
         best = named(keep, names[0], calls)
@@ -327,10 +348,10 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
 
 def last_check(parts: list) -> list:
     """Soát lần cuối cả truyện, sau khi đã biên tập: câu nào giống một câu đã kể thì bỏ hẳn, không để sót câu trùng nào."""
-    told, out, n = Told(), [], 0
+    out, before, n = [], [], 0
     for part in parts:
-        keep, old = told.fresh(part)
+        keep, old = fresh(part, before)
         out.append(keep or part[:1])
-        n += len(old)
+        before, n = before + out[-1], n + len(old)
     print(f"Soát lần cuối: bỏ {n} câu trùng", flush=True)
     return out

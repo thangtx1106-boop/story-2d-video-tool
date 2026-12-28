@@ -31,7 +31,7 @@ on:
         default: ""
 
 concurrency:
-  group: make-video
+  group: make-video${{ endsWith(inputs.thu_dai, 'v') && github.run_id || '' }}
   cancel-in-progress: false
 
 jobs:

@@ -135,18 +135,21 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
     print("DÀN Ý:", json.dumps(plan, ensure_ascii=False), flush=True)
     base = {**{k: plan.get(k) for k in ("title", "genre", "style", "characters")}, "audio": True}
     told = mt.Told(c.get("name") or "" for c in plan["characters"] if isinstance(c, dict))
-    lines, looks = [], []
+    lines, parts, looks = [], [], []
     with ThreadPoolExecutor(2) as pool:
         for k, ch in enumerate(chapters, 1):
             part = mt.write_part(k, plan, lines, told, hint, ask, think)
             if not part:
                 raise app.LLMError(f"AI viết để trống phần {k}")
             lines += part
+            parts.append(part)
             looks.append(pool.submit(pictures, part, plan["characters"], ask))
             total = sum(len(re.findall(r"\w+", x["text"])) for x in lines)
             log(f"Đã viết phần {k}/{n}: {len(part)} đoạn, cả truyện khoảng {total / RATE:.0f} phút", flush=True)
     shots = []
-    for ch, got in zip(chapters, mt.last_check([look.result() for look in looks])):
+    for ch, part, look in zip(chapters, mt.last_check(parts), looks):
+        left = {x["text"] for x in part}
+        got = [x for x in look.result() if x["text"] in left]
         got[0]["chapter"] = str(ch.get("title") or "").strip() or f"Phần {len(shots) + 1}"
         shots += got
     return st.normalize({**base, "shots": shots}, style)
