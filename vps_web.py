@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 import requests
 
 import doi_thu
+import hen_gio
 import loi_chao
 import logo
 import khung_vien
@@ -141,7 +142,7 @@ class Web:
         if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
             post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
         out = {"title": info.get("title") or "Video", "created": info.get("created", 0), "post": post, "sid": info.get("sid"),
-               "script": bool(script), "audio": bool(script.get("audio"))}
+               "script": bool(script), "audio": bool(script.get("audio")), "plan": bool(info.get("plan"))}
         self.infos[f.stem] = mark, out
         return out
 
@@ -172,7 +173,7 @@ class Web:
 
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
-               "busy": (d.get("busy") or {}).get("task", "")}
+               "busy": (d.get("busy") or {}).get("task", ""), "plan": self.plan(d)}
         if d.get("source"):
             s = d["source"]
             out["source"] = {"title": s["title"], "channel": s["channel"], "vid": s["vid"], "ready": bool(s["text"])}
@@ -188,6 +189,19 @@ class Web:
                                "s": "" if (s.get("speaker") or "narrator") == "narrator" else s["speaker"]}
                               for s in sc["shots"]])
         return out
+
+    def plan(self, x: dict) -> dict | None:
+        """Giờ đăng chọn sẵn của một nháp hoặc một video chưa xong, để hiện lên thẻ."""
+        p = self.b.plan_of(x)
+        return {**p, "at": hen_gio.at(p), "late": hen_gio.late(p)} if p else None
+
+    def clean_plan(self, x, opts: dict) -> dict | None:
+        b = self.b
+        on = {"yt": b.youtube.connected, "tk": b.tiktok.connected and opts["length"] not in self.vb.LONG, "fb": b.facebook.connected}
+        try:
+            return hen_gio.clean(x, [k for k in on if on[k]])
+        except ValueError as e:
+            raise Bad(str(e))
 
     def story(self, sid: str, st: dict) -> dict:
         return {"id": sid, "name": st["name"], "done": st["done"], "opts": st["opts"], "busy": self.b.story_busy(sid),
@@ -237,9 +251,9 @@ class Web:
             st = {"opts": b.opts, "drafts": [self.draft(n, d) for n, d in reversed(list(b.drafts.items()))
                                                if d["stage"] != "next" or d.get("busy")],  # lời mời viết tập sau nằm ở mục Truyện
                   "stories": [self.story(k, x) for k, x in sorted(b.stories.items(), key=lambda x: -x[1]["updated"])],
-                  "jobs": [{"title": x["job"]["script"]["title"], "started": int(x["started"]), "step": x["step"],
+                  "jobs": [{"id": str(x["job"].get("id", "")), "plan": self.plan(x["job"]), "length": x["job"]["opts"]["length"], "title": x["job"]["script"]["title"], "started": int(x["started"]), "step": x["step"],
                             "where": x["where"] if b.helper.paired else ""} for x in b.running()],
-                  "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
+                  "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j), "plan": self.plan(j), "length": j["opts"]["length"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
                 "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(),
@@ -295,10 +309,11 @@ class Web:
             opts = self.clean_opts(q.get("opts"), b.opts)
             if what == "auto":
                 self.need_kitchen(opts, opts["length"] in self.vb.AUDIO_LENGTHS)
+            plan = self.clean_plan(q.get("plan"), opts)
             self.remember(opts)
             seen = [t for d in b.drafts.values() for t in d.get("seen", [])][-30:]
         n = b.new_draft(text=doi_thu.label(source) if source else text or self.vb.ANY_TOPIC, opts=opts, web=True, seen=seen,
-                        **({"source": source} if source else {}))
+                        **({"source": source} if source else {}), **({"plan": plan} if plan else {}))
         b.start_task(n, "ideas" if what == "ideas" else "write", auto=what == "auto")
 
     def on_draft(self, q: dict):
@@ -307,6 +322,9 @@ class Web:
             d = b.drafts.get(n)
             if d is None:
                 raise Bad("Mục này không còn nữa.", 409)
+            if what == "plan":  # đổi được cả lúc kịch bản đang được viết
+                b.set_plan(d, self.clean_plan(arg, d["opts"]))
+                return
             if d.get("busy"):
                 if what == "stop":
                     del d["busy"]
@@ -318,6 +336,8 @@ class Web:
                 if not d.get("sid"):  # lựa chọn của một truyện chỉ dùng cho truyện đó
                     self.remember(d["opts"])
                 b.save()
+            if "plan" in q:  # giờ vừa chọn trên thẻ mà chưa bấm lưu
+                b.set_plan(d, self.clean_plan(q["plan"], d["opts"]))
         stage = d["stage"]
         if what == "opts":
             b.show(n)
@@ -331,6 +351,8 @@ class Web:
             b.start_task(n, "edit", request=str(arg).strip()[:2000])
         elif what == "go" and stage == "script":
             self.need_kitchen(d["opts"], bool(d["script"].get("audio")))
+            if (plan := b.plan_of(d)) and hen_gio.late(plan):
+                raise Bad(f"Giờ hẹn đăng {youtube_post.when(hen_gio.at(plan))} đã qua hoặc sát quá. Bạn đổi giờ ở ô Giờ đăng rồi bấm lại nhé.")
             b.enqueue(n)
         elif what == "drop":
             with b.cv:
@@ -353,6 +375,11 @@ class Web:
                 for x in b.running():
                     if x["vid"] and int(x["started"]) == q.get("started"):
                         b.helper.cancel(x["vid"])
+            elif q.get("action") == "plan":  # video đang chờ hoặc đang làm, trên cả hai máy
+                job = next((j for j in [*b.queue, *(x["job"] for x in b.running())] if q.get("id") and str(j.get("id", "")) == str(q["id"])), None)
+                if job is None:
+                    raise Bad("Video này vừa làm xong. Bạn xem ở mục Video nhé.", 409)
+                b.set_plan(job, self.clean_plan(q.get("plan"), job["opts"]))
             elif q.get("action") == "unqueue":
                 job = next((j for j in b.queue if str(j.get("id", "")) == str(q.get("id"))), None)
                 if job:
@@ -581,7 +608,7 @@ class Web:
                 if isinstance(q.get("opts"), dict):
                     st["opts"] = {**self.clean_opts(q["opts"], st["opts"]), "series": True}
                     b.save_stories()
-                b.write_episode(sid, bool(q.get("last")), text("want", 2000))
+                b.write_episode(sid, bool(q.get("last")), text("want", 2000), self.clean_plan(q.get("plan"), st["opts"]))
             elif what == "redo" and st["episodes"] and "before" in st["episodes"][-1]:
                 stories.drop_last(st)
                 b.save_stories()

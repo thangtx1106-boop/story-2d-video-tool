@@ -40,6 +40,8 @@ COVER_TRIES = 4
 KEEP = 200  # số lần đăng được nhớ
 VN = timezone(timedelta(hours=7))
 LEAD = 30 * 60  # hẹn cách lúc này ít nhất chừng này, để YouTube kịp xử lý video
+SOON = 10 * 60  # giờ chọn từ lúc tạo video mà làm xong còn ít hơn chừng này thì coi như lỡ giờ
+MISSED = "tải lên thì đã lỡ giờ hẹn nên mình không đăng, bạn chọn giờ khác trong app, mục Video"
 MAX_TIMES = 6   # số khung giờ mỗi ngày
 
 REASONS = {
@@ -300,21 +302,22 @@ class YouTube:
         return {k: p[k] for k in ("state", "percent", "url", "error", "privacy", "at", "cover", "cover_error") if p.get(k)} if p else {}
 
     @staticmethod
-    def parse_time(text: str) -> int:
+    def parse_time(text: str, lead: int = LEAD) -> int:
         """Giờ người dùng chọn trong app, luôn hiểu là giờ Việt Nam."""
         try:
             at = int(datetime.strptime(text[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=VN).timestamp())
         except ValueError:
             raise YouTubeError("Bạn chọn ngày và giờ trước nhé.") from None
-        if at < time.time() + LEAD:
-            raise YouTubeError(f"Giờ hẹn phải cách lúc này ít nhất {LEAD // 60} phút.")
+        if at < time.time() + lead:
+            raise YouTubeError(f"Giờ hẹn phải cách lúc này ít nhất {lead // 60} phút.")
         if at > time.time() + 365 * 86400:
             raise YouTubeError("Giờ hẹn xa quá, bạn chọn trong vòng một năm nhé.")
         return at
 
-    def add(self, vid: str, info: dict, pick: str = ""):
+    def add(self, vid: str, info: dict, pick: str = "", planned: bool = False):
         """Xếp video vào hàng chờ đăng. Đã đăng hoặc đang đăng thì thôi.
-        pick: rỗng là theo lựa chọn chung, "now" là không hẹn giờ, còn lại là giờ riêng của video này."""
+        pick: rỗng là theo lựa chọn chung, "now" là không hẹn giờ, còn lại là giờ riêng của video này.
+        planned: giờ chọn từ lúc tạo video, sát giờ vẫn nhận nhưng tải lên xong mà lỡ giờ thì báo chứ không đăng."""
         with self.cv:
             old = self.posts.get(vid, {})
             if old.get("state") in ("wait", "up", "done"):
@@ -324,19 +327,28 @@ class YouTube:
             if not (self.videos / f"{vid}.mp4").exists():
                 raise YouTubeError("Video này không còn trong máy.")
             title = info.get("title") or "Video"
-            at = self.parse_time(pick) if pick not in ("", "now") else 0
+            at = self.parse_time(pick, SOON if planned else LEAD) if pick not in ("", "now") else 0
+            if not pick and old.get("strict") and old.get("at", 0) > time.time() + SOON:  # bấm Đăng lại: vẫn giữ giờ đã hẹn
+                at, planned = old["at"], True
             if pick:  # chọn giờ khác lần trước: không tải tiếp phiên cũ
                 old.pop("session", None)
             if old.get("session"):  # lần trước rớt giữa chừng: tải tiếp đúng video đó
                 self.posts[vid] = {**old, "state": "wait"}
             else:
                 privacy = "public" if at else self.conf["privacy"]
-                slot = 0 if pick else self.next_at(vid)
-                self.posts[vid] = {"state": "wait", "title": title, "privacy": privacy, "at": at or slot, "slot": bool(slot),
+                slot = 0 if pick or at else self.next_at(vid)
+                self.posts[vid] = {"state": "wait", "title": title, "privacy": privacy, "at": at or slot, "slot": bool(slot), "strict": planned,
                                    "meta": metadata(title, info.get("post") or {}, privacy)}
             self.posts[vid].pop("error", None)
             self.save_posts()
             self.cv.notify_all()
+
+    def miss(self, vid: str, title: str, why: str):
+        """Video hẹn giờ từ lúc tạo mà không hẹn được: ghi lý do lên thẻ video để chủ máy chọn giờ khác."""
+        with self.cv:
+            if self.posts.get(vid, {}).get("state") not in ("wait", "up", "done"):
+                self.posts[vid] = {"state": "error", "title": title, "error": why}
+                self.save_posts()
 
     def start(self):
         threading.Thread(target=self.loop, daemon=True).start()
@@ -438,10 +450,17 @@ class YouTube:
             self.b.say(f"Đã đăng lên YouTube ({PRIVACY.get(p['privacy'], p['privacy']).lower()}): \"{p['title']}\"\n{p['url']}{note}{cover}")
         else:
             self.b.say(f"Chưa đăng được \"{p['title']}\" lên YouTube: {p['error']}.",
-                       reply_markup={"inline_keyboard": [[{"text": "Đăng lại", "callback_data": f"yt:{vid}"}]]})
+                       reply_markup={"inline_keyboard": [[{"text": "Đăng ngay" if p["error"] == MISSED else "Đăng lại", "callback_data": f"yt:{vid}"}]]})
+
+    @staticmethod
+    def check_missed(p: dict):
+        if p.get("strict") and p["at"] < time.time() + 60:
+            p.pop("session", None)
+            raise YouTubeError(MISSED)
 
     def upload(self, vid: str, p: dict) -> dict:
         """Tải video lên, trả về video YouTube vừa tạo. Lỗi mạng và lỗi tạm thời của Google thì thử lại phần còn thiếu."""
+        self.check_missed(p)
         try:
             fh = open(self.videos / f"{vid}.mp4", "rb")
         except OSError:
@@ -484,6 +503,7 @@ class YouTube:
         if p.get("slot") and p["at"] < now + 5 * 60:  # chờ lâu quá nên lỡ khung giờ: lấy khung kế tiếp
             with self.cv:
                 p["at"] = self.next_at(vid)
+        self.check_missed(p)
         if p.get("at", 0) <= now:
             p.pop("at", None)
             return p["meta"]

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import requests
 
+from youtube_post import MISSED
 from youtube_title import FILL_TAGS
 
 GRAPH = os.environ.get("FB_GRAPH") or "https://graph.facebook.com/v25.0"
@@ -32,6 +33,7 @@ KEEP = 200               # số lần đăng được nhớ
 WAIT_READY = 20 * 60     # chờ Facebook xử lý video tối đa chừng này rồi mới báo
 POLL = 10
 LEAD = 20 * 60           # Facebook cần hẹn trước 10 phút, chừa thêm thời gian tải lên
+SOON = 15 * 60           # giờ chọn từ lúc tạo video mà làm xong còn ít hơn chừng này thì coi như lỡ giờ
 LATE = 11 * 60           # tải xong mà còn ít hơn chừng này thì Facebook không nhận giờ hẹn nữa
 MAX_AHEAD = 28 * 86400   # Reels hẹn trước được khoảng 29 ngày
 VN = timezone(timedelta(hours=7))
@@ -226,20 +228,21 @@ class Facebook:
         return {k: p[k] for k in ("state", "percent", "url", "error", "at", "page_name") if p.get(k)} if p else {}
 
     @staticmethod
-    def parse_time(text: str) -> int:
+    def parse_time(text: str, lead: int = LEAD) -> int:
         """Giờ người dùng chọn trong app, luôn hiểu là giờ Việt Nam."""
         try:
             at = int(datetime.strptime(text[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=VN).timestamp())
         except ValueError:
             raise FacebookError("Bạn chọn ngày và giờ trước nhé.") from None
-        if at < time.time() + LEAD:
-            raise FacebookError(f"Giờ hẹn phải cách lúc này ít nhất {LEAD // 60} phút.")
+        if at < time.time() + lead:
+            raise FacebookError(f"Giờ hẹn phải cách lúc này ít nhất {lead // 60} phút.")
         if at > time.time() + MAX_AHEAD:
             raise FacebookError(f"Facebook chỉ cho hẹn trước khoảng {MAX_AHEAD // 86400} ngày.")
         return at
 
-    def add(self, vid: str, info: dict, pick: str = "now"):
-        """Xếp video vào hàng chờ đăng. pick: "now" là đăng ngay, còn lại là giờ hẹn."""
+    def add(self, vid: str, info: dict, pick: str = "now", planned: bool = False):
+        """Xếp video vào hàng chờ đăng. pick: "now" là đăng ngay, còn lại là giờ hẹn.
+        planned: giờ chọn từ lúc tạo video, sát giờ vẫn nhận nhưng tải lên xong mà lỡ giờ thì báo chứ không đăng."""
         with self.cv:
             old = self.posts.get(vid, {})
             if old.get("state") in ("wait", "up", "check", "done"):
@@ -249,15 +252,22 @@ class Facebook:
                 raise FacebookError("Chưa kết nối Trang Facebook. Bạn mở app, vào mục Video để kết nối.")
             if not (self.videos / f"{vid}.mp4").exists():
                 raise FacebookError("Video này không còn trong máy.")
-            at = 0 if pick == "now" else self.parse_time(pick)
+            at = 0 if pick == "now" else self.parse_time(pick, SOON if planned else LEAD)
             title, post = info.get("title") or "Video", info.get("post") or {}
-            new = {"state": "wait", "title": title, "page": page["id"], "page_name": page["name"], "at": at,
+            new = {"state": "wait", "title": title, "page": page["id"], "page_name": page["name"], "at": at, "strict": planned,
                    "text": post.get("caption") or f"{title}\n\n{' '.join(FILL_TAGS[:5])}"}
             if old.get("page") == page["id"]:  # lần trước rớt giữa chừng: tiếp tục đúng video đó, không tạo bài thứ hai
                 new.update({k: old[k] for k in ("kind", "video", "upload", "session", "sent", "asked", "offset", "end") if k in old})
             self.posts[vid] = new
             self.save_posts()
             self.cv.notify_all()
+
+    def miss(self, vid: str, title: str, why: str):
+        """Video hẹn giờ từ lúc tạo mà không hẹn được: ghi lý do lên thẻ video để chủ máy chọn giờ khác."""
+        with self.cv:
+            if self.posts.get(vid, {}).get("state") not in ("wait", "up", "check", "done"):
+                self.posts[vid] = {"state": "error", "title": title, "error": why}
+                self.save_posts()
 
     def start(self):
         threading.Thread(target=self.loop, daemon=True).start()
@@ -393,6 +403,8 @@ class Facebook:
         if p.get("asked") == "ok" or p.get("asked") and self.published(p):
             return
         if p.get("at") and p["at"] < time.time() + LATE:  # tải lên quá lâu nên lỡ giờ hẹn
+            if p.get("strict"):
+                raise FacebookError(MISSED)
             self.mark(p, at=0, late=True)
         first = not p.get("asked")
         self.mark(p, asked="maybe")

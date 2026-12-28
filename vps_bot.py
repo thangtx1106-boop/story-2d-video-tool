@@ -28,6 +28,7 @@ from pathlib import Path
 import requests
 
 import doi_thu
+import hen_gio
 import loi_chao
 import logo
 import may_phu
@@ -526,6 +527,8 @@ class Bot:
             if d["new_chars"]:
                 cost += f", tính cả nhân vật mới: {', '.join(d['new_chars'])}"
             intro = d.get("note") or "Kịch bản đã xong, bạn xem ở trên."
+            if plan := self.plan_of(d):
+                cost += f". Hẹn đăng {hen_gio.text(plan)}"
             return (f"{intro}\n\n\"{sc['title']}\", {len(sc['shots'])} câu{kind}. {cost}.",
                     [[btn("Làm video", "go")], [btn("Sửa", "sua"), btn("Viết bản khác", "viet")],
                      [voice], [music], [btn("Bỏ", "bo")]])
@@ -924,6 +927,62 @@ class Bot:
             raise facebook_post.FacebookError("Video này không còn trong máy.")
         self.facebook.add(vid, info, pick)
 
+    # --- giờ đăng chọn từ lúc tạo video ----------------------------------
+
+    @staticmethod
+    def plan_of(x: dict):
+        """Giờ đăng đã chọn của một nháp hoặc một video trong hàng chờ, None nếu không có. Bỏ TikTok khi video dài quá."""
+        p = x.get("plan")
+        to = [k for k in p["to"] if k != "tk" or x["opts"].get("length") not in LONG] if p else []
+        return {**p, "to": to} if to else None
+
+    def set_plan(self, x: dict, plan):
+        """Gọi khi đang giữ self.cv."""
+        x.pop("plan", None)
+        if plan:
+            x["plan"] = plan
+        self.save()
+
+    def run_plan(self, vid: str):
+        """Video đã xong: hẹn đăng theo giờ chọn từ lúc tạo. Trễ rồi thì nhắn để chọn giờ khác, không tự đăng."""
+        f = VIDEOS / f"{vid}.json"
+        info = read_json(f, None)
+        plan = (info or {}).get("plan")
+        if not plan:
+            return
+        why = {}
+        for k in plan["to"]:
+            m = {"yt": self.youtube, "tk": self.tiktok, "fb": self.facebook}[k]
+            if hen_gio.at(plan) < time.time() + hen_gio.SOON[k]:
+                why[k] = f"video làm xong thì đã trễ giờ hẹn {youtube_post.when(hen_gio.at(plan))}"
+            else:
+                try:
+                    m.add(vid, info, plan["when"], planned=True)
+                except (youtube_post.YouTubeError, tiktok_post.TikTokError, facebook_post.FacebookError) as e:
+                    why[k] = str(e).rstrip(".")
+            if k in why:
+                m.miss(vid, info["title"], why[k])
+        write_json(f, {k: v for k, v in read_json(f, info).items() if k != "plan"})
+        if why:
+            self.say(f"\"{info['title']}\" đã xong nhưng chưa hẹn đăng được:\n"
+                     + "\n".join(f"- {hen_gio.PLACES[k]}: {w}." for k, w in why.items())
+                     + "\n\nMình chưa đăng gì ở đó. Bạn mở app, mục Video, chọn giờ mới nhé.",
+                     **({"reply_markup": {"inline_keyboard": [[{"text": "Chọn giờ mới", "web_app": {"url": self.web.url + "/?p=videos"}}]]}}
+                        if self.web.url else {}))
+
+    def resume_plans(self):
+        """Máy khởi động lại đúng lúc video vừa xong mà chưa kịp hẹn đăng: làm nốt."""
+        for f in sorted(VIDEOS.glob("*.json")):
+            try:
+                info = read_json(f, {})
+                if info.get("plan"):
+                    if not info.get("post"):
+                        post = self.send_post(info["script"], vid=f.stem, plan=info["plan"])
+                        write_json(f, {**read_json(f, info), "post": post})
+                    self.run_plan(f.stem)
+            except Exception as e:
+                print("Lỗi hẹn đăng video cũ:", type(e).__name__, e, flush=True)
+
     # --- viết lách -------------------------------------------------------
 
     def series_of(self, d: dict):
@@ -953,13 +1012,13 @@ class Bot:
             if mid:
                 self.strip(mid)
 
-    def write_episode(self, sid: str, last: bool, want: str):
+    def write_episode(self, sid: str, last: bool, want: str, plan=None):
         """Viết tập kế tiếp của một truyện, từ mục Truyện trong giao diện web."""
         self.drop_next(sid)
         st = self.stories[sid]
         ep = stories.episode(self.series_of({"sid": sid}))
         n = self.new_draft(text=f"{st['name']}, tập {ep}" + (f": {want}" if want else ""), sid=sid, last=last, want=want,
-                           opts={**st["opts"], "chars": list(st["opts"]["chars"])}, web=True)
+                           opts={**st["opts"], "chars": list(st["opts"]["chars"])}, web=True, **({"plan": plan} if plan else {}))
         self.start_task(n, "write")
 
     def learn(self, sid: str):
@@ -1229,8 +1288,9 @@ class Bot:
         with self.cv:
             d["body"] = [i for i in ids if i]
 
-    def send_post(self, script: dict, series=None, vid: str = "", credit: str = "") -> dict:
-        """Nội dung đăng YouTube/TikTok: chạm là chép được."""
+    def send_post(self, script: dict, series=None, vid: str = "", credit: str = "", plan=None) -> dict:
+        """Nội dung đăng YouTube/TikTok: chạm là chép được. Nơi nào đã hẹn giờ sẵn (plan) thì không mời đăng nữa."""
+        to = (plan or {}).get("to", [])
         res = self.run_task({"task": "post", "script": script, "series": series})
         if not res.get("ok"):
             print("Không viết được nội dung đăng:", res.get("error"), flush=True)
@@ -1238,13 +1298,13 @@ class Bot:
         caption = (res["description"] + (f"\n{credit}" if credit else "") + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
-        if vid and self.youtube.connected and not self.youtube.conf["auto"]:
+        if vid and self.youtube.connected and "yt" not in to and (plan or not self.youtube.conf["auto"]):
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.tiktok.connected and not self.tiktok.conf["auto"] and not script.get("audio"):
+        if vid and self.tiktok.connected and "tk" not in to and (plan or not self.tiktok.conf["auto"]) and not script.get("audio"):
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.facebook.connected:
+        if vid and self.facebook.connected and "fb" not in to:
             copy.append([{"text": "Đăng Facebook ngay", "callback_data": f"fb:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
@@ -1260,7 +1320,7 @@ class Bot:
             d = self.drafts.pop(n)
             self.queue.append({"id": n, "at": time.time(), "script": d["script"], "opts": d["opts"], "text": d["text"],
                                "new_images": d["new_images"], "new_chars": d["new_chars"],
-                               **{k: d[k] for k in ("sid", "last", "want", "source") if k in d}})
+                               **{k: d[k] for k in ("sid", "last", "want", "source", "plan") if k in d}})
             idle = (0 if self.current else 1) + self.helper.room()
             ahead = 0 if len(self.queue) <= idle else len(self.queue) - 1 + len(self.running())
             self.save()
@@ -1515,7 +1575,9 @@ class Bot:
         info = {"title": job["script"]["title"], "created": int(started), "script": job["script"],
                 "opts": job["opts"], "text": job["text"], "sid": job.get("sid", "")}
         print(f"Video xong, mã {rc}, {time.time() - started:.0f}s", flush=True)
-        self.keep_video(vid, **info)
+        with self.cv:
+            plan = self.plan_of(job)
+        self.keep_video(vid, **info, **({"plan": plan} if plan and not rc and not cancelled else {}))
         if cancelled:
             self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
         elif rc:
@@ -1531,13 +1593,16 @@ class Bot:
                 credit = self.own.credit()
             self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
             try:
-                self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit))
-                if self.youtube.connected and self.youtube.conf["auto"]:
+                self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit, plan),
+                                **({"plan": plan} if plan else {}))
+                if plan:  # đã chọn nơi đăng cho riêng video này nên không theo lựa chọn tự đăng chung
+                    self.run_plan(vid)
+                if not plan and self.youtube.connected and self.youtube.conf["auto"]:
                     try:
                         self.post_youtube(vid)
                     except youtube_post.YouTubeError as e:
                         self.say(f"Chưa đăng được lên YouTube: {e}")
-                if self.tiktok.connected and self.tiktok.conf["auto"] and not job["script"].get("audio"):  # TikTok không hợp video ngang dài
+                if not plan and self.tiktok.connected and self.tiktok.conf["auto"] and not job["script"].get("audio"):  # TikTok không hợp video ngang dài
                     try:
                         self.post_tiktok(vid)
                     except tiktok_post.TikTokError as e:
@@ -1575,6 +1640,7 @@ class Bot:
         self.kitchen.start()
         self.own.start()
         self.web.start()
+        threading.Thread(target=self.resume_plans, daemon=True).start()
         threading.Thread(target=self.helper.watch, daemon=True).start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
