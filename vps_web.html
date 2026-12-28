@@ -50,6 +50,9 @@ nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding
 details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2px}
 .own{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}
 .own img,.own>i{width:64px;height:48px;border-radius:8px;object-fit:cover;background:var(--in)}.own b{display:block;font-size:15px;overflow-wrap:anywhere}.own small{color:var(--mut);font-size:13px;margin:0}.own small.warn{color:#ffb86b}
+#found{max-height:72vh;overflow-y:auto}
+.found{display:grid;grid-template-columns:112px 1fr;gap:8px 10px;border-top:1px solid var(--line);padding:10px 0;margin-top:8px}.found video{grid-column:1/3;margin:0}
+.found .pic{padding:0;min-height:0;height:72px;overflow:hidden}.found .pic img{width:100%;height:100%;object-fit:cover;display:block}.found b{display:block;font-size:15px;overflow-wrap:anywhere}.found small{color:var(--mut);font-size:13px}.found .g button{min-height:42px;padding:8px 4px;font-size:14px}
 .up{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:14px;margin-top:10px;overflow-wrap:anywhere}.up progress{grid-column:1/3;width:100%;height:8px;accent-color:var(--acc)}
 #src summary,#a-src summary{color:var(--txt);font-size:15px;font-weight:600}
 </style></head><body>
@@ -94,6 +97,13 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
       <div id="a-opts" style="padding-top:14px"></div>
     </div>
     <div id="kitchen"></div>
+    <div class="card"><h2>Tìm video nền</h2>
+      <p class="hint">Gõ tiêu đề, máy tìm trong kho miễn phí được dùng cho video kiếm tiền và lọc ra 20 video. Chạm vào hình để xem thử.</p>
+      <div id="f-key"></div>
+      <div id="f-ask"><label class="lb" for="f-title">Tiêu đề</label><input id="f-title" maxlength="200" enterkeyhint="search" placeholder="VD: Người mẹ nấu bữa cơm cuối cùng">
+      <button class="sec act" id="b-find" style="width:100%">Tìm 20 video</button></div>
+      <div id="f-note"></div><div id="found"></div><div id="f-more"></div>
+    </div>
     <div class="card"><h2>Video nền của bạn</h2>
       <p class="hint">Đưa video lên một lần, máy giữ lại và tự cắt nhỏ. Mỗi truyện được xáo trộn, ghép lại theo thứ tự khác nhau, tiếng gốc bỏ hẳn. Chỉ đưa video bạn quay hoặc được phép dùng.</p>
       <input type="file" id="v-file" accept="video/*" multiple hidden>
@@ -176,7 +186,7 @@ async function refresh(){
   if(document.hidden)return;
   try{if(!busy)take(await api("api/state",{v:V}));fails=0}
   catch(e){if(++fails===3)toast(e.message)}
-  const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.own.busy||S.videos.some(v=>v.cover.busy||v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
+  const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.own.busy||S.find.busy||S.videos.some(v=>v.cover.busy||v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
@@ -581,6 +591,7 @@ function draw(){
   list($("fb"),[["fb",S.facebook]],fbCard);
   list($("tt"),[["tt",S.tiktok]],ttCard);
   list($("kitchen"),[["k",S.kitchen]],kitchenCard);
+  drawFind(S.find);
   drawFrame(S.own.frame);
   list($("own"),S.own.list.map(v=>[v.id,v]),ownRow);
   list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube,f:S.facebook,t:S.tiktok}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
@@ -663,6 +674,43 @@ $("v-file").onchange=e=>{
   }
   e.target.value="";sendAll();
 };
+// Tìm video nền theo tiêu đề
+let PKEY="",FTITLE=null;
+const hint=x=>h("p",{class:"hint"},x);
+function drawFind(f){
+  if(FTITLE===null)$("f-title").value=f.title;
+  const any=f.on||f.coverr;
+  $("f-ask").hidden=!any;$("b-find").disabled=f.busy;$("b-find").textContent=f.busy?"Đang tìm...":"Tìm 20 video";
+  list($("f-key"),[["k",{on:f.on,coverr:f.coverr,keys:f.keys}]],findKey);
+  list($("f-note"),[["n",{busy:f.busy,error:f.error,words:f.words,note:f.note,n:f.list.length,any}]],x=>h("div",{},
+    x.busy&&h("div",{class:"busy"},"AI đang nghĩ từ khoá, tìm và lọc, khoảng nửa phút"),x.error&&h("p",{class:"warn"},x.error+"."),x.any&&x.note&&h("p",{class:"warn"},x.note+"."),
+    x.words.length>0&&hint(`Đã tìm: ${x.words.join(", ")}. `+(x.n>=20?"Có 20 video.":x.n?`Chỉ có ${x.n} video hợp.`:"Không có video nào hợp, bạn thử tiêu đề khác nhé."))));
+  const have=new Map(S.own.list.map(v=>[v.id,v.state]));
+  list($("found"),f.list.map((v,i)=>[v.id,{...v,i,has:have.get(v.code)||""}]),foundRow);
+  list($("f-more"),any&&f.list.length?[["m",f.busy]]:[],b=>h("button",{class:"link",disabled:b,onclick:()=>act("api/find",{action:"search",title:S.find.title,more:true})},"Tìm thêm video khác cho tiêu đề này"));
+}
+function foundRow(v){
+  const pic=h("button",{class:"pic","aria-label":"Xem thử "+v.name,onclick:()=>{
+    const m=h("video",{src:v.small,controls:true,autoplay:true,loop:true,playsinline:true});m.muted=true;row.insertBefore(m,row.firstChild);pic.disabled=true;m.play().catch(()=>{})}},
+    v.img?h("img",{src:v.img,alt:"",loading:"lazy"}):"Xem");
+  const got=v.has&&v.has!=="error";
+  const row=h("div",{class:"found"},pic,h("div",{},h("b",{},`${v.i+1}. ${v.name}`),h("small",{},`${v.sec} giây, từ ${v.site==="coverr"?"Coverr":"Pixabay"}`)),
+    h("div",{class:"g",style:"grid-template-columns:1fr 1fr 1.3fr;grid-column:1/3"},h("button",{onclick:()=>outside(v.page)},"Mở link"),h("button",{onclick:()=>copy(v.page)},"Chép link"),
+      h("button",{class:"sec",disabled:!!got,onclick:()=>act("api/find",{action:"add",id:v.id},()=>toast("Máy đang tải và cắt video này."))},got?(v.has==="ok"?"Đã có":"Đang thêm"):"Thêm vào kho")));
+  return row;
+}
+function findKey(f){
+  if(f.on)return h("div",{class:"top"},hint(`Tìm ở Pixabay${f.coverr?" và Coverr":""}.`),
+    h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ khoá Pixabay?"))act("api/find",{action:"disconnect"})}},"Bỏ khoá"));
+  const key=h("input",{type:"password","aria-label":"Khoá Pixabay",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>PKEY=e.target.value});key.value=PKEY;
+  return h("div",{},hint((f.coverr?"Đang tìm ở Coverr. Thêm Pixabay thì có nhiều video hơn. ":"Cần làm một lần: ")+"mở trang Pixabay dưới đây, đăng ký miễn phí và đăng nhập, khoá hiện màu xanh ở dòng \"key\". Chép khoá đó dán vào đây. Khoá chỉ lưu trên VPS của bạn."),
+    h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(f.keys)},"Mở trang lấy khoá"),h("button",{onclick:()=>copy(f.keys)},"Chép link")),
+    h("span",{class:"lb"},"Khoá Pixabay"),key,h("button",{class:"sec act",style:"width:100%;margin-top:10px",onclick:()=>act("api/find",{action:"connect",key:PKEY},()=>{PKEY="";toast("Đã lưu khoá, bạn gõ tiêu đề để tìm.")})},"Lưu khoá"));
+}
+$("f-title").oninput=e=>FTITLE=e.target.value;
+$("f-title").onkeydown=e=>{if(e.key==="Enter"){e.target.blur();$("b-find").click()}};
+$("b-find").onclick=()=>{const title=$("f-title").value.trim();if(!title){toast("Bạn gõ tiêu đề trước nhé.");return $("f-title").focus()}
+  act("api/find",{action:"search",title})};
 // Khung viền hai bên: tên kênh và logo, máy nhớ cho các truyện sau
 let KNAME=null;  // chữ đang gõ, null là chưa đụng tới
 function drawFrame(f){

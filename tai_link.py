@@ -91,8 +91,8 @@ def check(url: str) -> str:
     if of(host, OTHERS):
         raise LinkError("máy không tải video từ YouTube, TikTok, Facebook và các mạng xã hội, vì đó thường là video của người khác. "
                         "Nếu là video của bạn thì bấm Thêm video để đưa file gốc lên")
-    if of(host, NO_BOTS):
-        raise LinkError("trang này không cho máy tải tự động. Bạn tải video về điện thoại rồi bấm Thêm video nhé")
+    if of(host, NO_BOTS) and host != "cdn.pixabay.com":   # máy chủ file của Pixabay: link từng video do API đưa (tim_video.py)
+        raise LinkError("trang này không cho máy tải tự động. Bạn tìm ở ô Tìm video nền, hoặc tải video về điện thoại rồi bấm Thêm video nhé")
     try:
         inside = not outside(host)
     except ValueError:

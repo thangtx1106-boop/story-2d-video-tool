@@ -49,6 +49,11 @@ class OwnVideos:
     def ready(self) -> bool:
         return sum(map(sum, self.clips().values())) >= NEED * kho.FPS
 
+    def credit(self) -> str:
+        """Dòng ghi nguồn cho bài đăng, chỉ cần khi trong kho có video chọn từ Coverr."""
+        lib = kho.library(self.kitchen.assets, "cua_toi")
+        return kho.credit(lib, list(lib))
+
     def status(self) -> dict:
         clips = self.clips()
         with self.lock:
@@ -145,8 +150,8 @@ class OwnVideos:
             self.register(code, name)
         return True
 
-    def add_link(self, url: str):
-        """Tải ngầm từ link rồi cắt như video đưa lên."""
+    def add_link(self, url: str, name: str = "", by: str = ""):
+        """Tải ngầm từ link rồi cắt như video đưa lên. name, by: tên và kho của video chọn từ tim_video.py."""
         try:
             code = "t" + hashlib.md5(tai_link.direct(url).encode()).hexdigest()[:12]
         except tai_link.LinkError as e:
@@ -159,7 +164,8 @@ class OwnVideos:
             if sum(v["state"] == "load" for v in self.videos.values()) >= 10:
                 raise KitchenError("đang có 10 link chờ tải, bạn đợi bớt rồi thêm nhé")
             self.raw.mkdir(parents=True, exist_ok=True)
-            self.videos[code] = {"name": "Video từ link", "added": time.time(), "state": "load", "url": url.strip()}
+            self.videos[code] = {"name": name[:100] or "Video từ link", "added": time.time(), "state": "load", "url": url.strip(),
+                                 **({"by": by} if by else {})}
             self.save()
         self.load_all()
 
@@ -181,7 +187,7 @@ class OwnVideos:
             part, error = self.raw / f"{code}.part", ""
 
             def told(name, have, total, code=code, v=v):
-                v["name"] = " ".join(name.split()) or v["name"]
+                v["name"] = v["name"] if v.get("by") else " ".join(name.split()) or v["name"]
                 self.progress[code] = (have, total)
 
             try:
@@ -313,6 +319,6 @@ class OwnVideos:
                 continue
             if shutil.disk_usage(self.raw).free < kho.FREE_DISK / 2:
                 raise KitchenError("ổ đĩa của VPS sắp đầy")
-            got += self.kitchen.store(raw, f"{code}-{t}", t, sec - t, "own", khung_vien.BOX_SIZE)
+            got += self.kitchen.store(raw, f"{code}-{t}", t, sec - t, "own", khung_vien.BOX_SIZE, v.get("by", ""))
         if not got:
             raise KitchenError("mình không đọc được video này")

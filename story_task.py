@@ -2,7 +2,7 @@
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
-Vào: {"task": "source" | "ideas" | "write" | "edit" | "post" | "remember" | "cover" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
+Vào: {"task": "source" | "video_words" | "video_pick" | "ideas" | "write" | "edit" | "post" | "remember" | "cover" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
 Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Chỉ ba việc cuối (thêm nhân vật,
 thêm ảnh nền của người dùng, xoá) mới ghi vào kho nhân vật/tranh.
 """
@@ -542,11 +542,35 @@ def delete(t: dict) -> dict:
     return {"ok": True}
 
 
+WORDS_PROMPT = """Bạn chọn cảnh quay làm nền cho một video truyện audio tiếng Việt. Người dùng đưa tiêu đề. Chỉ trả về MỘT object JSON: {"words": ["..."]}
+Viết đúng %d cụm từ TIẾNG ANH, mỗi cụm 1-3 từ thông dụng, để tìm trong kho video miễn phí (Pixabay, Coverr).
+- Tiêu đề nói về một loại cảnh (nấu ăn, mưa, làm bánh, phố đêm...) thì cả %d cụm đều là cảnh đó, nhìn từ các góc khác nhau.
+- Tiêu đề là tên một câu chuyện thì chọn nơi chốn, đồ vật, thời tiết, công việc hợp với không khí truyện, ngắm lâu vẫn dễ chịu.
+- Mỗi cụm phải là thứ quay phim được, dễ có nhiều kết quả. Không tên riêng, không chữ trừu tượng, không người nổi tiếng, không nhãn hiệu."""
+
+PICK_PROMPT = """Bạn lọc video nền cho một truyện audio. Người dùng đưa tiêu đề và danh sách video đánh số (mô tả tiếng Anh, trong ngoặc là từ đã tìm).
+Chỉ trả về MỘT object JSON: {"pick": [các số]}. Chọn %d video hợp nhất, hợp nhất đứng đầu: đúng chủ đề, dễ nhìn lâu, hợp nhau về không khí.
+Bỏ những cái lạc đề, có nhãn hiệu, hoạt hình, hình đồ hoạ. Không đủ thì trả ít hơn."""
+
+
+def video_words(t: dict) -> dict:
+    n = int(t["n"])
+    got = ask_json(WORDS_PROMPT % (n, n), f"Tiêu đề: {t['title']}", .5).get("words")
+    words = [" ".join(re.sub(r"[^A-Za-z0-9 -]", " ", str(w)).split())[:60] for w in got] if isinstance(got, list) else []
+    return {"ok": True, "words": list(dict.fromkeys(w for w in words if w))[:n]}
+
+
+def video_pick(t: dict) -> dict:
+    listed = "\n".join(f"{i}. {x}" for i, x in enumerate(t["videos"]))
+    got = ask_json(PICK_PROMPT % int(t["n"]), f"Tiêu đề: {t['title']}\n\n{listed}", .2).get("pick")
+    return {"ok": True, "pick": [int(i) for i in got if str(i).strip().isdecimal()] if isinstance(got, list) else []}
+
+
 def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"source": source, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
+        res = {"source": source, "video_words": video_words, "video_pick": video_pick, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:

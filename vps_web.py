@@ -221,7 +221,7 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(),
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "find": self.b.finder.status(),
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
@@ -253,7 +253,7 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/reader": self.on_reader}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -397,6 +397,23 @@ class Web:
                 raise Bad("Thao tác không đúng.")
         except nen_nau_an.KitchenError as e:
             raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+
+    def on_find(self, q: dict):
+        """Tìm video nền theo tiêu đề trong các kho miễn phí, thêm video đã chọn vào kho của chủ máy."""
+        f, what = self.b.finder, q.get("action")
+        try:
+            if what == "search":
+                f.search(str(q.get("title") or ""), bool(q.get("more")))
+            elif what == "add":
+                f.add(str(q.get("id") or ""))
+            elif what == "connect":
+                f.connect(str(q.get("key") or "")[:200])
+            elif what == "disconnect":
+                f.disconnect()
+            else:
+                raise Bad("Thao tác không đúng.")
+        except nen_nau_an.KitchenError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
 
     def on_own(self, q: dict):
         """Tải video nền từ link, xoá một video nền, đổi tên kênh hoặc logo của khung viền."""
@@ -737,7 +754,8 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/":
                 self.reply(200, (HERE / "vps_web.html").read_bytes(), "text/html; charset=utf-8",
                            Content_Security_Policy="default-src 'none'; script-src 'self' 'unsafe-inline'; "
-                           "style-src 'unsafe-inline'; img-src 'self' blob:; media-src 'self'; connect-src 'self'; "
+                           "style-src 'unsafe-inline'; img-src 'self' blob: https://cdn.pixabay.com https://*.coverr.co; "
+                           "media-src 'self' https://cdn.pixabay.com https://*.coverr.co; connect-src 'self'; "
                            "base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org")
             elif u.path == "/tg.js":
                 self.reply(200, self.web.sdk, "text/javascript; charset=utf-8")
@@ -876,7 +894,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/reader"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)
