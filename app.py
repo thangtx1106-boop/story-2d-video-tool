@@ -239,8 +239,9 @@ def _join_json(head: str, tail: str, done: bool = True):
 
 
 def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, temperature: float = 0.9,
-             think: bool = False) -> dict:
-    """Hỏi AI viết, trả về một object JSON. think: cho AI nghĩ kỹ trước khi trả lời, chậm hơn, dùng để dựng cốt truyện.
+             think: int = 0) -> dict:
+    """Hỏi AI viết, trả về một object JSON. think: số giây tối đa cho AI nghĩ kỹ trước khi trả lời (0 là
+    không nghĩ), dùng để dựng cốt truyện. Hai lần quá giờ hoặc lỗi thì trả lời luôn không nghĩ nữa.
 
     Nhận chữ dần (stream): câu trả lời dài mà chờ trọn gói thì nơi bán key hay cắt ngang rồi trả về rỗng.
     Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì nghỉ rồi thử lại, lần lượt đổi
@@ -251,13 +252,15 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
     client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "enabled" if think else "disabled"}}}
-    deadline = LLM_DEADLINE * (3 if think else 1)
     why, options, models, head = "", full, [model], ""
     for attempt, wait in enumerate(LLM_WAITS):
         time.sleep(wait)
         if attempt == 1:
             models = llm_models(client, model)
         use = models[attempt % len(models)]
+        deadline = think if think and attempt < 2 else LLM_DEADLINE
+        if think and attempt == 2 and options:
+            options = {**options, "extra_body": {"thinking": {"type": "disabled"}}}
         if attempt == len(LLM_WAITS) - 1:
             options = {}
         t0, text, finish = time.time(), "", None

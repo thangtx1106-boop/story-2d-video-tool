@@ -121,11 +121,11 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
     def ask(sys_prompt: str, user: str) -> dict:
         return app.llm_json(sys_prompt, user, key, base_url, model, .8)
 
-    def think(sys_prompt: str, user: str) -> dict:
-        return app.llm_json(sys_prompt, user, key, base_url, model, .9, think=True)
+    def think(sys_prompt: str, user: str, sec: int = 360) -> dict:
+        return app.llm_json(sys_prompt, user, key, base_url, model, .9, think=sec)
 
     for last in (False, True):
-        plan = think(system, f"Bối cảnh: {setting}.\nChủ đề / nội dung: {topic}\n{hint}\nViết dàn ý JSON.")
+        plan = think(system, f"Bối cảnh: {setting}.\nChủ đề / nội dung: {topic}\n{hint}\nViết dàn ý JSON.", 600)
         chapters = [c for c in plan.get("chapters") or [] if isinstance(c, dict)][:n]
         if len(chapters) == n and any(isinstance(c, dict) for c in plan.get("characters") or []):
             break

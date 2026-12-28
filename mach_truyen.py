@@ -335,7 +335,7 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
             break
     calls = {str(c.get("name") or ""): str(c.get("call") or "").strip() for c in plan["characters"] if isinstance(c, dict)}
     if best:
-        best = edit(best, told_lines, worn, names[0], known, think)
+        best = edit(best, told_lines, worn, names[0], known, ask)
         keep, old = fresh(best, told_lines)
         if old:
             print(f"Bỏ {len(old)}/{len(best)} câu kể lại: " + " | ".join(old[:6]), flush=True)
