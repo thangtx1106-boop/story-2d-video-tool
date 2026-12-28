@@ -54,6 +54,13 @@ nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding
 details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
 .own{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}
 .own img,.own>i{width:64px;height:48px;border-radius:8px;object-fit:cover;background:var(--in)}.own b{display:block;font-size:15px;overflow-wrap:anywhere}.own small{color:var(--mut);font-size:13px;margin:0}.own small.warn{color:#ffb86b}
+.folder{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;padding:10px;margin-top:14px}.folder b,.folder small{display:block}.folder small{color:var(--mut);font-size:13px}.folder small.warn{color:#ffb86b;margin:0}.folder>i{color:var(--mut);font:24px/1 system-ui}
+.folder .pics{position:relative;width:64px;height:48px}.folder .pics>*{position:absolute;width:52px;height:39px;border-radius:7px;object-fit:cover;background:#2b303b;border:1px solid var(--card)}.folder .pics :nth-child(1){right:0;top:0}.folder .pics :nth-child(2){left:6px;top:5px}.folder .pics :nth-child(3){left:0;bottom:0}
+.cells{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 18px}.cells button{position:relative;padding:0;border:0;min-width:0;min-height:0;overflow:hidden;font-size:12px;color:var(--mut)}.cells img,.cells i{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#2b303b}
+.cells small{position:absolute;right:5px;top:5px;background:#000a;color:#fff;border-radius:6px;padding:1px 6px;font-size:12px}.cells span{display:block;padding:5px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cells .pick{outline:3px solid var(--acc);outline-offset:-3px}.cells .pick::after{content:"✓";position:absolute;left:5px;top:5px;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;font:700 15px/24px system-ui}.cells .pick img{opacity:.55}
+#o-bar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);padding:10px 16px;z-index:2}#o-bar>div{max-width:488px;margin:auto;display:grid;grid-template-columns:auto 1fr;gap:8px}
+#p-kho{padding-bottom:70px}
 #found{max-height:72vh;overflow-y:auto}
 .found{display:grid;grid-template-columns:112px 1fr;gap:8px 10px;border-top:1px solid var(--line);padding:10px 0;margin-top:8px}.found video{grid-column:1/3;margin:0;aspect-ratio:16/9}
 .found .pic{padding:0;min-height:0;height:72px;overflow:hidden}.found .pic img{width:100%;height:100%;object-fit:cover;display:block}.found b{display:block;font-size:15px;overflow-wrap:anywhere}.found small{color:var(--mut);font-size:13px}.found .g button{min-height:44px;padding:8px 4px;font-size:14px}
@@ -115,7 +122,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <label class="lb" for="v-link">Hoặc dán link, máy tự tải và cắt</label>
       <div class="g" style="grid-template-columns:1fr auto"><input id="v-link" type="url" inputmode="url" maxlength="2000" autocapitalize="off" autocomplete="off" enterkeyhint="done" placeholder="Link Google Drive, Dropbox..."><button class="sec" id="b-link">Tải về</button></div>
       <p class="hint">Nhận link chia sẻ Google Drive (chọn "Bất kỳ ai có đường liên kết"), Dropbox và link thẳng tới file video. Không tải từ YouTube, TikTok, Facebook.</p>
-      <div id="up"></div><div id="own"></div>
+      <div id="up"></div><div id="o-dir"></div>
       <span class="lb">Hai bên viền</span><div id="k-img"></div>
       <label class="lb" for="k-name">Tên kênh trên viền</label>
       <div class="g" style="grid-template-columns:1fr auto"><input id="k-name" maxlength="40" enterkeyhint="done" placeholder="VD: Mèo Lười Kể Chuyện"><button class="sec" id="k-save">Lưu</button></div>
@@ -125,6 +132,12 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
     </div>
     <div class="g"><button class="pri" id="a-write">Viết truyện cho mình duyệt</button><button class="sec" id="a-auto">Làm video luôn, khỏi duyệt</button></div>
     <p class="hint">Viết truyện mất khoảng 10-25 phút, làm video khoảng 1-3 tiếng. Bạn cứ đóng app, xong bot sẽ nhắn. Video đầy đủ nằm ở mục Video, chat chỉ nhận một phút xem thử.</p>
+  </section>
+  <section id="p-kho" hidden>
+    <button class="link" id="o-back" style="padding-left:0">‹ Quay lại Audio</button>
+    <h1>Kho video nền</h1><p class="sub" id="o-sum"></p>
+    <div id="own"></div>
+    <div id="o-bar" hidden><div><button id="o-none">Bỏ chọn</button><button class="pri" id="o-del" style="min-height:46px"></button></div></div>
   </section>
   <section id="p-stories" hidden>
     <h1>Truyện nhiều tập</h1><p class="sub">Mỗi truyện được nhớ cốt truyện, nhân vật và các tập đã làm. Tập sau viết theo đúng những gì ghi ở đây.</p>
@@ -656,8 +669,40 @@ const TABS={new(){
   list($("kitchen"),[["k",S.kitchen]],kitchenCard);
   drawFind(S.find);
   drawFrame(S.own.frame);
-  list($("own"),S.own.list.map(v=>[v.id,v]),ownRow);
+  list($("o-dir"),[["d",dirOf(S.own)]],folder);
+},kho(){
+  const o=S.own,ids=new Set(o.list.map(v=>v.id));for(const i of PICK)if(!ids.has(i))PICK.delete(i);
+  $("o-sum").textContent=o.list.length?`${sumOf(o)}. Chạm vào ảnh để chọn video muốn xoá.`:"";
+  const todo=o.list.filter(v=>v.state!=="ok"),name={...Object.fromEntries(S.find.kinds),khac:"Cảnh khác",own:"Bạn đưa lên"};
+  list($("own"),[...todo.map(v=>[v.id,v]),...Object.keys(name).map(k=>["g"+k,{name:name[k],own:k==="own",list:o.list.filter(v=>v.state==="ok"&&v.kind===k).map(({id,name,sec,img})=>({id,name,sec,img}))}]).filter(x=>x[1].list.length)],
+    x=>x.list?cells(x):ownRow(x),"Chưa có video nào. Bạn quay lại mục Audio để thêm nhé.");
+  drawPick();
 }};
+// Thư mục video nền: mục Audio chỉ hiện một dòng, chạm vào mới mở ra
+const PICK=new Set();let audioTop=0;
+const sumOf=o=>`${o.list.length} video`+(o.sec?`, dài ${mins(o.sec)}`:"");
+function dirOf(o){
+  const bad=o.list.filter(v=>v.state==="error").length,wait=o.list.filter(v=>v.state==="load"||v.state==="wait").length;
+  return {sum:o.list.length?sumOf(o):"Chưa có video nào",img:o.list.filter(v=>v.img).slice(0,3).map(v=>v.img),bad,wait};
+}
+function folder(d){
+  return h("button",{type:"button",class:"folder",onclick:()=>{audioTop=scrollY;PICK.clear();show("kho")}},
+    h("span",{class:"pics"},d.img.length?d.img.map(src=>h("img",{src,alt:""})):h("span")),
+    h("span",{},h("b",{},"Kho video nền"),h("small",{},d.sum),d.wait>0&&h("small",{},`Đang tải hoặc cắt ${d.wait} video`),d.bad>0&&h("small",{class:"warn"},`${d.bad} video bị lỗi`)),h("i",{},"›"));
+}
+function cells(g){
+  return h("div",{},h("h2",{},`${g.name} (${g.list.length})`),h("div",{class:"cells"},g.list.map(v=>h("button",{type:"button",class:PICK.has(v.id)&&"pick","aria-pressed":String(PICK.has(v.id)),"aria-label":v.name,"data-id":v.id,
+    onclick:()=>{PICK.has(v.id)?PICK.delete(v.id):PICK.add(v.id);drawPick()}},v.img?h("img",{src:v.img,alt:"",loading:"lazy"}):h("i"),h("small",{},v.sec<60?v.sec+" giây":mins(v.sec)),g.own&&h("span",{},v.name)))));
+}
+function drawPick(){
+  for(const b of $("own").querySelectorAll("[data-id]")){const on=PICK.has(b.dataset.id);b.classList.toggle("pick",on);b.setAttribute("aria-pressed",String(on))}
+  $("o-bar").hidden=!PICK.size;$("o-del").textContent=`Xoá ${PICK.size} video`;
+}
+function backAudio(){show("audio");scrollTo(0,audioTop)}
+$("o-back").onclick=backAudio;
+$("o-none").onclick=()=>{PICK.clear();drawPick()};
+$("o-del").onclick=async()=>{const ids=[...PICK];if(ids.length&&await ask(`Xoá ${ids.length} video đã chọn khỏi máy?`))act("api/own",{action:"delete",ids},()=>{ids.forEach(i=>PICK.delete(i));drawPick()})};
+try{if(has("6.1"))tg.BackButton.onClick(backAudio)}catch(e){}
 let AOPTS=null,KKEY="";
 function kitchenCard(k){
   const go=(action,more,done)=>act("api/kitchen",{action,...more},done),p=x=>h("p",{class:"hint"},x);
@@ -804,7 +849,8 @@ function drawOnce(){if(!srcDrawn){srcDrawn=true;drawSource("src","new");drawSour
   const k=JSON.stringify([S.chars,S.musics,S.bgs,S.kitchen.have,S.kitchen.ready,S.kitchen.on,S.own.have,S.own.ready,S.own.busy]);if(k!==optKey){optKey=k;drawOpts();drawAudio()}}
 function show(p){
   if(FROM&&FROM!==tab)return;  // máy trả lời xong thì chủ máy đã sang mục khác: để yên
-  tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===p;b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=!on}
+  tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===(p==="kho"?"audio":p);b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=b.dataset.p!==p}
+  $("p-kho").hidden=p!=="kho";try{if(has("6.1"))tg.BackButton[p==="kho"?"show":"hide"]()}catch(e){}
   TABS[p]();scrollTo(0,0);
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.p));
