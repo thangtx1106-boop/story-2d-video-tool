@@ -19,7 +19,7 @@ from pathlib import Path
 
 import requests
 
-from youtube_post import VN, next_slot, when
+from youtube_post import MISSED, VN, next_slot, when
 from youtube_title import FILL_TAGS
 
 API = os.environ.get("BUFFER_API") or "https://api.buffer.com"
@@ -33,6 +33,7 @@ ONE_SHOT = 90 * 1024 * 1024  # một lần gửi phải dưới 100 MB, lớn h�
 CHUNK = 32 * 1024 * 1024
 TRIES = 6
 LEAD = 10 * 60   # giờ hẹn cách lúc này ít nhất chừng này, để kịp tải video lên
+SOON = 5 * 60    # giờ chọn từ lúc tạo video mà làm xong còn ít hơn chừng này thì coi như lỡ giờ
 MAX_TIMES = 6
 CHECKS = 9       # số lần hỏi kết quả sau giờ đăng, thưa dần (tổng khoảng 4 giờ)
 KEEP = 200
@@ -186,20 +187,21 @@ class TikTok:
         return {k: p[k] for k in ("state", "url", "error", "at", "unsure") if p.get(k)} if p else {}
 
     @staticmethod
-    def parse_time(text: str) -> int:
+    def parse_time(text: str, lead: int = LEAD) -> int:
         """Giờ người dùng chọn trong app, luôn hiểu là giờ Việt Nam."""
         try:
             at = int(datetime.strptime(text[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=VN).timestamp())
         except ValueError:
             raise TikTokError("Bạn chọn ngày và giờ trước nhé.") from None
-        if at < time.time() + LEAD:
-            raise TikTokError(f"Giờ hẹn phải cách lúc này ít nhất {LEAD // 60} phút.")
+        if at < time.time() + lead:
+            raise TikTokError(f"Giờ hẹn phải cách lúc này ít nhất {lead // 60} phút.")
         if at > time.time() + 365 * 86400:
             raise TikTokError("Giờ hẹn xa quá, bạn chọn trong vòng một năm nhé.")
         return at
 
-    def add(self, vid: str, info: dict, pick: str = ""):
-        """Xếp video vào hàng chờ đăng. pick: rỗng là theo lựa chọn chung, "now" là đăng ngay, còn lại là giờ riêng."""
+    def add(self, vid: str, info: dict, pick: str = "", planned: bool = False):
+        """Xếp video vào hàng chờ đăng. pick: rỗng là theo lựa chọn chung, "now" là đăng ngay, còn lại là giờ riêng.
+        planned: giờ chọn từ lúc tạo video, sát giờ vẫn nhận nhưng tải lên xong mà lỡ giờ thì báo chứ không đăng."""
         with self.cv:
             if self.posts.get(vid, {}).get("state") in ("wait", "up", "sched", "done"):
                 return
@@ -208,12 +210,12 @@ class TikTok:
             f = self.videos / f"{vid}.mp4"
             if not f.exists():
                 raise TikTokError("Video này không còn trong máy.")
-            at = self.parse_time(pick) if pick not in ("", "now") else 0
+            at = self.parse_time(pick, SOON if planned else LEAD) if pick not in ("", "now") else 0
             if seconds(f) > MAX_SECONDS:
                 raise TikTokError("Video dài hơn 10 phút nên Buffer không đăng lên TikTok được. Bạn tải video về rồi đăng tay nhé.")
             slot = 0 if pick else self.next_at(vid)
             title = info.get("title") or "Video"
-            self.posts[vid] = {"state": "wait", "title": title, "at": at or slot, "slot": bool(slot),
+            self.posts[vid] = {"state": "wait", "title": title, "at": at or slot, "slot": bool(slot), "strict": planned,
                                "text": caption_of(title, info.get("post") or {})}
             self.save_posts()
             self.cv.notify_all()
@@ -233,6 +235,13 @@ class TikTok:
                 raise TikTokError(f"Buffer chưa bỏ hẹn được: {str(got.get('message'))[:200]}")
             del self.posts[vid]
             self.save_posts()
+
+    def miss(self, vid: str, title: str, why: str):
+        """Video hẹn giờ từ lúc tạo mà không hẹn được: ghi lý do lên thẻ video để chủ máy chọn giờ khác."""
+        with self.cv:
+            if self.posts.get(vid, {}).get("state") not in ("wait", "up", "sched", "done"):
+                self.posts[vid] = {"state": "error", "title": title, "error": why}
+                self.save_posts()
 
     def start(self):
         with self.cv:
@@ -317,6 +326,8 @@ class TikTok:
         with self.cv:
             if p["slot"] and p["at"] < time.time() + 60:  # tải lâu quá nên lỡ khung giờ: lấy khung kế tiếp
                 p["at"] = self.next_at(vid)
+            if p.get("strict") and p["at"] < time.time() + 60:
+                raise TikTokError(MISSED)
             if p["at"] < time.time() + 60:
                 p["at"] = 0  # đã tới giờ: đăng luôn
             p["sending"] = True
