@@ -18,6 +18,7 @@ from pathlib import Path
 
 import app
 import audio_story
+import khung_vien
 import nen_nau_an
 
 STYLES = {"b1": "nét vẽ tay tối giản trên giấy trắng, hợp chuyện công sở, đời thường, hài",
@@ -306,6 +307,9 @@ class Shot:
         self.audio, self.part = audio, part  # truyện audio: khung ngang, số thứ tự phần nếu là câu mở đầu một phần
         self.fps = fps or (audio_story.FPS if audio else app.FPS)
         self.nen = None  # các đoạn quay thật làm nền (nen_nau_an.py), None là vẽ người que
+        self.vien = None  # (tên kênh, logo) của khung viền hai bên (khung_vien.py)
+        self.at = 0.0      # câu này bắt đầu ở giây thứ mấy của video
+        self.bare = False  # nền quay thật không kèm phụ đề và tên phần
         self.words = [(w["text"], w["start"], w["end"] - w["start"]) for w in words]
         end = min(adur, self.words[-1][1] + self.words[-1][2] + .3) if self.words else adur
         self.voice_end = end
@@ -485,7 +489,7 @@ def render_shot(job) -> str:
             paint.frame(c, i / S.fps)
             c.restore()
             for m, im in signs:
-                c.drawImage(im, *app.logo.place(m, first + i * app.FPS // S.fps, S.audio))
+                c.drawImage(im, *app.logo.place(m, first + i * app.FPS // S.fps, S.audio, khung_vien.AREA if S.vien else None))
             p.stdin.write(surf.toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
         p.stdin.close()
     except BrokenPipeError:
@@ -692,13 +696,17 @@ def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = Tru
     """nen: kho các đoạn quay thật làm nền thay cho hình người que (chỉ cho truyện audio)."""
     if nen:
         shots, audio = build_shots(story, wd, marks, images, nen_nau_an.FPS)
+        at = 0
         plan, used = nen_nau_an.timeline(nen, [S.frames for S in shots])
         for S, parts in zip(shots, plan):
-            S.nen = parts
+            S.vien, S.at = story.get("vien"), at
+            at += S.frames / S.fps
+            S.nen, S.bare = parts, bool(story.get("bare"))
         story["credit"] = nen_nau_an.credit(nen, used)
     else:
         shots, audio = build_shots(story, wd, marks, images)
-    marks_ = app.load_marks(log, label, label_pos)
+    vien = nen and story.get("vien")
+    marks_ = app.load_marks(log, label, label_pos, khung_vien.own_logo(app.ASSETS_DIR) if vien else None)
     jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), marks_, sum(x.frames * app.FPS // x.fps for x in shots[:S.i])) for S in shots]
     clips = []
     with ProcessPoolExecutor(max_workers=app.parallel(4)) as ex:
@@ -722,15 +730,17 @@ def run_job(job: dict, data: dict, started: float) -> dict:
     token, chat = job.get("telegram_bot_token", ""), job.get("telegram_chat_id", "")
     story = normalize(data)
     nen, notes = None, []
-    if story.get("audio") and job.get("nen") == "nau_an":
-        nen = nen_nau_an.library(app.ASSETS_DIR)
+    if story.get("audio") and job.get("nen") in nen_nau_an.KINDS:
+        nen = nen_nau_an.library(app.ASSETS_DIR, job["nen"])
+        story["vien"] = (khung_vien.name(app.ASSETS_DIR), khung_vien.logo_image(app.ASSETS_DIR)) if job["nen"] == "cua_toi" else None
+        story["bare"] = job.get("phu_de") == "off"
         if nen:  # hình người que không dùng tới, khỏi vẽ ảnh
             for sc in story["shots"]:
                 sc.pop("draw", None)
         else:
-            notes.append("Chưa có đoạn nấu ăn nào trong máy nên video này dùng hình người que. Mở app, mục Audio, chọn nền Nấu ăn để thêm.")
+            notes.append("Trong máy chưa có đoạn quay nào cho kiểu nền bạn chọn nên video này dùng hình người que. Mở app, mục Audio để thêm.")
     n = new_images(story)
-    app.tg_send_message(token, chat, f"Kịch bản xong ({len(story['shots'])} câu), " + ("truyện audio, nền nấu ăn" if nen else "truyện audio" if story.get("audio") else "kiểu người que") + ". "
+    app.tg_send_message(token, chat, f"Kịch bản xong ({len(story['shots'])} câu), " + ("truyện audio, nền cảnh quay thật" if nen else "truyện audio" if story.get("audio") else "kiểu người que") + ". "
                         + (f"Đang vẽ {n} ảnh bằng TopAPI..." if n else "Không cần vẽ ảnh AI, đang dựng hình..."))
     with tempfile.TemporaryDirectory() as wd:
         voice = job.get("voice", "vi-VN-HoaiMyNeural")

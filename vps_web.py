@@ -5,6 +5,7 @@
 - Ai biết địa chỉ cũng tải được trang trống, nhưng mọi dữ liệu và thao tác đều cần chữ ký do Telegram cấp cho đúng
   TELEGRAM_CHAT_ID (login bên dưới). Ảnh và video dùng link có chữ ký riêng, có hạn.
 """
+import base64
 import hashlib
 import hmac
 import io
@@ -13,6 +14,7 @@ import os
 import pickle
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -24,7 +26,9 @@ import requests
 
 import doi_thu
 import logo
+import khung_vien
 import nen_nau_an
+import video_nen
 import stories
 import vps_tunnel
 import facebook_post
@@ -196,6 +200,16 @@ class Web:
                     "until": f.conf.get("until", 0), "apps": facebook_post.APPS_URL, "explorer": facebook_post.EXPLORER_URL,
                     "policy": facebook_post.PRIVACY_URL}
 
+    def own(self) -> dict:
+        """Video nền của chủ máy, kèm link ảnh nhỏ."""
+        st = self.b.own.status()
+        for v in st["list"]:
+            v["img"] = self.link(f"/media/nen/{v['id']}") if v.pop("thumb") else ""
+        a = self.vb.ASSETS
+        key = hashlib.md5(f"{khung_vien.version(a)}{next((v['id'] for v in st['list'] if v['img']), '')}".encode()).hexdigest()[:8]
+        return {**st, "frame": {"name": khung_vien.name(a), "max": khung_vien.NAME_MAX, "logo": bool(khung_vien.own_logo(a)),
+                                "img": f"{self.link('/media/khung/xem')}&v={key}"}}
+
     def state(self) -> dict:
         b = self.b
         with b.cv:
@@ -207,7 +221,7 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(),
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(),
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
@@ -221,6 +235,7 @@ class Web:
         return {**old, "style": o["style"] if o.get("style") in list(self.vb.STYLES) else old.get("style", "2d"),
                 "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.ALL_LENGTHS),
                 "nen": o["nen"] if o.get("nen") in list(self.vb.BACKS) else old.get("nen", "que"),
+                "chu": bool(o.get("chu", old.get("chu"))),
                 "music": pick("music", musics), "setting": o["setting"] if o.get("setting") in list(self.vb.SETTINGS) else old.get("setting", "auto"),
                 "series": bool(o.get("series", old.get("series"))),
                 "label": logo.clean_label(o.get("label", old.get("label"))),
@@ -238,7 +253,7 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/reader": self.on_reader}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/reader": self.on_reader}[path](q)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -359,11 +374,14 @@ class Web:
             raise Bad(str(e), 409)
 
     def need_kitchen(self, opts: dict, audio: bool):
-        """Chọn nền nấu ăn mà máy chưa có đoạn nào thì báo trước, đừng để làm mấy tiếng rồi mới biết."""
+        """Chọn nền quay thật mà máy chưa có đoạn nào thì báo trước, đừng để làm mấy tiếng rồi mới biết."""
+        if audio and opts.get("nen") == "cua_toi" and not (o := self.b.own.status())["ready"]:
+            raise Bad("Máy đang cắt video nền của bạn, chờ vài phút rồi bấm lại nhé." if o["busy"] else
+                      f"Cần ít nhất {o['need']} giây video nền. Bạn bấm Thêm video ở mục Audio, hoặc chọn kiểu hình khác.", 409)
         k = self.b.kitchen.status()
         if audio and opts.get("nen") == "nau_an" and not k["ready"]:
             raise Bad(f"Máy đang tải các đoạn nấu ăn ({k['have']}/{nen_nau_an.READY}), chờ vài phút rồi bấm lại nhé." if k["busy"] else
-                      "Chưa có đoạn nấu ăn nào. Bạn kết nối Coverr ở mục Audio, gửi video nấu ăn vào chat, hoặc chọn hình người que.", 409)
+                      "Chưa có đoạn nấu ăn nào. Bạn kết nối Coverr ở mục Audio, hoặc chọn kiểu hình khác.", 409)
 
     def on_kitchen(self, q: dict):
         """Kết nối Coverr để lấy các đoạn nấu ăn làm nền truyện audio."""
@@ -377,6 +395,31 @@ class Web:
                 k.disconnect()
             else:
                 raise Bad("Thao tác không đúng.")
+        except nen_nau_an.KitchenError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+
+    def on_own(self, q: dict):
+        """Xoá một video nền của chủ máy, đổi tên kênh hoặc logo của khung viền."""
+        what, assets = q.get("action"), self.vb.ASSETS
+        if what == "name":
+            khung_vien.save_name(assets, q.get("name"))
+            return
+        if what == "logo":
+            try:
+                khung_vien.save_logo(assets, base64.b64decode(str(q.get("data") or "")))
+            except ValueError as e:
+                raise Bad(f"Logo này chưa dùng được: {e}.")
+            return
+        if what == "drop_logo":
+            khung_vien.drop_logo(assets)
+            return
+        if what != "delete":
+            raise Bad("Thao tác không đúng.")
+        job = self.b.current
+        if job and job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
+            raise Bad("Máy đang làm một truyện dùng video nền của bạn, xong truyện đó rồi hãy xoá nhé.", 409)
+        try:
+            self.b.own.delete(str(q.get("id") or ""))
         except nen_nau_an.KitchenError as e:
             raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 
@@ -708,7 +751,7 @@ class Handler(BaseHTTPRequestHandler):
     def media(self, path: str, q: dict):
         if not self.web.valid(path, q.get("k", [""])[0]):
             raise Bad("Link đã hết hạn, bạn mở lại app nhé.", 403)
-        m = re.fullmatch(r"/media/(char|bg|video|cover)/(\w{1,40})", path)
+        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung)/(\w{1,40})", path)
         if not m:
             raise Bad("Không có file này", 404)
         if m[1] == "cover":
@@ -716,6 +759,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, (self.web.vb.VIDEOS / f"{m[2]}.jpg").read_bytes(), "image/jpeg", Cache_Control="private, max-age=3600")
             except FileNotFoundError:
                 raise Bad("Không có ảnh bìa", 404)
+            return
+        if m[1] == "khung":
+            try:
+                self.reply(200, self.web.b.own.border().read_bytes(), "image/jpeg", Cache_Control="private, max-age=3600")
+            except (OSError, subprocess.SubprocessError) as e:
+                print("Không vẽ được ảnh khung viền:", type(e).__name__, str(getattr(e, "stderr", ""))[-300:], flush=True)
+                raise Bad("Chưa vẽ được ảnh xem trước", 404)
+            return
+        if m[1] == "nen":
+            try:
+                self.reply(200, (self.web.b.own.raw / f"{m[2]}.jpg").read_bytes(), "image/jpeg", Cache_Control="private, max-age=3600")
+            except FileNotFoundError:
+                raise Bad("Không có ảnh", 404)
             return
         if m[1] != "video":
             self.reply(200, self.web.image(m[1], m[2]), "image/png", Cache_Control="private, max-age=3600")
@@ -764,14 +820,39 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(part)
             left -= len(part)
 
+    def upload(self, q: dict):
+        """Một mẩu của video nền: nội dung là byte của file, thông tin nằm trong địa chỉ."""
+        w, size = self.web, int(self.headers.get("Content-Length") or -1)
+        self.close_connection = True  # chưa đọc nội dung mà báo lỗi thì không dùng tiếp kết nối này được
+        if not w.valid("session", self.headers.get("X-Session") or ""):
+            raise Bad("Hết phiên", 401)
+        if not 0 <= size <= video_nen.CHUNK:
+            raise Bad("Nội dung quá dài.", 413)
+        data = self.rfile.read(size)
+        if len(data) != size:
+            return
+        self.close_connection = False
+        w.seen = time.time()
+        get = lambda k: q.get(k, [""])[0]  # noqa: E731
+        try:
+            self.json(w.b.own.receive(get("id"), get("name"), int(get("size")), int(get("at")), data))
+        except ValueError:
+            raise Bad("Yêu cầu không đúng.")
+        except nen_nau_an.KitchenError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+
     def do_POST(self):
         w = self.web
         try:
             if self.path.startswith("/may/"):  # máy phụ, có mã bí mật riêng (may_phu.py)
                 w.b.helper.handle(self, "POST")
                 return
+            u = urlsplit(self.path)
+            if u.path == "/api/upload":
+                self.upload(parse_qs(u.query))
+                return
             size = int(self.headers.get("Content-Length") or -1)
-            if not 0 <= size <= (MAX_PHOTO if self.path == "/api/library" else MAX_BODY):
+            if not 0 <= size <= (MAX_PHOTO if self.path in ("/api/library", "/api/own") else MAX_BODY):
                 self.close_connection = True
                 raise Bad("Nội dung quá dài.", 413)
             try:
@@ -789,7 +870,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/reader"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/reader"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)
