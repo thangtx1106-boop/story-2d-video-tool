@@ -55,6 +55,7 @@ Video đầy đủ nằm ở mục Video của app để xem, tải về hoặc 
 Ở ô **Hình trong video** có thể đổi người que thành cảnh quay thật:
 - **Nấu ăn**: `nen_nau_an.py` lấy cảnh nấu ăn từ [Coverr](https://coverr.co) qua API chính thức (khoá miễn phí, dán ở mục Audio, chỉ lưu trên VPS).
 - **Video của bạn**: bấm **Thêm video** ở mục Audio (mỗi video tới 2 GB, tải lên từng mẩu nên đứt mạng vẫn tiếp được) hoặc gửi video dưới 20 MB vào chat.
+  Hoặc dán link để VPS tự tải (`tai_link.py`): Google Drive, Dropbox, link thẳng tới file video. Không tải từ YouTube, TikTok, Facebook.
   `video_nen.py` cắt thành các đoạn 15 giây không tiếng rồi xoá file gốc, giữ tối đa khoảng 60 phút. Video nằm khung bo góc ở giữa, hai bên là viền có tên kênh (tự gõ) và logo, đều được lưu lại (`khung_vien.py`); video quay dọc cũng dùng được. Kiểu này không có nhân vật, mặc định không hiện phụ đề (chỉ còn tiếng kể, nhạc và logo), bật lại được. Chỉ đưa video bạn quay hoặc được phép dùng.
 
 Cả hai nằm trong kho `nau_an`. Mỗi truyện xáo trộn và ghép lại khác nhau cho đủ độ dài.

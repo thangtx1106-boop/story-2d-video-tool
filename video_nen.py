@@ -1,4 +1,4 @@
-"""Video nền của chủ máy cho truyện audio: tải lên trong giao diện web (hoặc gửi vào chat), cắt sẵn thành từng đoạn ngắn rồi giữ trong kho.
+"""Video nền của chủ máy cho truyện audio: tải lên trong giao diện web, dán link (tai_link.py) hoặc gửi vào chat, cắt sẵn thành từng đoạn ngắn rồi giữ trong kho.
 
 Mỗi video một mã "t" + 12 chữ số hex, các đoạn cắt ra tên <mã>-<giây bắt đầu>.mp4, nằm chung thư mục kho/nau_an với các đoạn Coverr nên cũng
 được chép sang máy phụ. Việc xáo trộn và ghép là của nen_nau_an.timeline. Trang web gửi video thành nhiều mẩu: đứt mạng thì gửi tiếp từ chỗ dở.
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import khung_vien
 import nen_nau_an as kho
+import tai_link
 from nen_nau_an import KitchenError
 
 CHUNK = 5 * 1024 * 1024           # mỗi mẩu trang web gửi lên
@@ -26,12 +27,13 @@ STALE = 2 * 86400                 # tải lên dở quá lâu thì bỏ
 
 
 class OwnVideos:
-    def __init__(self, data: Path, kitchen, read_json, write_json, on_done=None):
-        """on_done(tên các video vừa cắt xong, lần đầu đủ để làm video)."""
-        self.file, self.raw, self.write, self.kitchen, self.on_done = data / "video_nen.json", data / "video_nen", write_json, kitchen, on_done
-        self.conf = read_json(self.file, {})   # videos: {mã: {name, added, sec, total, state: wait|ok|error, error}}; shown: đã gửi xem thử
+    def __init__(self, data: Path, kitchen, read_json, write_json, on_done=None, on_fail=None):
+        """on_done(tên các video vừa cắt xong, lần đầu đủ để làm video). on_fail(tên, lý do): một video không dùng được."""
+        self.file, self.raw, self.write, self.kitchen, self.on_done, self.on_fail = data / "video_nen.json", data / "video_nen", write_json, kitchen, on_done, on_fail
+        self.conf = read_json(self.file, {})   # videos: {mã: {name, added, sec, total, state: load|wait|ok|error, error, url}}; shown: đã gửi xem thử
         self.videos = self.conf.setdefault("videos", {})
         self.lock, self.up_lock, self.busy = threading.RLock(), threading.Lock(), False
+        self.loading, self.progress = False, {}   # progress: {mã: (byte đã tải từ link, tổng)}
         self.border_lock = threading.Lock()
 
     # --- kho ---
@@ -51,9 +53,9 @@ class OwnVideos:
         clips = self.clips()
         with self.lock:
             rows = [{"id": k, "name": v["name"], "sec": round(v.get("sec") or 0), "clips": len(clips.get(k, ())), "total": v.get("total", 0),
-                     "state": v["state"], "error": v.get("error", ""), "thumb": (self.raw / f"{k}.jpg").exists()}
+                     "state": v["state"], "load": self.progress.get(k, (0, 0)), "error": v.get("error", ""), "thumb": (self.raw / f"{k}.jpg").exists()}
                     for k, v in sorted(self.videos.items(), key=lambda x: -x[1]["added"])]
-            busy = self.busy
+            busy = self.busy or self.loading
         sec = sum(map(sum, clips.values())) / kho.FPS
         return {"list": rows, "have": sum(map(len, clips.values())), "sec": round(sec), "ready": sec >= NEED, "need": NEED, "busy": busy,
                 "chunk": CHUNK, "max": MAX_FILE}
@@ -86,10 +88,11 @@ class OwnVideos:
                     v.update(state="error", error="file tải lên bị mất, bạn thêm lại nhé")
             self.save()
         self.cut_all()
+        self.load_all()
 
     def clean(self):
         for f in self.raw.glob("*.part"):
-            if time.time() - f.stat().st_mtime > STALE:
+            if self.videos.get(f.stem, {}).get("state") != "load" and time.time() - f.stat().st_mtime > STALE:
                 f.unlink(missing_ok=True)
 
     # --- nhận video ---
@@ -102,7 +105,7 @@ class OwnVideos:
             raise KitchenError(f"video này nặng quá {MAX_FILE // 1024 ** 3} GB, bạn cắt ngắn bớt nhé")
         code = "t" + code
         with self.up_lock:
-            if self.videos.get(code, {}).get("state") in ("wait", "ok"):
+            if self.videos.get(code, {}).get("state") in ("load", "wait", "ok"):
                 return {"done": True}
             self.raw.mkdir(parents=True, exist_ok=True)
             part = self.raw / f"{code}.part"
@@ -133,7 +136,7 @@ class OwnVideos:
         """Video gửi vào chat. False nếu đã có sẵn."""
         code = "t" + hashlib.md5(data).hexdigest()[:12]
         with self.up_lock:
-            if self.videos.get(code, {}).get("state") in ("wait", "ok"):
+            if self.videos.get(code, {}).get("state") in ("load", "wait", "ok"):
                 return False
             if self.full():
                 raise KitchenError("kho video nền đã đầy, bạn xoá bớt video cũ trong app nhé")
@@ -141,6 +144,75 @@ class OwnVideos:
             (self.raw / f"{code}.goc").write_bytes(data)
             self.register(code, name)
         return True
+
+    def add_link(self, url: str):
+        """Tải ngầm từ link rồi cắt như video đưa lên."""
+        try:
+            code = "t" + hashlib.md5(tai_link.direct(url).encode()).hexdigest()[:12]
+        except tai_link.LinkError as e:
+            raise KitchenError(str(e)) from None
+        with self.up_lock, self.lock:
+            if self.videos.get(code, {}).get("state") in ("load", "wait", "ok"):
+                raise KitchenError("video của link này đã có trong danh sách rồi")
+            if self.full():
+                raise KitchenError("kho video nền đã đầy, bạn xoá bớt video cũ rồi thêm nhé")
+            if sum(v["state"] == "load" for v in self.videos.values()) >= 10:
+                raise KitchenError("đang có 10 link chờ tải, bạn đợi bớt rồi thêm nhé")
+            self.raw.mkdir(parents=True, exist_ok=True)
+            self.videos[code] = {"name": "Video từ link", "added": time.time(), "state": "load", "url": url.strip()}
+            self.save()
+        self.load_all()
+
+    def load_all(self):
+        with self.lock:
+            if self.loading or not any(v["state"] == "load" for v in self.videos.values()):
+                return
+            self.loading = True
+        threading.Thread(target=self._load_all, daemon=True).start()
+
+    def _load_all(self):
+        while True:
+            with self.lock:
+                code = min((k for k, v in self.videos.items() if v["state"] == "load"), key=lambda k: self.videos[k]["added"], default="")
+                if not code:
+                    self.loading = False
+                    return
+                v = self.videos[code]
+            part, error = self.raw / f"{code}.part", ""
+
+            def told(name, have, total, code=code, v=v):
+                v["name"] = " ".join(name.split()) or v["name"]
+                self.progress[code] = (have, total)
+
+            try:
+                tai_link.download(v["url"], part, MAX_FILE, lambda more: shutil.disk_usage(self.raw).free - more > kho.FREE_DISK, told,
+                                  lambda v=v, code=code: self.videos.get(code) is v)
+            except tai_link.LinkError as e:
+                error = str(e)
+            except Exception as e:  # không in nội dung lỗi: link chia sẻ có thể kèm khoá
+                print("Không tải được video nền từ link:", type(e).__name__, flush=True)
+                error = "không tải được từ link này"
+            with self.lock:
+                self.progress.pop(code, None)
+                gone = self.videos.get(code) is not v
+                if not gone:
+                    if not error:
+                        part.replace(self.raw / f"{code}.goc")
+                    v.update(state="error" if error else "wait", error=error)
+                    v.pop("url")
+                    self.save()
+            if gone:  # vừa bị xoá trong lúc tải
+                if code not in self.videos:
+                    part.unlink(missing_ok=True)
+            elif error:
+                part.unlink(missing_ok=True)
+                self.failed(v["name"], error)
+            else:
+                self.cut_all()
+
+    def failed(self, name: str, error: str):
+        if self.on_fail:
+            self.on_fail(name, error)
 
     def full(self) -> bool:
         return sum(map(len, self.clips().values())) >= MOST
@@ -157,7 +229,7 @@ class OwnVideos:
                 raise KitchenError("video này đã xoá rồi")
             self.save()
         self.drop(code)
-        for ext in ("goc", "jpg"):
+        for ext in ("goc", "jpg", "part"):
             (self.raw / f"{code}.{ext}").unlink(missing_ok=True)
 
     def drop(self, code: str):
@@ -204,6 +276,7 @@ class OwnVideos:
             (self.raw / f"{code}.goc").unlink(missing_ok=True)
             if error:
                 self.drop(code)
+                self.failed(v["name"], error)
             else:
                 done.append(v["name"])
         first = not self.conf.get("shown") and self.ready
