@@ -77,6 +77,7 @@ Cách kể:
 - Luôn ở bên nhân vật chính, chỉ kể điều người đó thấy, nghe, nghĩ. Không kể việc xảy ra sau lưng họ.
 - Kể có nguyên nhân có kết quả: vì sao người ta làm thế, họ được mất gì, trong đầu nghĩ gì. Người nghe phải hiểu và lo cho nhân vật, không chỉ thấy một chuỗi hành động.
 - Lời thoại khoảng 1/3 số câu, đúng giọng riêng từng người, có ý ngầm, có lúc nói một đằng nghĩ một nẻo. Câu có who là nhân vật thì text chỉ gồm lời nói. Trước lời thoại phải có câu kể cho biết ai sắp nói (người đó làm gì, quay sang ai). Hai người đối đáp nhau thì được nối tối đa 3 lời thoại liền.
+- Người không có trong danh sách nhân vật nói thì who là narrator và ghi rõ ai nói ngay trong câu, vd: Cô y tá bảo: Nằm im cho tôi băng.
 - Kể đúng việc và đúng kết quả ghi trong từng cảnh, không thêm biến cố lớn, không để lộ điều cảnh chưa cho lộ.
 - Câu dài câu ngắn xen nhau, câu kể nối việc này với việc kia cho có nhịp. Không để ba câu liền mở đầu bằng cùng một tên. Mỗi câu là câu trọn, đủ chủ ngữ. Mỗi câu thêm một điều mới; không nói một ý hai lần bằng hai câu khác chữ.
 - Tả bằng chi tiết riêng, cụ thể (món ăn, đồ nghề, thói quen, câu nói quê), không tả mưa gió, bóng tối, tiếng bước chân cho dài.
