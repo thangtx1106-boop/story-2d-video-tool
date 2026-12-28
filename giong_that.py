@@ -273,8 +273,10 @@ def main(task: str):
     with open(task, encoding="utf-8") as f:
         lines = [x for x in json.load(f) if x["text"]]
     cores = int(os.environ.get("GIONG_LUONG") or os.environ.get("SONG_SONG") or 0) or os.cpu_count() or 1
+    # Đo trên 4 nhân: 4 câu cùng lúc, mỗi câu một nhân, nhanh gấp 1,6 lần 2 câu mỗi câu 2 nhân. Máy nhiều nhân chưa đo nên giữ như cũ.
+    each = 1 if cores <= 4 else 2
     t0 = time.time()
-    tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=min(2, cores))
+    tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=each)
     print(f"Giọng ZeroTTS: nạp xong sau {time.time() - t0:.0f}s", flush=True)
     done = []
 
@@ -288,7 +290,7 @@ def main(task: str):
         if len(done) % 10 == 0 or len(done) == len(lines):
             print(f"Đã đọc {len(done)}/{len(lines)} câu, {time.time() - t0:.0f}s", flush=True)
 
-    with ThreadPoolExecutor(max_workers=max(1, cores // 2)) as ex:  # hai câu cùng lúc nhanh hơn một câu dùng cả 4 nhân
+    with ThreadPoolExecutor(max_workers=max(1, cores // each)) as ex:
         list(ex.map(one, lines))
 
 

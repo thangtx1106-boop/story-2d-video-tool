@@ -308,7 +308,7 @@ class Shot:
         self.audio, self.part = audio, part  # truyện audio: khung ngang, số thứ tự phần nếu là câu mở đầu một phần
         self.fps = fps or (audio_story.FPS if audio else app.FPS)
         self.nen = None  # các đoạn quay thật làm nền (nen_nau_an.py), None là vẽ người que
-        self.vien = None  # (tên kênh, logo) của khung viền hai bên (khung_vien.py)
+        self.vien = None  # thư mục chứa hình khung viền hai bên đã vẽ sẵn (khung_vien.loop)
         self.at = 0.0      # câu này bắt đầu ở giây thứ mấy của video
         self.bare = False  # nền quay thật không kèm phụ đề và tên phần
         self.words = [(w["text"], w["start"], w["end"] - w["start"]) for w in words]
@@ -476,22 +476,29 @@ def render_shot(job) -> str:
     if len(CACHE) > 14:
         CACHE.clear()  # nền đã vẽ chiếm 8 MB mỗi cái
     W, H = audio_story.SIZE if S.audio else (app.W, app.H)
-    surf = skia.Surface(W, H)
-    paint = (audio_story.FootagePainter if S.nen else audio_story.WidePainter if S.audio else Painter)(S)
-    rate = ["-crf", "28", "-maxrate", "1500k", "-bufsize", "3M"] if S.nen else ["-crf", "27" if S.audio else "20"]  # cảnh quay thật nặng hơn nhiều
+    if S.nen:
+        paint = audio_story.FootagePainter(S, marks, first)
+    else:
+        px = np.zeros((H, W, 4), np.uint8)
+        surf = skia.Surface(px, colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kPremul_AlphaType)  # vẽ thẳng vào px, khỏi chép ra
+        paint = (audio_story.WidePainter if S.audio else Painter)(S)
+    rate = ["-crf", "28", "-maxrate", "1500k", "-bufsize", "3M", "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709"] if S.nen else ["-crf", "27" if S.audio else "20"]  # cảnh quay thật nặng hơn nhiều
     signs = [(m, skia.Image.fromarray(np.array(m[0]), colorType=skia.kRGBA_8888_ColorType)) for m in marks]
-    p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(S.fps),
+    p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p" if S.nen else "rgba", "-s", f"{W}x{H}", "-r", str(S.fps),
                           "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", *rate, "-threads", "1", "-g", str(2 * S.fps),
                           "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", out], stdin=subprocess.PIPE)
     try:
-        for i in range(S.frames):
+        for planes in paint.frames() if S.nen else ():
+            for plane in planes:
+                p.stdin.write(plane)
+        for i in range(0 if S.nen else S.frames):
             c = surf.getCanvas()
             c.save()
             paint.frame(c, i / S.fps)
             c.restore()
             for m, im in signs:
-                c.drawImage(im, *app.logo.place(m, first + i * app.FPS // S.fps, S.audio, khung_vien.AREA if S.vien else None))
-            p.stdin.write(surf.toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
+                c.drawImage(im, *app.logo.place(m, first + i * app.FPS // S.fps, S.audio))
+            p.stdin.write(px)
         p.stdin.close()
     except BrokenPipeError:
         pass
@@ -663,6 +670,15 @@ def mix(shots: list, audio: list, style: str, out: str, music_on: bool, pick: st
     return out
 
 
+def make_audio(shots: list, audio: list, style: str, out: str, music_on: bool, pick: str) -> list:
+    """Chạy trong tiến trình riêng: trộn, chỉnh độ to, nén. Trả về các lời nhắn cho chủ máy."""
+    notes, wav = [], out + ".wav"
+    mix(shots, audio, style, wav, music_on, pick, notes.append)
+    app.run_ffmpeg(["-i", wav, "-af", "loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100,aformat=channel_layouts=stereo", "-c:a", "aac", "-b:a", "128k", out])
+    os.remove(wav)
+    return notes
+
+
 # ---------------------------------------------------------------------------
 # Dựng cả video
 # ---------------------------------------------------------------------------
@@ -677,17 +693,16 @@ def voices(story: dict, voice: str, wd: str, tts) -> list:
 
 def build_shots(story: dict, wd: str, marks: list, images: dict, fps: int = 0) -> tuple:
     chars = {c["name"]: c for c in story["characters"]}
-    shots, audio, prev, part = [], [], "", 0
-    for i, sc in enumerate(story["shots"]):
-        path = os.path.join(wd, f"shot_{i:02d}", "voice.mp3")
-        dur = app.media_duration(path)
-        env = app.audio_envelope(path)
+    shots, prev, part = [], "", 0
+    audio = [os.path.join(wd, f"shot_{i:02d}", "voice.mp3") for i in range(len(story["shots"]))]
+    with ThreadPoolExecutor(max_workers=app.parallel(4)) as ex:
+        heard = list(ex.map(lambda path: (app.media_duration(path), app.audio_envelope(path)), audio))
+    for i, (sc, (dur, env)) in enumerate(zip(story["shots"], heard)):
         words = app.pick_words(sc["text"], marks[i], env, dur)
         title = sc.get("title", "")
         part += bool(sc.get("chapter"))
         shots.append(Shot(i, sc, story["style"], words, env, dur, {n: chars[n] for n in sc.get("cast", [])}, images.get(sc.get("draw")),
                           i == 0, i == len(story["shots"]) - 1, bool(title) and title == prev, bool(story.get("audio")), part if sc.get("chapter") else 0, fps))
-        audio.append(path)
         prev = title
     return shots, audio
 
@@ -700,7 +715,7 @@ def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = Tru
         at = 0
         plan, used = nen_nau_an.timeline(nen, [S.frames for S in shots])
         for S, parts in zip(shots, plan):
-            S.vien, S.at = story.get("vien"), at
+            S.vien, S.at = os.path.join(wd, "vien") if story.get("vien") else None, at
             at += S.frames / S.fps
             S.nen, S.bare = parts, bool(story.get("bare"))
         story["credit"] = nen_nau_an.credit(nen, used)
@@ -710,18 +725,24 @@ def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = Tru
     marks_ = app.load_marks(log, label, label_pos, khung_vien.own_logo(app.ASSETS_DIR) if vien else None)
     jobs = [(S, os.path.join(wd, f"clip_{S.i:03d}.mp4"), marks_, sum(x.frames * app.FPS // x.fps for x in shots[:S.i])) for S in shots]
     clips = []
-    with ProcessPoolExecutor(max_workers=app.parallel(4)) as ex:
+    workers, m4a = app.parallel(4), os.path.join(wd, "mix.m4a")
+    with ProcessPoolExecutor(max_workers=workers + 1) as ex:  # thêm một để trộn tiếng trong lúc dựng hình
+        sound_job = ex.submit(make_audio, shots, audio, story["style"], m4a, music_on, music_pick)
+        if vien:
+            khung_vien.loop(*vien, os.path.join(wd, "vien"), nen_nau_an.FPS, ex, workers)
+        app.progress(f"đang dựng hình 0/{len(jobs)} câu")
         for i, path in enumerate(ex.map(render_shot, jobs), 1):
             clips.append(path)
             if i % 5 == 0 or i == len(jobs):
                 app.progress(f"đang dựng hình {i}/{len(jobs)} câu")
-    app.progress("đang trộn tiếng")
-    wav = mix(shots, audio, story["style"], os.path.join(wd, "mix.wav"), music_on, music_pick, log)
+        app.progress("đang trộn tiếng")
+        for note in sound_job.result():
+            log(note)
+    app.progress("đang xuất video")
     lst = Path(wd, "clips.txt")
     lst.write_text("".join(f"file '{p}'\n" for p in clips))
     final = os.path.join(wd, "final.mp4")
-    app.run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af",
-                    "loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100,aformat=channel_layouts=stereo", "-c:a", "aac", "-b:a", "128k",
+    app.run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), "-i", m4a, "-map", "0:v", "-map", "1:a", "-c", "copy",
                     "-movflags", "+faststart", final])
     return final
 

@@ -327,29 +327,43 @@ class WidePainter:
         c.restore()
         self.overlay(c, t)
 
-    def overlay(self, c, t, room=1300):
-        """room: bề ngang cho tên phần; phụ đề rộng hơn một chút."""
+    def overlay(self, c, t):
         sm, skia, S = self.sm, self.skia, self.S
         W, H = SIZE
         if self.look == "b4":
-            def shade(cv):
-                cv.clear(0)
-                cv.drawRect(skia.Rect.MakeWH(W, H), sm.radial(W / 2, H / 2, 1250, [0, 0, sm.color(0xFF05050F, .6)], [0, .55, 1]))
-                cv.drawRect(skia.Rect.MakeLTRB(0, 800, W, H), sm.gradient(0, 800, 0, 960, [0x00101430, 0xE0101430]))
-            c.drawImage(sm.static_layer(self.st.CACHE, "wide-shade", shade, W, H), 0, 0)  # vẽ lại từng khung thì rất chậm
+            c.drawImage(sm.static_layer(self.st.CACHE, "wide-shade", self.shade, W, H), 0, 0)  # vẽ lại từng khung thì rất chậm
         else:
             c.drawRect(skia.Rect.MakeLTRB(0, 915, W, H), sm.paint(0xFFFDFDFC, a=.93))
-        if S.part:  # tên phần ở đầu khung, vài giây đầu
-            a = sm.ramp(t, .1, .4) * (1 - sm.ramp(t, 4.6, .5))
-            if a > 0:
-                name, dark = ("hand", False) if self.look == "b1" else ("round", True)
-                s = S.sc["chapter"]
-                size = min(92, 92 * room / max(1, sm.text_width(s, name, 92)))
-                w = max(sm.text_width(s, name, size) + 120, 420)
-                c.drawRoundRect(skia.Rect.MakeXYWH((W - w) / 2, 48, w, 190), 28, 28, sm.paint(0xFF101430 if dark else 0xFFFFFFFF, a=.86 * a))
-                sm.text(c, f"PHẦN {S.part}", W / 2, 108, 44, name, 0xFFFFD628 if dark else sm.RED, a=a)
-                sm.text(c, s, W / 2, 200, size, name, 0xFFFFF8EC if dark else sm.INK, bold=0 if dark else 2, a=a)
-        sm.caption(c, self.lines if t < S.voice_end + .3 else [], t, 1015, self.look, W if room == 1300 else 1080, W)
+        if S.part:
+            self.card(c, t)
+        self.subtitle(c, t)
+
+    def shade(self, c):
+        """Tối dần ra mép và ở dưới phụ đề."""
+        import skia
+
+        sm, (W, H) = self.sm, SIZE
+        c.clear(0)
+        c.drawRect(skia.Rect.MakeWH(W, H), sm.radial(W / 2, H / 2, 1250, [0, 0, sm.color(0xFF05050F, .6)], [0, .55, 1]))
+        c.drawRect(skia.Rect.MakeLTRB(0, 800, W, H), sm.gradient(0, 800, 0, 960, [0x00101430, 0xE0101430]))
+
+    def card(self, c, t, room=1300):
+        """Tên phần ở đầu khung, vài giây đầu. room: bề ngang dành cho nó."""
+        import skia
+
+        sm, S, W = self.sm, self.S, SIZE[0]
+        a = sm.ramp(t, .1, .4) * (1 - sm.ramp(t, 4.6, .5))
+        if a > 0:
+            name, dark = ("hand", False) if self.look == "b1" else ("round", True)
+            s = S.sc["chapter"]
+            size = min(92, 92 * room / max(1, sm.text_width(s, name, 92)))
+            w = max(sm.text_width(s, name, size) + 120, 420)
+            c.drawRoundRect(skia.Rect.MakeXYWH((W - w) / 2, 48, w, 190), 28, 28, sm.paint(0xFF101430 if dark else 0xFFFFFFFF, a=.86 * a))
+            sm.text(c, f"PHẦN {S.part}", W / 2, 108, 44, name, 0xFFFFD628 if dark else sm.RED, a=a)
+            sm.text(c, s, W / 2, 200, size, name, 0xFFFFF8EC if dark else sm.INK, bold=0 if dark else 2, a=a)
+
+    def subtitle(self, c, t, width=SIZE[0]):
+        self.sm.caption(c, self.lines if t < self.S.voice_end + .3 else [], t, 1015, self.look, width, SIZE[0])
 
     def item_frame(self, c, k, t):
         ss, sm, skia, S = self.ss, self.sm, self.skia, self.S
@@ -375,63 +389,164 @@ class WidePainter:
 
 
 class FootagePainter(WidePainter):
-    """Vẽ một câu: đoạn quay thật ở dưới, tên phần và phụ đề ở trên (S.bare: không ghi chữ gì)."""
+    """Dựng một câu trên đoạn quay thật, ghép thẳng trên màu YUV (yuv.py): khung giữa và hai bên viền nếu có, tên phần, phụ đề
+    (S.bare: không ghi chữ gì), logo. Chữ và logo chỉ vẽ lại khi đổi."""
 
-    def __init__(self, S):
-        import skia
+    def __init__(self, S, marks: list, first: int):
+        import numpy as np
 
         import stick_story as st
         import stickman as sm
 
-        self.S, self.sm, self.st, self.skia = S, sm, st, skia
+        self.S, self.sm, self.st, self.np = S, sm, st, np
         self.look = "b4"  # chữ sáng viền đậm mới đọc được trên cảnh quay
         self.lines = sm.split_caption(S.sc["text"], S.words or [("", 0, .3)], 30 if S.vien else 46)
-        self.frames, self.last = self.read(), None
-        self.size, self.border = SIZE, None
-        if S.vien:  # khung ở giữa, viền hai bên
-            self.size = khung_vien.BOX_SIZE
-            if "vien" not in st.CACHE:
-                st.CACHE["vien"] = khung_vien.Border(*S.vien)
-            self.border = st.CACHE["vien"]
+        self.marks, self.first, self.start = marks, first, round(S.at * S.fps)
+        W, H = SIZE
+        self.frame = tuple(np.zeros((H // d, W // d), np.uint8) for d in (1, 2, 2))
+        self.box = khung_vien.BOX if S.vien else (0, 0, W, H)
+        self.words = (None, None)
+        self.loop = self.memo("vien", self.border) if S.vien else None
 
-    def read(self):
-        """Lần lượt từng khung nền của câu này."""
-        W, H = self.size
+    def memo(self, key, make):
+        if key not in self.st.CACHE:
+            self.st.CACHE[key] = make()
+        return self.st.CACHE[key]
+
+    def patch(self, x0: int, y0: int, x1: int, y1: int, draw):
+        """Vẽ bằng skia vào một mảnh trong suốt của khung rồi đổi sang YUV."""
+        import skia
+
+        import yuv
+
+        px = self.np.zeros((y1 - y0, x1 - x0, 4), self.np.uint8)
+        c = skia.Surface(px, colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kPremul_AlphaType).getCanvas()
+        c.translate(-x0, -y0)
+        draw(c)
+        return yuv.Patch(px), x0, y0
+
+    # --- viền hai bên ---
+
+    def border(self) -> dict:
+        """Một vòng hình động đã vẽ sẵn, đọc thẳng từ ổ đĩa nên các tiến trình dùng chung RAM."""
+        import skia
+
+        np, folder = self.np, self.S.vien
+        out = {k: np.load(os.path.join(folder, f"{k}.npy"), mmap_mode="r") for k in ("at", "y", "u", "v", "first")}
+        with np.load(os.path.join(folder, "base.npz")) as z:
+            out["base"] = tuple(z[k] for k in "yuv")
+        r, (x0, y0, x1, y1) = khung_vien.ROUND, self.box
+        corners = []
+        for x, y in ((x0, y0), (x1 - r, y0), (x0, y1 - r), (x1 - r, y1 - r)):  # bốn góc bo của khung giữa, dán đè lên cảnh quay
+            px = np.zeros((r, r, 4), np.uint8)
+            c = skia.Surface(px, colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kPremul_AlphaType).getCanvas()
+            c.translate(-x, -y)
+            c.clipRRect(skia.RRect.MakeRectXY(skia.Rect.MakeLTRB(x0, y0, x1, y1), r, r), skia.ClipOp.kIntersect, True)
+            c.drawColor(0xFFFFFFFF)
+            a = px[..., 3].astype(np.uint16)
+            small = (a.reshape(r // 2, 2, r // 2, 2).sum((1, 3)) + 2) >> 2
+            spots = [np.s_[y // d:(y + r) // d, x // d:(x + r) // d] for d in (1, 2, 2)]
+            corners.append([(s, m, b[s] * (255 - m)) for s, m, b in zip(spots, (a, small, small), out["base"])])
+        out["corners"] = corners
+        return out
+
+    def draw_border(self, f: int):
+        loop, W = self.loop, SIZE[0]
+        n = f % (len(loop["first"]) - 1)
+        a, b = int(loop["first"][n]), int(loop["first"][n + 1])
+        row, col = divmod(self.np.asarray(loop["at"][a:b]), W // khung_vien.CELL)
+        for plane, base, key, d in zip(self.frame, loop["base"], "yuv", (1, 2, 2)):
+            for x0, x1 in khung_vien.SIDES:
+                plane[:, x0 // d:x1 // d] = base[:, x0 // d:x1 // d]
+            khung_vien.cells(plane, khung_vien.CELL // d)[row, col] = loop[key][a:b]
+        for corner in loop["corners"]:
+            for plane, (spot, m, rest) in zip(self.frame, corner):
+                plane[spot] = (plane[spot] * m + rest + 127) // 255
+
+    # --- cảnh quay ---
+
+    def footage(self):
+        """Lần lượt từng khung của các đoạn quay ghép cho câu này. Đoạn ngắn hơn đã ghi thì giữ khung cuối."""
+        np = self.np
+        W, H = self.box[2] - self.box[0], self.box[3] - self.box[1]
+        size, last, left = W * H * 3 // 2, None, self.S.frames
         for path, at, n in self.S.nen:
             p = subprocess.Popen(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0, at - .5) / nen_nau_an.FPS:.4f}", "-i", path, "-frames:v", str(n),
-                                  "-vf", nen_nau_an.fill(self.size),
-                                  "-f", "rawvideo", "-pix_fmt", "rgba", "-"], stdout=subprocess.PIPE)
+                                  "-vf", nen_nau_an.fill((W, H)), "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], stdout=subprocess.PIPE, bufsize=0)
             try:
                 for _ in range(n):
-                    raw = p.stdout.read(W * H * 4)
-                    if len(raw) < W * H * 4:
+                    raw = _read(p.stdout, size)
+                    if raw is None:
                         break
-                    yield raw
+                    last = np.frombuffer(raw, np.uint8)
+                    left -= 1
+                    yield last
             finally:
                 p.kill()
                 p.stdout.close()
                 p.wait()
+        if last is None:
+            last = np.concatenate([np.full(W * H, 30, np.uint8), np.full(W * H // 2, 128, np.uint8)])
+        for _ in range(left):
+            yield last
 
-    def frame(self, c, t):
-        import numpy as np
+    def frames(self):
+        """Từng khung hoàn chỉnh, dạng (y, u, v). Cùng một vùng nhớ, phải ghi ra trước khi lấy khung sau."""
+        S = self.S
+        x0, y0, x1, y1 = self.box
+        W, H = x1 - x0, y1 - y0
+        shade = None if S.bare else self.memo("footage-shade", lambda: self.patch(*self.box, self.shade))
+        for i, raw in zip(range(S.frames), self.footage()):
+            y, u, v = raw[:W * H], raw[W * H:W * H * 5 // 4], raw[W * H * 5 // 4:]
+            for plane, part, d in zip(self.frame, (y, u, v), (1, 2, 2)):
+                plane[y0 // d:y1 // d, x0 // d:x1 // d] = part.reshape(H // d, W // d)
+            if shade:
+                self.put(shade)
+                self.write(i / S.fps)
+            if self.loop:
+                self.draw_border(self.start + i)
+            for k, m in enumerate(self.marks):
+                x, y = app.logo.place(m, self.first + i * app.FPS // S.fps, True, khung_vien.AREA if S.vien else None)
+                self.memo(("mark", k, x % 2, y % 2), lambda: self.mark(m[0], x % 2, y % 2)).put(self.frame, x - x % 2, y - y % 2)
+            yield self.frame
 
-        W, H = self.size
-        raw = next(self.frames, None)
-        if raw:
-            self.last = self.skia.Image.fromarray(np.frombuffer(raw, np.uint8).reshape(H, W, 4), colorType=self.skia.kRGBA_8888_ColorType)
-        if self.border:
-            self.border.draw(c, self.last, self.S.at + t)
-            if not self.S.bare:
-                c.save()
-                c.clipRRect(self.border.box, self.skia.ClipOp.kIntersect, True)
-                self.overlay(c, t, 780)
-                c.restore()
-            return
-        c.clear(0xFF14182F)
-        if self.last is not None:  # đoạn ngắn hơn đã ghi thì giữ khung cuối
-            c.drawImage(self.last, 0, 0)
-        if not self.S.bare:
-            self.overlay(c, t)
+    def put(self, patch):
+        patch[0].put(self.frame, *patch[1:])
+
+    def mark(self, im, dx: int, dy: int):
+        """Logo lệch sẵn 0 hoặc 1 điểm ảnh, vì hình chỉ dán được vào toạ độ chẵn."""
+        import yuv
+
+        np = self.np
+        px = np.zeros(((im.height + dy + 1) // 2 * 2, (im.width + dx + 1) // 2 * 2, 4), np.uint8)
+        a = np.array(im.convert("RGBA"))
+        a[..., :3] = (a[..., :3].astype(np.uint16) * a[..., 3:] + 127) // 255
+        px[dy:dy + im.height, dx:dx + im.width] = a
+        return yuv.Patch(px)
+
+    def write(self, t: float):
+        """Tên phần và phụ đề."""
+        S, W = self.S, SIZE[0]
+        if S.part and t < 5.2:
+            self.put(self.patch(max(self.box[0], 250), 40, min(self.box[2], W - 250), 250, lambda c: self.card(c, t, 780 if S.vien else 1300)))
+        line = next((ln for ln in reversed(self.lines) if t >= ln[0][1] - .06), None) if t < S.voice_end + .3 else None
+        key = line and (line[0][1], sum(t >= s - .03 for _, s in line))
+        if key != self.words[0]:
+            self.words = key, key and self.patch(self.box[0], 930, self.box[2], 1060, lambda c: self.subtitle(c, t, 1080 if S.vien else W))
+        if self.words[1]:
+            self.put(self.words[1])
+
+
+def _read(pipe, size: int):
+    """Đúng size byte, None nếu hết."""
+    buf = bytearray(size)
+    view, at = memoryview(buf), 0
+    while at < size:
+        n = pipe.readinto(view[at:])
+        if not n:
+            return None
+        at += n
+    return buf
 
 
 # ---------------------------------------------------------------------------

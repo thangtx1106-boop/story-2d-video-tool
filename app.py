@@ -11,7 +11,6 @@ Tạo video hoạt hình kể chuyện 2D dạng dọc 1080x1920 cho TikTok / Yo
 Triển khai:  modal deploy app.py
 """
 
-import array
 import json
 import math
 import os
@@ -1405,13 +1404,11 @@ def audio_envelope(path: str, hop: float = 0.01) -> list:
     sr = 8000
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
                          capture_output=True, check=True).stdout
-    a = array.array("h")
-    a.frombytes(raw[: len(raw) // 2 * 2])
-    n = int(sr * hop)
-    env = []
-    for i in range(0, len(a), n):
-        seg = a[i:i + n]
-        env.append(math.sqrt(sum(x * x for x in seg) / max(1, len(seg))))
+    import numpy as np
+
+    a, n = np.frombuffer(raw[: len(raw) // 2 * 2], np.int16).astype(np.float64) ** 2, int(sr * hop)
+    starts = np.arange(0, len(a), n)
+    env = np.sqrt(np.add.reduceat(a, starts) / np.diff(np.append(starts, len(a)))).tolist() if len(a) else []
     ref = sorted(env)[int(len(env) * 0.95)] if env else 1.0
     ref = ref or 1.0
     return [min(1.0, e / ref) for e in env]

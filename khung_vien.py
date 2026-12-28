@@ -83,6 +83,14 @@ def logo_image(assets):
 
 # --- vẽ ---
 
+LOOP = 12  # giây. Mọi hình động trên viền lặp lại đúng sau ngần này giây, nên chỉ phải vẽ một vòng cho cả truyện (loop)
+
+
+def wave(at: float, times: int, shift: float = 0) -> float:
+    """Dao động êm, đúng `times` nhịp mỗi vòng."""
+    return math.sin(at * math.tau * times / LOOP + shift)
+
+
 class Border:
     """draw() vẽ một khung hình. at: giây tính từ đầu video, để hình động chạy liền qua các câu."""
 
@@ -109,9 +117,9 @@ class Border:
         c.restore()
         self.sparkles(c, at)
         y = self.paws_y
-        self.paw(c, 160, y, -16 + 7 * math.sin(at * 2.2))
-        self.paw(c, 305, y + 28, 14 + 7 * math.sin(at * 2.2 + 1.6))
-        self.cat(c, 1688, 330 + 7 * math.sin(at * 1.8), at)
+        self.paw(c, 160, y, -16 + 7 * wave(at, 4))
+        self.paw(c, 305, y + 28, 14 + 7 * wave(at, 4, 1.6))
+        self.cat(c, 1688, 330 + 7 * wave(at, 3), at)
         self.buttons(c, at)
 
     # phần đứng yên: nền hồng, tên kênh, logo
@@ -171,8 +179,9 @@ class Border:
         for i in range(16):
             x = rng.uniform(20, 440) + (1460 if i % 2 else 0)
             y, speed, phase, r = rng.uniform(0, 1080), rng.uniform(10, 24), rng.uniform(0, 6), rng.uniform(2.5, 5.5)
-            a = .25 + .75 * max(0, math.sin(at * 1.3 + phase))
-            c.drawCircle(x + 14 * math.sin(at * .5 + phase), (y - at * speed) % 1080, r, self.sm.paint(0xFFFFE9A8, a=a))
+            life = (at / LOOP + i / 16) % 1  # mỗi đốm hiện dần, bay lên rồi mờ hẳn trước khi về chỗ cũ
+            a = min(1, 4 * life, 4 * (1 - life)) * (.25 + .75 * max(0, wave(at, 3, phase)))
+            c.drawCircle(x + 14 * wave(at, 1, phase), (y - life * LOOP * speed) % 1080, r, self.sm.paint(0xFFFFE9A8, a=a))
 
     def paw(self, c, x, y, turn):
         """Một chân mèo trắng, đệm hồng, vẫy quanh cổ tay."""
@@ -225,7 +234,7 @@ class Border:
         for s in (-1, 0, 1):
             c.drawLine(s * 18, -98, s * 14, -66, p(0xFFD98E45, 8))
         c.restore()
-        shut = at % 4.3 < .16
+        shut = at % 4 < .16
         for s in (-1, 1):
             if shut:
                 c.drawArc(skia.Rect.MakeLTRB(s * 48 - 20, -16, s * 48 + 20, 12), 20, 140, False, p(0xFF2A1D22, 7))
@@ -238,7 +247,7 @@ class Border:
                 c.drawLine(s * 92, 24 + dy, s * 142, 18 + dy * 2.2, p(0xFF8A6A62, 3))
             c.drawArc(skia.Rect.MakeLTRB(s * 11 - 11, 26, s * 11 + 11, 46), 0, 180, False, p(0xFF2A1D22, 5))
         shape([(-9, 22), (9, 22), (0, 32)], 0xFFF07F96, 5)
-        beat = 1 + .07 * max(0, math.sin(at * 5))
+        beat = 1 + .07 * max(0, wave(at, 10))
         c.save()
         c.translate(0, 98)
         c.scale(beat, beat)
@@ -259,7 +268,7 @@ class Border:
     def buttons(self, c, at):
         """Con trỏ lần lượt bấm từng nút, bấm xong nút sáng màu lên, hết vòng thì lại từ đầu."""
         skia, sm = self.skia, self.sm
-        x, now = 1688, at % 12
+        x, now = 1688, at % LOOP
         rows = [("LIKE", 580, 340, 0xFF2F7DF6, 2.0), ("SUBSCRIBE", 700, 408, 0xFFE8283C, 4.2), ("SHARE", 820, 340, 0xFF21A366, 6.4)]
         for name_, y, w, col, hit in rows:
             press = 1 - .06 * max(0, 1 - abs(now - hit) / .18)
@@ -315,6 +324,68 @@ class Border:
         path.close()
         c.drawPath(path, sm.paint(0xFFFFFFFF))
         c.restore()
+
+
+# --- một vòng hình động của hai bên viền, vẽ sẵn dạng YUV để lúc dựng chỉ việc chép vào (audio_story.render_footage) ---
+
+SIDES = ((0, BOX[0]), (BOX[2], SIZE[0]))  # hình động chỉ nằm ở hai bên khung giữa
+CELL = 8                                  # chỉ nhớ những ô 8×8 khác với viền đứng yên, nên cả vòng nặng khoảng 100 MB
+
+
+def cells(plane, n: int):
+    """Nhìn một mặt màu theo từng ô n×n: [hàng, cột] -> ô."""
+    h, w = plane.shape
+    return plane.reshape(h // n, n, w // n, n).swapaxes(1, 2)
+
+
+def _loop_part(job) -> list:
+    """Chạy trong tiến trình riêng. Mỗi khung: (vị trí các ô khác nền, màu Y, U, V của chúng)."""
+    import numpy as np
+    import skia
+
+    import yuv
+
+    title, mark, base, frames, fps = job
+    border = Border(title, mark)
+    px = np.zeros((SIZE[1], SIZE[0], 4), np.uint8)
+    c = skia.Surface(px, colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kPremul_AlphaType).getCanvas()
+    still = np.load(base)
+    out = []
+    for f in frames:
+        border.draw(c, None, f / fps)
+        diff = np.zeros((SIZE[1] // CELL, SIZE[0] // CELL), bool)
+        for a, b in SIDES:
+            d = (px[:, a:b].view(np.uint32) != still[:, a:b].view(np.uint32))[..., 0]
+            diff[:, a // CELL:b // CELL] = cells(d, CELL).any((2, 3))
+        at = np.flatnonzero(diff)
+        ys, xs = np.divmod(at, SIZE[0] // CELL)
+        blocks = px.reshape(SIZE[1] // CELL, CELL, SIZE[0] // CELL, CELL, 4).swapaxes(1, 2)[ys, xs]
+        y, u, v = yuv.convert(blocks.reshape(-1, CELL, 4))
+        n = CELL // 2
+        out.append((at.astype(np.int32), y.reshape(-1, CELL, CELL), u.reshape(-1, n, n), v.reshape(-1, n, n)))
+    return out
+
+
+def loop(title: str, mark, folder: str, fps: int, pool, workers: int) -> str:
+    """Vẽ một vòng vào thư mục folder, trả về thư mục đó. pool: các tiến trình dùng để vẽ song song."""
+    import numpy as np
+    import skia
+
+    os.makedirs(folder, exist_ok=True)
+    still = Border(title, mark).base.toarray(colorType=skia.kRGBA_8888_ColorType)
+    base = os.path.join(folder, "still.npy")
+    np.save(base, still)
+    import yuv
+
+    np.savez(os.path.join(folder, "base.npz"), **dict(zip("yuv", yuv.convert(still))))
+    todo, k = range(LOOP * fps), LOOP * fps // workers + 1
+    parts = pool.map(_loop_part, [(title, mark, base, todo[i:i + k], fps) for i in range(0, len(todo), k)])
+    frames = [x for part in parts for x in part]
+    for j, key in enumerate(("at", "y", "u", "v")):
+        np.save(os.path.join(folder, f"{key}.npy"), np.concatenate([x[j] for x in frames]))
+    np.save(os.path.join(folder, "first.npy"), np.cumsum([0] + [len(x[0]) for x in frames]))
+    os.remove(base)
+    return folder
 
 
 def preview(assets, out: str, middle: str = ""):
