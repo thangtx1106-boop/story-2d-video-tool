@@ -403,7 +403,7 @@ class Web:
         f, what = self.b.finder, q.get("action")
         try:
             if what == "search":
-                f.search(str(q.get("title") or ""), bool(q.get("more")))
+                f.search(str(q.get("title") or ""), bool(q.get("more")), str(q.get("kind") or ""))
             elif what == "add":
                 f.add(str(q.get("id") or ""))
             elif what == "connect":

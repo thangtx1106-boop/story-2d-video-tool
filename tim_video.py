@@ -4,6 +4,7 @@ Chỉ dùng kho miễn phí cho dùng vào video kiếm tiền và có API chín
 Pixabay: phải nhớ kết quả 24 giờ, phải cho người xem biết video lấy từ đâu. Coverr: dùng chung khoá với nền nấu ăn, bài đăng phải ghi nguồn.
 """
 import hashlib
+import random
 import re
 import threading
 import time
@@ -19,6 +20,11 @@ API = "https://pixabay.com/api/videos/"
 KEY_URL = "https://pixabay.com/api/docs/#api_search_videos"
 SHOW, WORDS = 20, 4            # số kết quả, số cụm từ tìm
 KEEP = 24 * 3600
+# hai loại cảnh chủ máy thích nhất, bấm một chạm là tìm; mỗi lần lấy vài cụm bất kỳ
+KINDS = {"nau_an": ("Nấu ăn", ("cooking hands", "home cooking", "asian cooking", "chopping vegetables", "frying pan", "soup pot", "noodles cooking",
+                               "cooking rice", "kneading dough", "washing vegetables", "kitchen cooking", "stir fry")),
+         "don_nha": ("Dọn nhà", ("house cleaning", "cleaning kitchen", "washing dishes", "wiping table", "mopping floor", "vacuum cleaner", "folding clothes",
+                                 "cleaning window", "sweeping floor", "laundry", "cleaning hands", "making bed"))}
 SITES = {"pixabay": "Pixabay", "coverr": "Coverr"}
 
 
@@ -36,7 +42,7 @@ class Finder:
         c = self.conf
         rows = [{k: v[k] for k in ("id", "code", "site", "name", "sec", "img", "small", "page", "file")} for v in c.get("found", [])]
         return {"on": bool(c.get("key")), "coverr": self.kitchen.connected, "keys": KEY_URL, "busy": self.busy, "error": self.error,
-                "title": c.get("title", ""), "words": c.get("words", []), "note": c.get("note", ""), "list": rows}
+                "kinds": [[k, name] for k, (name, _) in KINDS.items()], "title": c.get("title", ""), "words": c.get("words", []), "note": c.get("note", ""), "list": rows}
 
     def save(self):
         self.write(self.file, self.conf)
@@ -57,8 +63,9 @@ class Finder:
 
     # --- tìm ---
 
-    def search(self, title: str, more: bool = False):
-        title = " ".join(title.split())[:200]
+    def search(self, title: str, more: bool = False, kind: str = ""):
+        """kind: một loại cảnh trong KINDS, khỏi cần tiêu đề và khỏi hỏi AI từ khoá."""
+        title = KINDS[kind][0] if kind in KINDS else " ".join(title.split())[:200]
         if not title:
             raise KitchenError("bạn ghi tiêu đề trước nhé")
         if not self.conf.get("key") and not self.kitchen.connected:
@@ -68,12 +75,14 @@ class Finder:
                 raise KitchenError("máy đang tìm rồi, bạn chờ chút nhé")
             self.busy, self.error = True, ""
         more = more and title == self.conf.get("title") and bool(self.conf.get("words"))
-        threading.Thread(target=self._search, args=(title, more), daemon=True).start()
+        threading.Thread(target=self._search, args=(title, more, kind), daemon=True).start()
 
-    def _search(self, title: str, more: bool):
+    def _search(self, title: str, more: bool, kind: str = ""):
         try:
             if more:
                 words, page = self.conf["words"], self.conf.get("page", 1) + 1
+            elif kind in KINDS:
+                words, page = random.sample(KINDS[kind][1], WORDS), 1
             else:
                 res, page = self.run_task({"task": "video_words", "title": title, "n": WORDS}), 1
                 words = [w for w in res.get("words") or [] if isinstance(w, str)][:WORDS]

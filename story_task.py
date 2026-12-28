@@ -545,11 +545,13 @@ def delete(t: dict) -> dict:
 WORDS_PROMPT = """Bạn chọn cảnh quay làm nền cho một video truyện audio tiếng Việt. Người dùng đưa tiêu đề. Chỉ trả về MỘT object JSON: {"words": ["..."]}
 Viết đúng %d cụm từ TIẾNG ANH, mỗi cụm 1-3 từ thông dụng, để tìm trong kho video miễn phí (Pixabay, Coverr).
 - Tiêu đề nói về một loại cảnh (nấu ăn, mưa, làm bánh, phố đêm...) thì cả %d cụm đều là cảnh đó, nhìn từ các góc khác nhau.
-- Tiêu đề là tên một câu chuyện thì chọn nơi chốn, đồ vật, thời tiết, công việc hợp với không khí truyện, ngắm lâu vẫn dễ chịu.
+- Tiêu đề là tên một câu chuyện, không nói tới loại cảnh nào, thì ĐỪNG tìm theo cốt truyện: hình chỉ là nền êm dịu cho người nghe. Khi đó chia đều giữa nấu ăn ở nhà và dọn dẹp nhà cửa, ví dụ "cooking hands", "home cooking", "washing dishes", "cleaning kitchen".
+- Nấu ăn và dọn nhà thì ưu tiên cận cảnh đôi tay, bếp gia đình, kiểu châu Á.
 - Mỗi cụm phải là thứ quay phim được, dễ có nhiều kết quả. Không tên riêng, không chữ trừu tượng, không người nổi tiếng, không nhãn hiệu."""
 
 PICK_PROMPT = """Bạn lọc video nền cho một truyện audio. Người dùng đưa tiêu đề và danh sách video đánh số (mô tả tiếng Anh, trong ngoặc là từ đã tìm).
-Chỉ trả về MỘT object JSON: {"pick": [các số]}. Chọn %d video hợp nhất, hợp nhất đứng đầu: đúng chủ đề, dễ nhìn lâu, hợp nhau về không khí.
+Chỉ trả về MỘT object JSON: {"pick": [các số]}. Chọn %d video hợp nhất, hợp nhất đứng đầu: đúng loại cảnh đã tìm, dễ nhìn lâu, hợp nhau về không khí. Ưu tiên cận cảnh đôi tay, bếp và nhà ở gia đình, kiểu châu Á.
+Tiêu đề là tên một câu chuyện thì đừng xét cốt truyện, chỉ xét cảnh nấu ăn, dọn nhà nhìn êm mắt.
 Bỏ những cái lạc đề, có nhãn hiệu, hoạt hình, hình đồ hoạ. Không đủ thì trả ít hơn."""
 
 
