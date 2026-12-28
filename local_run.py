@@ -312,7 +312,7 @@ def check_series(story_task, script: dict, idea: dict):
 
 def check_long(job, length: str):
     """Thử video dài: AI viết thật, giọng đọc thật, dựng thật. Không vẽ ảnh (thay bằng ảnh có sẵn trong kho), không gửi
-    Telegram, làm trên bản sao của kho nên không lẫn ảnh giả vào kho thật."""
+    Telegram, làm trên bản sao của kho nên không lẫn ảnh giả vào kho thật. Thêm chữ v (vd "60v") thì chỉ viết rồi in kịch bản."""
     import io
     import json
     import random
@@ -322,14 +322,17 @@ def check_long(job, length: str):
     import story_task
 
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
+    only_write, length = length.endswith("v"), length.rstrip("v")
     t0 = time.time()
-    r = story_task.write({"topic": os.environ.get("TOPIC") or "nhân viên mới phát hiện công ty xoá sạch dấu vết một người",
+    r = story_task.write({"topic": os.environ.get("IDEA") or "nhân viên mới phát hiện công ty xoá sạch dấu vết một người",
                           "length": length, "series": {"past": []}})
     story = r["script"]
     print(f"Viết: {time.time() - t0:.0f}s, {len(story['shots'])} câu, {len(app.chapter_starts(story['shots']))} phần, "
           f"vẽ mới {r['new_images']} ảnh, {len({s.get('place') for s in story['shots'] if s.get('place')})} nơi chốn")
     for s in story["shots"]:
         print((f"== {s['chapter']}\n" if s.get('chapter') else "") + f"[{(s.get('kind') or 'insert')[0]}] {s['text']}")
+    if only_write:
+        return 0
     copy = shutil.copytree(ASSETS, "/tmp/kho_thu", dirs_exist_ok=True)
     app.ASSETS_DIR = copy
     app.chars_store, app.shots_store = FileDict(Path(copy, "_chars.pkl")), FileDict(Path(copy, "_shots.pkl"))

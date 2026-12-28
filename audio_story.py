@@ -18,25 +18,9 @@ SIZE, FPS = (1920, 1080), 15
 GAP = .28                                 # nghỉ giữa hai khung (giây)
 PARTS = {"30": 6, "45": 9, "60": 12}      # số phút -> số phần, mỗi phần khoảng 5 phút
 RATE = 200                                # số tiếng đọc được mỗi phút, tính cả chỗ nghỉ (đo trên truyện thật dài 43 phút)
-PART_SYLLABLES = 5 * RATE                 # số tiếng cần cho mỗi phần
+SCENE_SHOTS = 14                          # số câu mỗi cảnh, khoảng một phút
 ZOOM, TOP = 1.08, 560                     # khung ngang nhìn vào khoảng TOP..TOP+1000 của cảnh dọc
 PREVIEW = 60                              # giây xem thử gửi vào chat
-
-OUTLINE = """Bạn là tác giả truyện dài chuyên viết truyện audio tiếng Việt cho người nghe lúc làm việc hoặc trước khi ngủ.
-Lập dàn ý cho MỘT câu chuyện hoàn chỉnh dài khoảng {minutes} phút, chia {n} phần. Chỉ trả về MỘT object JSON:
-{{"title": "tên truyện, gợi tò mò, dưới 60 ký tự", "genre": "hien_dai | co_trang | kinh_di", "style": "b1 (đời thường, tình cảm, hài) | b4 (bí ẩn, rùng rợn, sinh tồn)",
- "characters": [{{"name": "tên riêng", "gender": "male | female", "age": 25, "hair": "", "extra": "", "color": ""}}],
- "world": "4-6 câu: thời gian, nơi chốn, hoàn cảnh, quan hệ giữa các nhân vật, các con số và mốc thời gian phải giữ đúng",
- "secret": "bí mật lớn của truyện, chỉ lộ ở gần cuối",
- "chapters": [{{"title": "tên phần, dưới 40 ký tự", "events": "5-7 câu: từng cảnh xảy ra theo thứ tự, ở đâu, ai muốn gì, bị chặn thế nào", "turn": "điều làm đổi hướng câu chuyện trong phần này", "cliff": "điều bỏ lửng khiến người nghe muốn nghe tiếp"}}]}}
-Quy tắc:
-- Đúng {n} phần, 3 đến 4 nhân vật có tên, nhân vật chính đứng đầu, tính cách và ước muốn khác hẳn nhau. Người phụ không cần tên thì gọi bằng vai (bác bảo vệ, cô y tá).
-- hair là một trong: {hairs}. extra là một trong: {extras}, hoặc để trống. color là một trong: {colors}. Mỗi người một kiểu tóc khác nhau.
-- Mỗi phần có cảnh mới và biến cố mới, là hậu quả của phần trước. Không phần nào chỉ kể lại hay lấp chỗ trống.
-- Gài chi tiết nhỏ từ sớm để bí mật vừa bất ngờ vừa hợp lý. Giữa truyện có một cú lật. Phần áp chót là lúc khó khăn nhất. Phần cuối trả lời hết các câu hỏi và để lại dư âm.
-- Tình tiết đời thường cụ thể, người thật việc thật kiểu Việt Nam; tránh cốt truyện sáo mòn (tổng tài, người nghèo hoá ra chủ tịch, hoá ra là mơ).
-- Không chép lại truyện, phim có sẵn. Không emoji."""
-
 
 def prompt(style: str) -> str:
     from stick_scenes import ITEMS, MOODS, PLACES, POSES
@@ -127,63 +111,77 @@ def syllables(shots: list) -> int:
 
 
 def generate(topic: str, setting: str, style: str, length: str, hint: str, key: str, base_url: str, model: str, log=print) -> dict:
-    """Dàn ý, rồi viết lần lượt từng phần. Phần nào ngắn quá thì viết nối thêm cho đủ thời lượng."""
+    """Dàn ý, chia thành từng cảnh khác nhau, rồi mỗi lần chỉ viết vài cảnh chưa kể. Truyện có thể ngắn hơn độ dài đã chọn, không viết thêm cho đủ."""
+    import mach_truyen as mt
     import stick_story as st
 
     n = PARTS[length]
+    least = max(4, round(n * .75))
     ask = f"Bối cảnh: {setting}.\nChủ đề / nội dung: {topic}\n{hint}"
-    system = OUTLINE.format(n=n, minutes=length, hairs=", ".join(st.HAIRS), extras=", ".join(st.EXTRAS), colors=", ".join(st.ACCENTS))
+    system = mt.OUTLINE.format(n=n, least=least, minutes=length, hairs=", ".join(st.HAIRS), extras=", ".join(st.EXTRAS), colors=", ".join(st.ACCENTS))
+
+    def llm(sys_prompt: str, user: str, temperature: float = .5) -> dict:
+        return app.llm_json(sys_prompt, user, key, base_url, model, temperature)
+
     for last in (False, True):
-        plan = app.llm_json(system, ask + "\nViết dàn ý JSON.", key, base_url, model)
+        plan = llm(system, ask + "\nViết dàn ý JSON.", .9)
         chapters = [c for c in plan.get("chapters") or [] if isinstance(c, dict)][:n]
-        if len(chapters) == n and plan.get("characters"):
+        if len(chapters) >= least and plan.get("characters"):
             break
         if last:
             raise app.LLMError("AI viết không lập được dàn ý đủ phần")
+    plan["chapters"], n = chapters, len(chapters)
     base = {**{k: plan.get(k) for k in ("title", "genre", "style", "characters")}, "audio": True}
+    todo = mt.scenes(plan, lambda s, u: llm(s, ask + "\n\n" + u, .8), log)
     writer = prompt(style)
+    told = mt.Told(c.get("name", "") for c in plan["characters"] if isinstance(c, dict))
+    facts = "\n".join(f"{name}: {plan.get(k)}" for name, k in (("Tên truyện", "title"), ("Bối cảnh", "world"), ("Bí mật (chưa được để lộ sớm)", "secret")))
+    facts += "\nNhân vật: " + json.dumps(plan["characters"], ensure_ascii=False)
     shots = []
 
-    def write(rules: list, least: int) -> list:
+    def write(now: list, extra: str) -> list:
+        done, after = [s for s in todo if s["n"] < now[0]["n"]], [s for s in todo if s["n"] > now[-1]["n"]][:2]
+        count = len(now) * SCENE_SHOTS
+        worn = told.worn()
+        rules = [ask, facts, "Cảnh ĐÃ KỂ, người nghe đã biết hết:\n" + mt.brief(done) if done else "",
+                 "Lời kể ngay trước đó (viết nối liền mạch):\n" + " ".join(x["text"] for x in (shots + got)[-16:]) if shots or got else "",
+                 "BÂY GIỜ VIẾT các cảnh:\n" + mt.brief(now),
+                 "Cảnh SẼ KỂ SAU, chưa được nhắc tới:\n" + mt.brief(after) if after else "",
+                 mt.RULES, "Cụm từ đã dùng nhiều, không dùng nữa: " + "; ".join(worn) if worn else "", extra,
+                 f"Viết khoảng {count} shots, mỗi cảnh khoảng {SCENE_SHOTS} shots. Hết chuyện để kể thì dừng, không viết cho đủ số."]
+        user, best = "\n".join(x for x in rules if x), []
         for last in (False, True):
-            part = app.llm_json(writer, "\n".join(rules) + "\nViết JSON theo đúng cấu trúc.", key, base_url, model)
-            got = [x for x in part.get("shots") or [] if isinstance(x, dict) and str(x.get("text") or "").strip()]
-            if len(got) >= least or last:
-                return st.normalize({**base, "shots": got}, style)["shots"] if got else []
-
-    def tail(xs: list) -> str:
-        return "Lời kể ngay trước đó (viết nối liền mạch, không lặp lại):\n" + " ".join(x["text"] for x in xs[-22:])
+            part = llm(writer, user + "\nViết JSON theo đúng cấu trúc.", .9)
+            raw = [x for x in part.get("shots") or [] if isinstance(x, dict) and str(x.get("text") or "").strip()]
+            raw = st.normalize({**base, "shots": raw}, style)["shots"] if raw else []
+            keep, old = told.fresh(raw)
+            if old:
+                print(f"Bỏ {len(old)}/{len(raw)} câu kể lại, ví dụ: {old[0]}", flush=True)
+            best = best + keep
+            if len(best) >= count // 2 or last:
+                return best
+            user += "\nCác câu này đã có rồi, viết tiếp phần còn thiếu của các cảnh trên, không kể lại:\n" + " ".join(x["text"] for x in best)
 
     for k, ch in enumerate(chapters, 1):
-        rules = [ask, f"Dàn ý cả truyện:\n{json.dumps(plan, ensure_ascii=False)}",
-                 f"Bây giờ chỉ viết PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}",
-                 "Bám dàn ý, giữ đúng tên, tuổi, con số trong world. Không kể trước chuyện của phần sau, không để lộ bí mật sớm.",
-                 "Câu đầu tiên của truyện vào thẳng một tình huống lạ khiến người nghe phải nghe tiếp, không chào hỏi." if k == 1 else ""]
-        end = ("Đây là phần cuối: trả lời hết các câu hỏi đã gài (trừ khi yêu cầu ở trên nói truyện còn tập sau), kết có dư âm, đoạn cuối "
-               "cùng cảm ơn người nghe và mời theo dõi kênh bằng một câu." if k == n else
-               "Phần này CHƯA hết truyện: kết đúng chỗ bỏ lửng trong dàn ý. Không chào, không mời theo dõi, không nói 'phần sau'.")
-        got = write([*rules, tail(shots) if shots else "", "Bây giờ viết NỬA ĐẦU của phần này, gồm 32 đến 36 shots, tổng khoảng 500 tiếng. Dừng giữa chừng, chưa tới biến cố chính."], 20)
-        want = PART_SYLLABLES * k  # tính dồn: phần trước dài thì phần này ngắn hơn cũng được
-        if got:
-            left = max(300, min(600, want - syllables(shots + got)))  # nửa đầu lỡ viết dài thì nửa sau ngắn lại
-            m = round(left / 15)
-            got += write([*rules, tail(shots + got), end, f"Bây giờ viết NỬA SAU của phần này, nối tiếp nửa đầu ở trên, gồm {m - 2} đến {m + 2} shots, tổng khoảng {left} tiếng."], m // 2)
+        mine, got = [s for s in todo if s["chapter"] == k], []
+        half = (len(mine) + 1) // 2
+        for now in (mine[:half], mine[half:]):
+            if not now:
+                continue
+            extra = ""
+            if k == 1 and now[0] is mine[0]:
+                extra = ("Đây là mở đầu truyện, phải giữ được người nghe: câu đầu tiên vào thẳng việc lạ đang xảy ra, có người, có vật, có nguy cơ; không "
+                         "chào hỏi, không tả thời tiết, không giới thiệu lý lịch. Cứ 4 câu phải có một điều mới xảy ra hoặc lộ ra.")
+            elif now[-1] is mine[-1]:
+                extra = ("Đây là đoạn kết truyện: trả lời hết các câu hỏi đã gài (trừ khi yêu cầu ở trên nói truyện còn tập sau), kết có dư âm, câu cuối "
+                         "cùng cảm ơn người nghe và mời theo dõi kênh." if k == n else
+                         f"Truyện CHƯA hết: dừng đúng lúc mở ra câu hỏi \"{ch.get('question') or ''}\" bằng một việc hay một lời nói, không đọc câu hỏi đó lên. "
+                         "Không chào, không mời theo dõi, không nói 'phần sau'.")
+            got += write(now, extra)
         if not got:
             raise app.LLMError(f"AI viết để trống phần {k}")
-        for _ in range(2):
-            short = want - syllables(shots + got)
-            if short < PART_SYLLABLES * .15:
-                break
-            extra = max(8, min(42, round(short / 15)))
-            hold, got_end = got[:-3], got[-3:]  # giữ đoạn kết của phần, chèn cảnh mới vào trước nó
-            more = write([*rules, tail(shots + hold), "Phần này đã viết phần đầu ở trên nhưng còn ngắn. Viết thêm cảnh mới cho giàu chi tiết, "
-                          "có đối thoại và diễn biến tâm lý, không kể lại chuyện đã kể, rồi dẫn tới đúng đoạn kết đã có sẵn sau đây "
-                          "(không chép lại đoạn này): " + " ".join(x["text"] for x in got_end),
-                          f"Chỉ viết đúng {extra} shots mới."], 3)
-            if not more:
-                break
-            got = hold + more[:extra + 6] + got_end
-        got = check_pictures(got, plan["characters"], lambda s, u: app.llm_json(s, u, key, base_url, model, 0.3))
+        got = mt.polish(got, [s for s in todo if s["chapter"] < k], told.worn(), lambda s, u: llm(s, u, .4))
+        got = check_pictures(got, plan["characters"], lambda s, u: llm(s, u, .3))
         for x in got:
             x.pop("chapter", None)
             x.pop("title", None)
