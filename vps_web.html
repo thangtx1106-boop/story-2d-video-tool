@@ -107,6 +107,13 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <div id="a-src"></div>
       <div id="a-opts" style="padding-top:14px"></div>
     </div>
+    <div class="card"><h2>Câu chào mở đầu</h2>
+      <div id="g-on"></div>
+      <div id="g-box"><label class="lb" for="g-text" style="margin-top:14px">Người kể đọc câu này trước khi vào truyện</label>
+      <textarea class="s" id="g-text" style="min-height:106px" maxlength="200" enterkeyhint="done"></textarea>
+      <button class="sec act" id="g-save" style="width:100%">Lưu câu chào</button></div>
+      <p class="hint" id="g-hint"></p>
+    </div>
     <div id="kitchen"></div>
     <div class="card"><h2>Tìm video nền</h2>
       <p class="hint">Chọn loại cảnh hoặc gõ tiêu đề, máy tìm trong kho miễn phí được dùng cho video kiếm tiền và lọc ra 20 video. Chạm vào hình để xem thử.</p>
@@ -403,6 +410,7 @@ function draftCard(d){
     const cost=d.new_images?`Cần vẽ mới khoảng ${d.new_images} ảnh, tốn khoảng ${money(d.cost)}`+(d.new_chars.length?`, tính cả nhân vật mới: ${d.new_chars.join(", ")}`:""):d.style?"Không tốn tiền vẽ ảnh":"Dùng lại hình đã có, không tốn tiền vẽ ảnh";
     let part=0;
     c.append(h("p",{class:"hint"},`${d.mins?`Truyện audio khoảng ${d.mins} phút, `:""}${d.shots.length} ${d.mins?"đoạn":"câu"}${d.style?", "+d.style.toLowerCase():""}. ${cost}.`),
+      d.hello&&h("p",{class:"hint"},`Mở đầu người kể chào: "${d.hello}"`),
       h("ol",{},d.shots.flatMap((s,i)=>[s.c&&h("li",{class:"ch"},h("span",{}),`Phần ${++part}: ${s.c}`),
         h("li",{},h("span",{},String(i+1)),h("span",{},s.s&&h("span",{class:"who"},s.s+": "),s.t))])),
       h("div",{style:"margin-bottom:14px"},label()),
@@ -658,7 +666,7 @@ const TABS={new(){
 },stories(){
   list($("stories"),S.stories.map(s=>[s.id,s]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");
 },drafts(){
-  list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
+  list($("drafts"),S.drafts.map(d=>[d.n,{...d,hello:d.mins&&S.chao.on?S.chao.text:""}]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
 },videos(){
   list($("yt"),[["yt",S.youtube]],ytCard);
   list($("fb"),[["fb",S.facebook]],fbCard);
@@ -668,7 +676,7 @@ const TABS={new(){
 },audio(){
   list($("kitchen"),[["k",S.kitchen]],kitchenCard);
   drawFind(S.find);
-  drawFrame(S.own.frame);
+  drawFrame(S.own.frame);drawHello();
   list($("o-dir"),[["d",dirOf(S.own)]],folder);
 },kho(){
   const o=S.own,ids=new Set(o.list.map(v=>v.id));for(const i of PICK)if(!ids.has(i))PICK.delete(i);
@@ -817,6 +825,18 @@ $("f-title").oninput=e=>FTITLE=e.target.value;
 $("f-title").onkeydown=e=>{if(e.key==="Enter"){e.target.blur();$("b-find").click()}};
 $("b-find").onclick=()=>{const title=$("f-title").value.trim();if(!title){toast("Bạn gõ tiêu đề trước nhé.");return $("f-title").focus()}
   act("api/find",{action:"search",title})};
+// Câu chào mở đầu truyện audio, máy nhớ cho mọi truyện
+let HELLO=null;  // chữ đang gõ, null là chưa đụng tới
+function drawHello(){
+  const g=S.chao,on=g.on;
+  if(HELLO===null)$("g-text").value=g.text;
+  list($("g-on"),[["k",on]],x=>seg([[true,"Có chào"],[false,"Không chào"]],x,v=>act("api/own",{action:"greeting",on:v},null,s=>s.chao.on=v),"g2"));
+  $("g-box").hidden=!on;
+  $("g-hint").textContent=!on?"Truyện sẽ vào thẳng câu đầu tiên.":(S.own.frame.name?"":"Chưa có tên kênh: bạn gõ tên ở ô \"Tên kênh trên viền\" phía dưới, hoặc gõ thẳng vào câu này. ")+"Dùng cho mọi truyện audio làm từ giờ, kể cả kịch bản đã viết sẵn. Xoá trống rồi lưu để về câu có sẵn.";
+}
+$("g-text").oninput=e=>HELLO=e.target.value;
+$("g-text").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();e.target.blur()}};
+$("g-save").onclick=()=>act("api/own",{action:"greeting",on:true,text:$("g-text").value},()=>{HELLO=null;drawHello();toast("Đã lưu câu chào.")});
 // Khung viền hai bên: tên kênh và logo, máy nhớ cho các truyện sau
 let KNAME=null;  // chữ đang gõ, null là chưa đụng tới
 function drawFrame(f){

@@ -52,6 +52,7 @@ Nhắn `/maytinh` cho bot rồi dán dòng bot gửi vào PowerShell trên máy 
 Trong app Telegram, mục **Audio**: ghi truyện kể về gì, chọn 30, 45 hoặc 60 phút. `audio_story.py` viết dàn ý rồi viết từng phần
 (phần ngắn quá thì tự viết thêm), dựng video ngang 1920×1080, 15 khung mỗi giây, hình người que đổi theo lời kể.
 Video đầy đủ nằm ở mục Video của app để xem, tải về hoặc đăng YouTube; chat chỉ nhận một phút xem thử vì Telegram giới hạn 50 MB.
+Đầu mỗi truyện, người kể đọc một câu chào có tên kênh (`loi_chao.py`). Câu này sửa hoặc tắt ở ô **Câu chào mở đầu**, được thêm lúc dựng video nên kịch bản viết từ trước cũng có.
 Ở ô **Hình trong video** có thể đổi người que thành cảnh quay thật:
 - **Nấu ăn**: `nen_nau_an.py` lấy cảnh nấu ăn từ [Coverr](https://coverr.co) qua API chính thức (khoá miễn phí, dán ở mục Audio, chỉ lưu trên VPS).
 - **Video của bạn**: bấm **Thêm video** ở mục Audio (mỗi video tới 2 GB, tải lên từng mẩu nên đứt mạng vẫn tiếp được) hoặc gửi video dưới 20 MB vào chat.
