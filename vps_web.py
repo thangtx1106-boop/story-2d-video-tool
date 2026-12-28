@@ -37,6 +37,7 @@ import tien_do
 import tim_video
 import vps_tunnel
 import facebook_post
+import giong_that
 import tiktok_post
 import youtube_post
 from youtube_title import youtube_line
@@ -113,6 +114,7 @@ class Web:
     def options(self) -> dict:
         vb, b = self.vb, self.b
         return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "audio_voices": vb.AUDIO_VOICES,
+                "quick": list(giong_that.VIENEU),
                 "samples": {v: self.link(f"/media/giong/{v}") for v in vb.AUDIO_VOICES if (SAMPLES / f"{v}.mp3").exists()}, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
                 "price": vb.IMAGE_PRICE, "modes": doi_thu.MODES,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
@@ -180,11 +182,11 @@ class Web:
         return {"id": mark, "img": f"{self.link(f'/media/cover/{vid}')}&v={mark}" if mark else "", "busy": now == "", "error": now or ""}
 
     @staticmethod
-    def minutes(script: dict) -> int:
+    def minutes(script: dict, voice: str = "") -> int:
         """Truyện audio dài khoảng bao nhiêu phút khi đọc lên; 0 nếu không phải truyện audio."""
         if not script.get("audio"):
             return 0
-        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / 200))
+        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / (250 if voice in giong_that.VIENEU else 200)))
 
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
@@ -201,7 +203,7 @@ class Web:
             sc = d["script"]
             voice, main = self.vb.narrator(sc, self.b.series_of(d))
             out.update(title=sc["title"], style=self.vb.STYLES.get(sc.get("style"), "").split(" (")[0], new_images=d["new_images"], new_chars=d["new_chars"],
-                       mins=self.minutes(sc),
+                       mins=self.minutes(sc, d["opts"]["voice"]),
                        cost=d["new_images"] * self.vb.IMAGE_PRICE, auto_voice=voice, main=main,
                        shots=[{"t": s["text"], "c": s.get("chapter") or "",
                                "s": "" if (s.get("speaker") or "narrator") == "narrator" else s["speaker"]}

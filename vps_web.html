@@ -305,6 +305,7 @@ function optsUI(o,change,parts,auto){
   lb("Giọng kể");out.push(audio?voicesUI(o.voice,v=>set({voice:v})):seg(Object.entries(S.voices),o.voice,v=>set({voice:v}),"g3"));
   if(auto&&o.voice==="auto")out.push(h("p",{class:"hint"},auto));
   if(parts.includes("length")){lb("Độ dài");out.push(seg(Object.entries(audio?S.audio:S.lengths).sort((a,b)=>rank(a[0])-rank(b[0])),o.length,v=>set({length:v}),"g3"));
+    if(audio&&S.quick.includes(o.voice))out.push(h("p",{class:"hint"},`${S.audio_voices[o.voice].replace(/^N\S+ /,"")} đọc nhanh nên truyện ngắn hơn: chọn ${o.length} phút thì video khoảng ${Math.round(o.length*.8)} phút.`));
     if(+o.length&&!audio)out.push(h("p",{class:"hint"},"Video 10-20 phút là một truyện trọn vẹn chia nhiều phần, làm lâu"+(stick?" hơn.":" và cần vẽ nhiều ảnh hơn.")))}
   if(parts.includes("series")){lb("Kiểu");out.push(seg([[false,"Một video"],[true,"Truyện nhiều tập"]],!!o.series,v=>set({series:v}),"g2"));
     if(o.series)out.push(h("p",{class:"hint"},"Làm xong tập đầu, truyện nằm ở mục Truyện để viết tiếp."))}
