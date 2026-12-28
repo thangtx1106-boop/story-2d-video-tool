@@ -4,66 +4,20 @@ Dùng khi Modal hết hạn mức. Workflow "Tạo video (chạy tạm)" gọi f
 - Key lấy từ biến môi trường (repo secrets); ô nào trống thì thử đọc key đã lưu trên Modal.
 - Nhân vật, nền, tranh đã vẽ được giữ trong thư mục ASSETS (workflow lưu lại bằng cache) để lần sau dùng lại.
 """
-import contextlib
-import fcntl
+import json
 import os
-import pickle
+import shutil
 import sys
-import threading
 import time
 from pathlib import Path
 
 import app
 import giong_that
+import tien_do
+from kho import FileDict
 
 ASSETS = os.environ.get("ASSETS", str(Path("assets").resolve()))
 Path(ASSETS).mkdir(parents=True, exist_ok=True)
-
-
-class FileDict(dict):
-    """Thay cho modal.Dict: lưu vào file pickle trong thư mục ASSETS."""
-
-    def __init__(self, path):
-        super().__init__()
-        self.path = Path(path)
-        self.lock = threading.RLock()  # nhiều ảnh vẽ xong cùng lúc: ghi lần lượt, không thì mất mục trong kho
-        self.update(self.on_disk())
-
-    def on_disk(self) -> dict:
-        try:
-            return pickle.loads(self.path.read_bytes())
-        except Exception:
-            return {}
-
-    @contextlib.contextmanager
-    def edit(self):
-        """Sửa bản trên đĩa. Tiến trình khác (video đang làm, thêm nhân vật từ giao diện web) có thể vừa ghi mục mới,
-        nên đọc lại trước khi ghi chứ không chép đè cả kho."""
-        with self.lock, open(self.path.with_suffix(".lock"), "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            data = self.on_disk()
-            yield data
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps(data))
-            tmp.replace(self.path)
-
-    def save(self):
-        with self.edit() as data:
-            data.update(self.items())
-
-    def __setitem__(self, k, v):
-        with self.edit() as data:
-            super().__setitem__(k, v)
-            data[k] = v
-
-    def pop(self, k, *default):
-        with self.edit() as data:
-            data.pop(k, None)
-            return super().pop(k, *default)
-
-    def keys(self):
-        with self.lock:
-            return list(super().keys())
 
 
 def modal_dict(name):
@@ -160,7 +114,7 @@ def build_job() -> dict:
         "tts_provider": "zero" if giong in giong_that.VOICES else "edge" if giong in ("", "edge", "mien phi", "miễn phí") else "topapi",
         "tp_tts_service": "voice" if giong in ("that2", "v2") else "chatgpt-tts",
         "tp_voice": "" if giong in ("", "that", "that2", "v2", "mau") else giong,
-        "bg_mode": "topapi", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
+        "bg_mode": "topapi", "nen": env("NEN") or "", "phu_de": env("PHU_DE") or "", "chao": env("CHAO") or "", "music": "off" if env("MUSIC") == "off" else "on", "music_pick": env("MUSIC_PICK") or "",
         "label": env("LABEL") or "", "label_pos": env("LABEL_POS") or "tl",
         "img_api_key": "", "img_style": "cartoon",
     }
@@ -171,19 +125,43 @@ def keep_copy():
     out = os.environ.get("VIDEO_OUT")
     if not out:
         return
-    import shutil
-    send = app.tg_send_video
+    send, saved = app.tg_send_video, []
 
-    def wrapped(token, chat_id, path, caption):
+    def save(path) -> bool:
         try:
             Path(out).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, out + ".part")
             os.replace(out + ".part", out)
+            saved.append(path)
+            return True
         except OSError as e:
             print("Không lưu được video trên máy:", e)
             Path(out + ".part").unlink(missing_ok=True)
-        return send(token, chat_id, path, caption)
+            return False
+
+    def wrapped(token, chat_id, path, caption, **kw):
+        if not saved:  # truyện audio đã giữ bản đầy đủ, ở đây chỉ gửi đoạn xem thử
+            save(path)
+        return send(token, chat_id, path, caption, **kw)
+    app.save_copy = save
     app.tg_send_video = wrapped
+
+
+def remote_out():
+    """MAY_OUT: đang chạy trên máy phụ (may_windows.py). Máy phụ không nói chuyện với Telegram: tin nhắn in ra log, video để
+    vào thư mục MAY_OUT, may_windows.py chuyển về VPS và VPS gửi vào chat."""
+    out = os.environ.get("MAY_OUT")
+    if not out:
+        return
+
+    def video(token, chat_id, path, caption, size=(app.W, app.H)):
+        kept = Path(os.environ["VIDEO_OUT"])
+        same = kept.exists() and kept.stat().st_size == os.path.getsize(path)  # bản giữ lại chính là bản gửi vào chat
+        if not same:
+            shutil.copyfile(path, Path(out, "tg.mp4"))
+        Path(out, "tg.json").write_text(json.dumps({"caption": caption, "size": list(size), "same": same}), encoding="utf-8")
+    app.tg_send_message = lambda t, c, m: print("TINNHAN " + json.dumps(m, ensure_ascii=False), flush=True)
+    app.tg_send_video = video
 
 
 def add_preview():
@@ -194,7 +172,7 @@ def add_preview():
     import subprocess
     send = app.tg_send_video
 
-    def wrapped(token, chat_id, path, caption):
+    def wrapped(token, chat_id, path, caption, **kw):
         try:
             dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
                                         "csv=p=0", path], capture_output=True, text=True).stdout or 0)
@@ -239,7 +217,7 @@ def add_preview():
                 print("IMG_END")
         except Exception as e:
             print("preview lỗi:", e)
-        return send(token, chat_id, path, caption)
+        return send(token, chat_id, path, caption, **kw)
     app.tg_send_video = wrapped
 
 
@@ -368,6 +346,7 @@ def check_long(job, length: str):
         return buf.getvalue()
 
     app.topapi_image = fake
+    app.save_copy = lambda path: True  # thử thôi, không giữ bản đầy đủ
     t0 = time.time()
     print("Kết quả:", app.run_story_job({**job, "topic": json.dumps(story, ensure_ascii=False)}, [], "x", "auto", t0))
     print(f"Dựng: {time.time() - t0:.0f}s, RAM cao nhất: Python "
@@ -376,15 +355,49 @@ def check_long(job, length: str):
     return 0
 
 
+SAMPLE = """hôm đó là ngày thứ ba tôi đi làm ở siêu thị mini gần nhà ca đêm từ mười giờ tối tới sáu giờ sáng chị quản lý dặn đúng một câu
+em bán gì cũng được nhưng mà ba giờ sáng có bà cụ vào mua hộp sữa thì em không được lấy tiền tôi tưởng chị đùa ai ngờ đúng ba giờ thật
+cửa tự mở một bà cụ tóc bạc đi dép lê vào lấy đúng một hộp sữa rồi đặt lên quầy hai nghìn đồng tiền cũ tôi nhớ lời nên bảo bà cứ cầm về
+bà nhìn tôi rất lâu rồi hỏi con có thấy thằng Tuấn đâu không tôi nói con mới làm con không biết hôm sau tôi hỏi chị quản lý thì chị im lặng
+mãi mới nói Tuấn là con trai bà ngày xưa làm ca đêm ở đây có lần cướp vào nó giữ ngăn tiền không chịu đưa nên bị đâm trong ngăn tiền lúc đó
+có đúng hai trăm nghìn từ đó đêm nào bà cũng ra mua sữa cho con vì hồi xưa ca đêm nó hay đói tối hôm sau tôi mua sẵn hộp sữa để trên quầy
+ba giờ bà vào tôi nói anh Tuấn nhờ con gửi mẹ anh bảo mẹ về ngủ sớm bà cầm hộp sữa cười rồi khóc sáng ra chị quản lý mở camera cho tôi xem
+trong hình tôi đứng nói chuyện một mình cửa không hề mở nhưng mà hộp sữa trên quầy thì biến mất thật"""
+
+
+def check_rewrite(job, link: str):
+    """Thử viết lại từ video có sẵn: link YouTube, hoặc "mau" để dùng lời mẫu ở trên. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
+    import doi_thu
+    import story_task
+
+    os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
+    src = doi_thu.new_source("" if link == "mau" else link, SAMPLE if link == "mau" else "")
+    if not src["text"]:
+        src.update(doi_thu.fetch(src["vid"]))
+        print(f"Đã đọc: {src['title']} ({src['channel']}), {src['seconds']} giây, {len(src['text'])} chữ")
+    for mode, length in (("giu", "vua"), ("moi", "vua"), *((("giu", "30"),) if os.environ.get("TEST_LONG") else ())):
+        t0 = time.time()
+        r = story_task.from_source({"task": "write", "length": length, "style": "que", "source": {**src, "mode": mode}}, story_task.write)
+        src["brief"] = r["brief"]
+        if mode == "giu" and length == "vua":
+            print("DÀN Ý:", r["brief"])
+        shots = r["script"]["shots"]
+        print(f"\n{doi_thu.MODES[mode]}, {length}: \"{r['script']['title']}\", {len(shots)} câu, {time.time() - t0:.0f}s, câu trùng lời gốc: {r['shared']}")
+        print("\n".join(s["text"] for s in shots[:60]))
+    return 0
+
+
 def main():
     test_long = (os.environ.get("TEST_LONG") or "").strip()
     if test_long:
         app.tg_send_message = lambda *a: None
-        app.tg_send_video = lambda t, c, path, caption: print("Video:", caption)
+        app.tg_send_video = lambda t, c, path, caption, **kw: print("Video:", caption)
+    remote_out()
     keep_copy()
     add_preview()
     send_msg = app.tg_send_message
-    app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]
+    if not os.environ.get("MAY_OUT"):
+        app.tg_send_message = lambda t, c, m: (print("Telegram:", m[:500]), send_msg(t, c, m))[1]
     job = build_job()
     if job["topic"] and job["telegram_bot_token"] and job["telegram_chat_id"]:
         app.tg_send_message(job["telegram_bot_token"], job["telegram_chat_id"],
@@ -397,6 +410,8 @@ def main():
     print("Thiếu key:", ", ".join(missing) if missing else "không")
     if (os.environ.get("GIONG") or "").strip().lower() == "mau":
         return send_voice_samples(job)
+    if os.environ.get("TEST_REWRITE"):
+        return check_rewrite(job, os.environ["TEST_REWRITE"].strip())
     if test_long:
         return check_long(job, test_long)
     if not job["topic"]:
@@ -422,12 +437,16 @@ def main():
         print("Hãy thêm các key còn thiếu vào Settings > Secrets and variables > Actions của repo.")
         return 1
     t0 = time.time()
+    bar = tien_do.follow(job, ASSETS)
     try:
         r = app.make_video.local(job)
     except Exception as e:  # make_video đã gửi lỗi qua Telegram
         r = {"ok": False, "error": str(e)}
     print("Kết quả:", r, f"sau {time.time() - t0:.0f}s")
-    return 0 if isinstance(r, dict) and r.get("ok") else 1
+    ok = isinstance(r, dict) and bool(r.get("ok"))
+    if bar:
+        bar.close(ok)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

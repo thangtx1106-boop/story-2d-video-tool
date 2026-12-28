@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 *.mp4
 *.mp3
+!tieng/*.mp3
+!giong-mau/*.mp3

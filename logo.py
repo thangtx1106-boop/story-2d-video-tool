@@ -17,6 +17,8 @@ W, H = 1080, 1920
 MARGIN, TOP, BOTTOM = 36, 130, 1450  # trên cùng là thanh tab TikTok, dưới 1450 là phụ đề
 RIGHT, LOW = 930, 1250               # logo chạy: chừa cột nút TikTok bên phải, dừng trên phụ đề
 STEP = (3, 2)                        # số điểm ảnh mỗi khung, số nguyên cho khỏi rung (90 và 60 điểm mỗi giây)
+UPRIGHT = (W, TOP, BOTTOM, RIGHT, LOW)
+WIDE = (1920, 36, 880, 1884, 880)    # video ngang cho YouTube: không có nút che, chỉ tránh phụ đề ở đáy
 CHANNEL_LOGO = Path(__file__).with_name("logo-kenh.png")
 POS = {"run": "Chạy", "tl": "Trên trái", "tr": "Trên phải", "bl": "Dưới trái"}  # dưới phải bị cột nút TikTok che
 SIZES = {"nho": ("Nhỏ", 130), "vua": ("Vừa", 160), "to": ("To", 215)}
@@ -58,8 +60,8 @@ def choose(assets, **change):
     _write(_file(assets, "chon.json"), json.dumps({**settings(assets), **change}).encode())
 
 
-def save(assets, data: bytes):
-    """Để riêng ảnh logo mới, chờ người dùng xác nhận (use_pending) mới dùng. Ảnh không dùng được thì báo ValueError."""
+def read_image(data: bytes) -> bytes:
+    """Ảnh người dùng gửi, thu nhỏ và chuyển sang PNG. Ảnh không dùng được thì báo ValueError."""
     try:
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGBA")
     except Exception as e:
@@ -69,7 +71,12 @@ def save(assets, data: bytes):
         raise ValueError("ảnh trống, không có hình nào")
     buf = io.BytesIO()
     im.save(buf, "PNG")
-    _write(_file(assets, "moi.png"), buf.getvalue())
+    return buf.getvalue()
+
+
+def save(assets, data: bytes):
+    """Để riêng ảnh logo mới, chờ người dùng xác nhận (use_pending) mới dùng."""
+    _write(_file(assets, "moi.png"), read_image(data))
 
 
 def use_pending(assets) -> bool:
@@ -114,14 +121,14 @@ def cut_out(im: Image.Image, back: str) -> Image.Image:
     return Image.fromarray(np.dstack([rgb, alpha * 255]).round().astype(np.uint8), "RGBA")
 
 
-def mark(assets):
-    """(ảnh logo đã thu nhỏ, kiểu chạy hoặc góc, lề mờ quanh ảnh) cho place() và stamp(); None nếu đang tắt logo."""
+def mark(assets, own=None):
+    """own: dùng ảnh này thay cho logo đã lưu. (ảnh logo đã thu nhỏ, kiểu chạy hoặc góc, lề mờ quanh ảnh) cho place() và stamp(); None nếu đang tắt logo."""
     import numpy as np
 
     o = settings(assets)
     if not o["on"]:
         return None
-    with Image.open(source(assets)) as src:
+    with Image.open(own or source(assets)) as src:
         im = cut_out(src.convert("RGBA"), o["back"])
     im = im.crop(im.getchannel("A").getbbox())
     k = SIZES[o["size"]][1] / max(im.size)
@@ -176,15 +183,21 @@ def label(text: str, pos: str, font, under=None):
     return out, pos, 0
 
 
-def place(m, f: int) -> tuple:
-    """Góc trên trái của dấu logo (hoặc chữ ở góc) ở khung thứ f, đếm từ đầu video."""
+def place(m, f: int, wide: bool = False, area=None) -> tuple:
+    """Góc trên trái của dấu logo (hoặc chữ ở góc) ở khung thứ f, đếm từ đầu video. wide: khung ngang 1920×1080.
+    area: chỉ đặt trong vùng (trái, phải, trên, dưới) này."""
     im, pos, pad = m
+    W, TOP, BOTTOM, RIGHT, LOW = WIDE if wide else UPRIGHT
+    left, right = MARGIN, W - MARGIN
+    if area:
+        left, right, TOP, BOTTOM = area
+        RIGHT, LOW = right, BOTTOM
     w, h = im.width - 2 * pad, im.height - 2 * pad
     if pos == "run":
-        spans = (RIGHT - MARGIN - w, LOW - TOP - h)
-        x, y = (at + n - abs((f * v) % (2 * n) - n) for at, n, v in zip((MARGIN, TOP), spans, STEP))
+        spans = (RIGHT - left - w, LOW - TOP - h)
+        x, y = (at + n - abs((f * v) % (2 * n) - n) for at, n, v in zip((left, TOP), spans, STEP))
     else:
-        x = W - MARGIN - w if pos == "tr" else MARGIN
+        x = right - w if pos == "tr" else left
         y = BOTTOM - h if pos == "bl" else TOP
     return x - pad, y - pad
 

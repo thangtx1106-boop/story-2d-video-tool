@@ -9,9 +9,12 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import time
 
-VOICES = {"kimoanh": ("Kim Oanh", "female"), "quangminh": ("Quang Minh", "male"),
-          "huuduc": ("Hữu Đức", "male")}  # giọng kể người dùng chọn
+# Giọng kể: (tên, giới tính). Hai giọng đầu là giọng tự động; giọng nào chọn được ở đâu thì xem VOICES, AUDIO_VOICES trong vps_bot.py
+VOICES = {"kimoanh": ("Kim Oanh", "female"), "maichi": ("Mai Chi", "female"), "hamy": ("Hà My", "female"), "baotrang": ("Bảo Trang", "female"),
+          "quangminh": ("Quang Minh", "male"), "huuduc": ("Hữu Đức", "male"), "giahuy": ("Gia Huy", "male"), "tiendat": ("Tiến Đạt", "male")}
 OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat", "huuduc")}  # cho nhân vật trong truyện
 SR = 48000
 
@@ -231,13 +234,26 @@ def read_story(story: dict, narrator: str, workdir: str) -> list:
                 text = " ".join(text.split()[skip:])
         lines.append({"text": text, "emotion": s.get("emotion") or "normal", "out": os.path.join(d, "voice.mp3"),
                       "voice": who.get(s.get("speaker") or "narrator", narrator)})
-    task = os.path.join(workdir, "giong.json")
-    with open(task, "w", encoding="utf-8") as f:
-        json.dump(lines, f, ensure_ascii=False)
-    r = subprocess.run([sys.executable, os.path.abspath(__file__), task], stderr=subprocess.PIPE, text=True,
-                       timeout=1200 + 20 * len(lines))
-    if r.returncode or any(x["text"] and not os.path.exists(x["out"]) for x in lines):
-        raise RuntimeError((r.stderr or "").strip()[-300:] or f"mã {r.returncode}")
+    k = max(1, min(int(os.environ.get("GIONG_TIEN_TRINH") or 1), len(lines)))  # máy nhiều nhân: chia câu cho vài tiến trình
+    procs, errors, end = [], [], time.time() + 1200 + 20 * len(lines)
+    try:
+        for j in range(k):
+            task, err = os.path.join(workdir, f"giong{j}.json"), tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
+            with open(task, "w", encoding="utf-8") as f:
+                json.dump(lines[j::k], f, ensure_ascii=False)
+            errors.append(err)
+            procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), task], stderr=err))
+        codes = [p.wait(timeout=max(1, end - time.time())) for p in procs]
+        texts = [(e.seek(0), e.read())[1] for e in errors]
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        for e in errors:
+            e.close()
+    if any(codes) or any(x["text"] and not os.path.exists(x["out"]) for x in lines):
+        raise RuntimeError(next((t.strip()[-300:] for c, t in zip(codes, texts) if c and t.strip()), "") or f"mã {codes}")
     marks = [[] for _ in lines]
     for i, (clip, skip, upto) in sounds.items():
         try:
@@ -250,7 +266,6 @@ def read_story(story: dict, narrator: str, workdir: str) -> list:
 
 
 def main(task: str):
-    import time
     from concurrent.futures import ThreadPoolExecutor
 
     import soundfile as sf
@@ -259,9 +274,11 @@ def main(task: str):
 
     with open(task, encoding="utf-8") as f:
         lines = [x for x in json.load(f) if x["text"]]
-    cores = os.cpu_count() or 1
+    cores = int(os.environ.get("GIONG_LUONG") or os.environ.get("SONG_SONG") or 0) or os.cpu_count() or 1
+    # Đo trên 4 nhân: 4 câu cùng lúc, mỗi câu một nhân, nhanh gấp khoảng 1,4 lần 2 câu mỗi câu 2 nhân. Máy nhiều nhân chưa đo nên giữ như cũ.
+    each = 1 if cores <= 4 else 2
     t0 = time.time()
-    tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=min(2, cores))
+    tts = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", intra_op_num_threads=each)
     print(f"Giọng ZeroTTS: nạp xong sau {time.time() - t0:.0f}s", flush=True)
     done = []
 
@@ -275,7 +292,7 @@ def main(task: str):
         if len(done) % 10 == 0 or len(done) == len(lines):
             print(f"Đã đọc {len(done)}/{len(lines)} câu, {time.time() - t0:.0f}s", flush=True)
 
-    with ThreadPoolExecutor(max_workers=max(1, cores // 2)) as ex:  # hai câu cùng lúc nhanh hơn một câu dùng cả 4 nhân
+    with ThreadPoolExecutor(max_workers=max(1, cores // each)) as ex:
         list(ex.map(one, lines))
 
 

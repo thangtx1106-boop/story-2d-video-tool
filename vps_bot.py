@@ -22,15 +22,25 @@ import tempfile
 import threading
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
 
+import doi_thu
+import hen_gio
+import loi_chao
 import logo
+import may_phu
+import nen_nau_an
+import video_nen
 import stories
+import tien_do
 import tiktok_post
+import tim_video
 import vps_web
 import facebook_post
+import giong_that
 import youtube_post
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -46,12 +56,17 @@ TMP = DATA / "tmp"
 VIDEOS = DATA / "videos"     # video đã làm, để xem lại trong giao diện web
 MAX_VIDEOS, MAX_VIDEO_BYTES = 30, 3 * 1024 ** 3
 TG_API = os.environ.get("TG_API") or "https://api.telegram.org"
+NICE = ["nice", "-n", "10"]  # viết truyện, làm video nhường CPU cho bot và app, để bấm nút không phải chờ
 JOB_TIMEOUT = 90 * 60
 TASK_TIMEOUT = 15 * 60
 LONG_JOB_TIMEOUT = 5 * 3600   # video 10-20 phút
 LONG_TASK_TIMEOUT = 60 * 60
+AUDIO_JOB_TIMEOUT = 9 * 3600  # truyện audio 30-60 phút
+AUDIO_TASK_TIMEOUT = 2 * 3600
 IMAGE_PRICE = 45  # đồng mỗi ảnh, theo bảng giá TopAPI
 MAX_DRAFTS = 20
+MAX_WAITS = 3  # máy phụ bật lên mà vẫn không đọc được video thì chờ lại tối đa ngần này lần
+HELPER_FIRST, AUDIO_WAIT = 20, 600  # máy phụ đang rảnh thì được nhận trước ngần này giây; truyện audio chờ máy phụ lâu hơn
 
 # tên biến môi trường của local_run.py -> tên trong kho key của web
 KEY_NAMES = {"LLM_API_KEY": "api_key", "LLM_BASE_URL": "base_url", "LLM_MODEL": "model", "TOPAPI_KEY": "topapi_key",
@@ -61,6 +76,7 @@ REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID
 HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
+        "- Gửi link một video YouTube: mình đọc lời kể của video đó rồi viết lại thành kịch bản mới.\n"
         "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền, gửi ảnh logo để gắn vào mọi video.\n\n"
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
         "/logo: xem và chỉnh logo gắn trên video\n"
@@ -68,18 +84,24 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "/tiktok: tự đăng video lên TikTok của bạn\n"
         "/facebook: đăng video lên Trang Facebook của bạn\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
+        "/maytinh: cho máy Windows ở nhà cùng làm video\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
 DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto",
-                "label": "", "label_pos": "tl"}  # label: chữ ở góc video (số tập), ghi trong giao diện web
+                "label": "", "label_pos": "tl", "nen": "que", "chu": False}  # nen: hình của truyện audio; chu: hiện phụ đề trên video nền của chủ máy; label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
 VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "huuduc": "Nam Hữu Đức",
           "nu": "Nữ (giọng cũ)", "nam": "Nam (giọng cũ)"}
+AUDIO_VOICES = {"auto": "Tự động", **{k: f"{'Nữ' if g == 'female' else 'Nam'} {name}" for k, (name, g) in giong_that.VOICES.items()},
+                "nu": VOICES["nu"], "nam": VOICES["nam"]}  # mục Audio có đủ giọng ZeroTTS
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
-LONG = ("10", "15", "20")
+AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
+BACKS = {"que": "Người que (diễn theo truyện)", "nau_an": "Nấu ăn (cảnh quay thật)", "cua_toi": "Video của bạn (tự cắt, xáo, ghép)"}  # hình của truyện audio
+ALL_LENGTHS = {**LENGTHS, **{k: f"Truyện audio {v}" for k, v in AUDIO_LENGTHS.items()}}
+LONG = ("10", "15", "20", *AUDIO_LENGTHS)
 # chọn trong giao diện web; mã giống app.SETTINGS
 SETTINGS = {"auto": "Tự chọn", "xuong_may": "Xưởng may", "mam_com": "Mâm cơm", "van_phong": "Văn phòng",
             "truong_hoc": "Trường học", "benh_vien": "Bệnh viện", "que": "Làng quê", "biet_thu": "Nhà giàu",
@@ -249,6 +271,8 @@ class Bot:
     """
 
     def __init__(self):
+        self.writing = None  # (mục, file log, lúc bắt đầu) của truyện audio đang viết, để hiện viết được mấy phần
+        self.quiet = ThreadPoolExecutor(1)  # sửa thẻ, gỡ nút trong chat: làm ngầm lần lượt, nút trong app khỏi chờ Telegram
         self.keys = read_json(KEYS_FILE, {})
         self.token, self.chat = self.keys["TELEGRAM_BOT_TOKEN"], str(self.keys["TELEGRAM_CHAT_ID"]).strip()
         st = read_json(STATE_FILE, {})
@@ -259,6 +283,8 @@ class Bot:
         self.drafts = st.get("drafts", {})
         self.queue = st.get("queue", [])    # đã duyệt, chờ tới lượt
         self.interrupted = st.get("current")  # đang làm dở lúc máy tắt
+        now = time.time()                   # việc máy phụ đang làm (may_phu.py), nó vẫn làm tiếp khi bot khởi động lại
+        self.remote = {k: {**x, "beat": now, "given": now} for k, x in st.get("remote", {}).items()}
         self.editing = st.get("editing")    # nháp đang chờ người dùng nhắn điều muốn sửa
         self.seq = st.get("seq", 0)
         self.stories = read_json(STORIES_FILE, {})
@@ -275,10 +301,18 @@ class Bot:
         self.app_url = st.get("app_url", "")       # địa chỉ của nút đó
         self.logo_told = st.get("logo_told", False)  # đã báo cho người dùng biết video có logo
         self.logo_lock = threading.Lock()
+        self.covers = {}  # ảnh bìa đang làm: {mã video: ""}, hoặc lý do lần vẽ gần nhất chưa được như ý
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
+        self.reader = doi_thu.Reader(DATA, read_json, write_json)
+        self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
+        self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, lambda: self.nen_sample("nau_an"))
+        self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done,
+                                       lambda name, why: self.say(f"Chưa thêm được video nền \"{name}\": {why}."))
+        self.finder = tim_video.Finder(DATA, self.kitchen, self.own, self.run_task, read_json, write_json)
         self.web = vps_web.Web(self)
+        self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
     def upgrade(self, st: dict):
         """Dữ liệu của bản bot cũ (chỉ có ý tưởng và giọng): ý tưởng chờ nút, video đang xếp hàng."""
@@ -306,7 +340,7 @@ class Bot:
     def save(self):
         with self.cv:
             write_json(STATE_FILE, {"offset": self.offset, "opts": self.opts, "drafts": self.drafts,
-                                    "queue": self.queue, "current": self.current, "editing": self.editing,
+                                    "queue": self.queue, "current": self.current, "remote": self.remote, "editing": self.editing,
                                     "seq": self.seq, "auto_voice": True, "app_msg": self.app_msg,
                                     "app_url": self.app_url, "logo_told": self.logo_told})
 
@@ -460,7 +494,8 @@ class Bot:
         btn = lambda text, act, arg="": {"text": text, "callback_data": f"{act}:{n}" + (f":{arg}" if arg else "")}  # noqa: E731
         if d.get("busy"):
             if d["busy"]["task"] == "write" and o["length"] in LONG:
-                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng 2-5 phút. "
+                return (f"Đang viết kịch bản {o['length']} phút, viết lần lượt từng phần nên mất khoảng "
+                        f"{'10-25' if o['length'] in AUDIO_LENGTHS else '2-5'} phút. "
                         f"Xong mình nhắn...\n\n{d['text'][:300]}", [])
             what = {"ideas": "Đang nghĩ ý tưởng", "write": "Đang viết kịch bản", "edit": "Đang sửa kịch bản"}
             return f"{what[d['busy']['task']]}, chờ mình khoảng 1-2 phút...\n\n{d['text'][:300]}", []
@@ -485,7 +520,7 @@ class Bot:
             text = ("Chọn tối đa 3 nhân vật, người chọn trước là nhân vật chính. Không chọn ai thì AI tự chọn."
                     if rows else "Chưa có nhân vật nào được lưu. Nhân vật mới sẽ tự được vẽ và lưu lại khi làm video.")
             return text, rows[:30] + ([[btn("Xem ảnh nhân vật", "anh")]] if rows else []) + [[btn("Xong", "back")]]
-        voice, music = btn(f"Giọng: {VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
+        voice, music = btn(f"Giọng: {AUDIO_VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
         if d["stage"] == "script":
             sc = d["script"]
             if o["voice"] == "auto":
@@ -497,12 +532,14 @@ class Bot:
             if d["new_chars"]:
                 cost += f", tính cả nhân vật mới: {', '.join(d['new_chars'])}"
             intro = d.get("note") or "Kịch bản đã xong, bạn xem ở trên."
+            if plan := self.plan_of(d):
+                cost += f". Hẹn đăng {hen_gio.text(plan)}"
             return (f"{intro}\n\n\"{sc['title']}\", {len(sc['shots'])} câu{kind}. {cost}.",
                     [[btn("Làm video", "go")], [btn("Sửa", "sua"), btn("Viết bản khác", "viet")],
                      [voice], [music], [btn("Bỏ", "bo")]])
         style = o.get("style", "2d")
         settings = [[btn(f"Phong cách: {STYLES[style].split(' (')[0]}", "ph")],
-                    [voice, btn(f"Dài: {LENGTHS[o['length']]}", "le")], [music]]
+                    [voice, btn(f"Dài: {ALL_LENGTHS[o['length']]}", "le")], [music]]
         if style == "2d":
             settings.append([btn(f"Nhân vật: {self.char_names(o['chars'])}", "mc")])
         if d["stage"] == "next":
@@ -512,6 +549,8 @@ class Bot:
                     f"chuyện xảy ra trong tập {ep} thì trả lời (reply) tin này. Xem và sửa cốt truyện đã nhớ: mở app, mục Truyện.",
                     [[btn(f"Viết tập {ep}", "viet")], [btn(f"Viết tập {ep} và kết thúc truyện", "cuoi")],
                      *settings, [btn("Dừng ở đây", "bo")]])
+        if d.get("source"):
+            settings.insert(0, [btn("Viết lại: " + ("Chuyện khác, chỉ học cách làm" if d["source"]["mode"] == "moi" else "Giữ mạch chuyện"), "cv")])
         settings.append([btn("Kiểu: " + ("Truyện nhiều tập" if o.get("series") else "Một video trọn vẹn"), "tap")])
         if d["stage"] == "ideas":
             lines = []
@@ -536,8 +575,8 @@ class Bot:
             old = d.get("msg")
         markup = {"inline_keyboard": rows}
         if old and not new:
-            tg_call(self.token, "editMessageText", chat_id=self.chat, message_id=old, text=text[:4000],
-                    reply_markup=markup)
+            self.quiet.submit(tg_call, self.token, "editMessageText", chat_id=self.chat, message_id=old, text=text[:4000],
+                              reply_markup=markup)
             return
         if old:
             self.strip(old)
@@ -548,8 +587,8 @@ class Bot:
 
     def strip(self, message_id):
         """Gỡ nút khỏi một tin nhắn để không bấm nhầm lần hai."""
-        tg_call(self.token, "editMessageReplyMarkup", chat_id=self.chat, message_id=message_id,
-                reply_markup={"inline_keyboard": []})
+        self.quiet.submit(tg_call, self.token, "editMessageReplyMarkup", chat_id=self.chat, message_id=message_id,
+                          reply_markup={"inline_keyboard": []})
 
     def new_draft(self, **fields) -> str:
         with self.cv:
@@ -570,8 +609,24 @@ class Bot:
         if act == "lg":
             self.on_logo_button(n, arg, mid)
             return
+        if act == "na":
+            f = self.clips.pop(n, None)
+            if mid:
+                self.strip(mid)
+            if f:
+                threading.Thread(target=self.add_clip, args=(f,), daemon=True).start()
+            elif n != "thoi":
+                self.say("Nút này đã dùng rồi. Bạn gửi lại video nhé.")
+            return
         if act == "tt":
             self.continue_video(n)
+            return
+        if act == "may":
+            if n == "ngat":
+                self.helper.unpair()
+                self.say("Đã ngắt máy Windows. VPS làm tất cả video như trước.")
+            else:
+                self.send_helper(new=True)
             return
         if act == "fb":
             try:
@@ -652,6 +707,7 @@ class Bot:
             self.show(n)
 
     def pick_idea(self, n: str, x: dict):
+        self.drafts[n].pop("source", None)  # ý tưởng đã là chuyện mới, không viết theo video gốc nữa
         self.drafts[n]["text"] = "\n".join(
             t for t in (x["title"], x.get("hook") and f"Câu mở đầu: {x['hook']}", x["idea"]) if t)
         self.start_task(n, "write")
@@ -663,17 +719,21 @@ class Bot:
         with self.cv:
             o = d["opts"]
             if act == "vo":
-                o["voice"] = after(VOICES, o["voice"])
+                o["voice"] = after(AUDIO_VOICES if o["length"] in AUDIO_LENGTHS else VOICES, o["voice"])
             elif act == "le":
                 d["menu"] = "length"
             elif act == "ld":
                 o["length"] = arg if arg in LENGTHS else o["length"]
+                if o["length"] in LENGTHS and o["voice"] not in VOICES:  # giọng chỉ có ở mục Audio
+                    o["voice"] = "auto"
                 d.pop("menu", None)
             elif act == "ph":
                 d["menu"] = "style"
             elif act == "pd":
                 o["style"] = arg if arg in STYLES else o.get("style", "2d")
                 d.pop("menu", None)
+            elif act == "cv" and d.get("source"):
+                d["source"]["mode"] = "giu" if d["source"]["mode"] == "moi" else "moi"
             elif act == "tap":
                 o["series"] = not o.get("series")
             elif act == "mm":
@@ -693,6 +753,9 @@ class Bot:
                 elif arg in have and len(chosen) < 3:
                     chosen.append(arg)
                 o["chars"] = chosen
+            if o["length"] in AUDIO_LENGTHS:  # lựa chọn của truyện audio không dùng cho video thường
+                self.save()
+                return
             self.opts = {**o, "chars": list(o["chars"]), "label": "",  # số tập chỉ cho video này
                          **({"series": self.opts["series"]} if d.get("sid") else {})}
             self.save()
@@ -702,31 +765,42 @@ class Bot:
         if cmd == "/trangthai":
             with self.cv:
                 writing = sum(1 for d in self.drafts.values() if d.get("busy"))
-                if self.current:
-                    m = int((time.time() - self.started) / 60)
-                    s = f"Đang làm video ({m} phút): {self.current['script']['title']}\nHàng chờ: {len(self.queue)}"
-                    step = self.last_step()
-                    s = s.replace("\n", f"\nBước hiện tại: {step}\n", 1) if step else s
+                if self.running():
+                    s = "\n".join(f"Đang làm video ({int((time.time() - x['started']) / 60)} phút"
+                                  + (f", {x['where']}" if self.helper.paired else "") + f"): {x['job']['script']['title']}"
+                                  + f"\nĐược {x['pct']}%, " + (f"còn {tien_do.spoken(max(30, x['left'] - (time.time() - x['at'])))}" if x["left"] else "chưa đủ số đo để tính còn bao lâu")
+                                  + (f"\nBước hiện tại: {x['step']}" if x["step"] else "") for x in self.running())
+                    s += f"\nHàng chờ: {len(self.queue)}"
                 elif writing:
                     s = "Đang viết ý tưởng hoặc kịch bản."
                 else:
                     s = "Máy đang rảnh. Nhắn chủ đề hoặc ý tưởng để làm video."
+                if self.queue and not self.running():
+                    s = ("Đang viết ý tưởng hoặc kịch bản.\n" if writing else "") + f"Hàng chờ: {len(self.queue)} video, sắp làm: {self.queue[0]['script']['title']}"
+                    s += f"\n{note}" if (note := self.yielding(self.queue[0])) else ""
+                if self.helper.paired:
+                    s += f"\nMáy Windows: {self.helper.status}"
             self.say(s)
         elif cmd == "/huy":
             with self.cv:
-                stopped = [n for n, d in self.drafts.items() if d.pop("busy", None)]
-                had = bool(self.current or self.queue or stopped)
+                stopped = [n for n, d in self.drafts.items() if any([d.pop("busy", None), d.pop("waiting", None)])]
+                away = list(self.remote)
+                had = bool(self.current or away or self.queue or stopped)
                 self.queue.clear()
                 self.editing = None
                 self.cancelled = bool(self.current)
                 self.kill(self.proc)
                 self.kill(self.task_proc)
                 self.save()
+            for vid in away:
+                self.helper.cancel(vid)
             self.say("Đã dừng." if had else "Không có việc gì đang làm.")
             for n in stopped:
                 self.show(n)
         elif cmd == "/app":
             self.web.send_button()
+        elif cmd == "/maytinh":
+            self.send_helper()
         elif cmd == "/logo":
             self.send_logo()
         elif cmd == "/youtube":
@@ -761,7 +835,9 @@ class Bot:
             elif ready:
                 self.start_task(n, "edit", new=True, request=text[:2000])
             else:
-                self.show(self.new_draft(text=text), new=True)
+                src = doi_thu.new_source(text, note=doi_thu.without_link(text)[:2000]) if doi_thu.video_id(text) else {}
+                self.show(self.new_draft(**({"text": doi_thu.label(src), "source": src, "note": "Làm gì với video này?"} if src
+                                            else {"text": text})), new=True)
 
     # --- YouTube ---------------------------------------------------------
 
@@ -776,11 +852,54 @@ class Bot:
         self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
 
     def post_youtube(self, vid: str, pick: str = ""):
-        """Đăng một video đã làm, kèm tiêu đề, mô tả và hashtag đã viết."""
+        """Đăng một video đã làm, kèm tiêu đề và hashtag đã viết."""
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
         self.youtube.add(vid, info, pick)
+
+    # --- ảnh bìa YouTube -------------------------------------------------
+
+    def make_cover(self, vid: str):
+        """Vẽ ảnh bìa cho một truyện audio đã xong rồi gửi vào chat. Hỏng thì video vẫn đăng được, chỉ không có ảnh bìa."""
+        info, out = read_json(VIDEOS / f"{vid}.json", None), VIDEOS / f"{vid}.jpg"
+        with self.cv:
+            if not info or not (info.get("script") or {}).get("audio") or self.covers.get(vid) == "":
+                return
+            self.covers[vid] = ""
+        why = "máy gặp lỗi"
+        try:
+            tmp = VIDEOS / f"{vid}.jpg.moi"
+            res = self.run_task({"task": "cover", "script": info["script"], "title": info["title"], "video": str(VIDEOS / f"{vid}.mp4"),
+                                 "out": str(tmp), "channel": self.youtube.conf.get("channel") or ""})
+            if res.get("ok") and (VIDEOS / f"{vid}.mp4").exists():  # video có thể vừa bị xoá
+                tmp.replace(out)
+                why = "" if res["ai"] else f"chưa vẽ được tranh ({res['why']}) nên dùng tạm một cảnh trong video"
+            else:
+                why = res.get("error") or "video không còn trong máy"
+            tmp.unlink(missing_ok=True)
+        except Exception as e:
+            print("Lỗi làm ảnh bìa:", type(e).__name__, e, flush=True)
+        finally:
+            with self.cv:
+                self.covers.pop(vid, None)
+                if why:
+                    self.covers[vid] = why
+        if out.exists() and (not why or "dùng tạm" in why):
+            self.send_photo(out, f"Ảnh bìa YouTube: \"{info['title']}\". " + (f"Lần này {why}. " if why else "")
+                            + "Muốn hình khác thì mở app, mục Video, bấm Vẽ lại ảnh bìa.")
+        else:
+            self.say(f"Chưa làm được ảnh bìa cho \"{info['title']}\": {why}. Mở app, mục Video để thử lại.")
+
+    def send_photo(self, path: Path, caption: str):
+        try:
+            with open(path, "rb") as f:
+                r = requests.post(f"{TG_API}/bot{self.token}/sendPhoto", files={"photo": ("anh-bia.jpg", f, "image/jpeg")}, timeout=120,
+                                  data={"chat_id": self.chat, "caption": caption[:1000]}).json()
+            if not r.get("ok"):
+                print("Không gửi được ảnh:", r.get("description"), flush=True)
+        except Exception as e:  # không in nội dung lỗi: địa chỉ có chứa token
+            print("Không gửi được ảnh:", type(e).__name__, flush=True)
 
     # --- TikTok ----------------------------------------------------------
 
@@ -816,6 +935,62 @@ class Bot:
             raise facebook_post.FacebookError("Video này không còn trong máy.")
         self.facebook.add(vid, info, pick)
 
+    # --- giờ đăng chọn từ lúc tạo video ----------------------------------
+
+    @staticmethod
+    def plan_of(x: dict):
+        """Giờ đăng đã chọn của một nháp hoặc một video trong hàng chờ, None nếu không có. Bỏ TikTok khi video dài quá."""
+        p = x.get("plan")
+        to = [k for k in p["to"] if k != "tk" or x["opts"].get("length") not in LONG] if p else []
+        return {**p, "to": to} if to else None
+
+    def set_plan(self, x: dict, plan):
+        """Gọi khi đang giữ self.cv."""
+        x.pop("plan", None)
+        if plan:
+            x["plan"] = plan
+        self.save()
+
+    def run_plan(self, vid: str):
+        """Video đã xong: hẹn đăng theo giờ chọn từ lúc tạo. Trễ rồi thì nhắn để chọn giờ khác, không tự đăng."""
+        f = VIDEOS / f"{vid}.json"
+        info = read_json(f, None)
+        plan = (info or {}).get("plan")
+        if not plan:
+            return
+        why = {}
+        for k in plan["to"]:
+            m = {"yt": self.youtube, "tk": self.tiktok, "fb": self.facebook}[k]
+            if hen_gio.at(plan) < time.time() + hen_gio.SOON[k]:
+                why[k] = f"video làm xong thì đã trễ giờ hẹn {youtube_post.when(hen_gio.at(plan))}"
+            else:
+                try:
+                    m.add(vid, info, plan["when"], planned=True)
+                except (youtube_post.YouTubeError, tiktok_post.TikTokError, facebook_post.FacebookError) as e:
+                    why[k] = str(e).rstrip(".")
+            if k in why:
+                m.miss(vid, info["title"], why[k])
+        write_json(f, {k: v for k, v in read_json(f, info).items() if k != "plan"})
+        if why:
+            self.say(f"\"{info['title']}\" đã xong nhưng chưa hẹn đăng được:\n"
+                     + "\n".join(f"- {hen_gio.PLACES[k]}: {w}." for k, w in why.items())
+                     + "\n\nMình chưa đăng gì ở đó. Bạn mở app, mục Video, chọn giờ mới nhé.",
+                     **({"reply_markup": {"inline_keyboard": [[{"text": "Chọn giờ mới", "web_app": {"url": self.web.url + "/?p=videos"}}]]}}
+                        if self.web.url else {}))
+
+    def resume_plans(self):
+        """Máy khởi động lại đúng lúc video vừa xong mà chưa kịp hẹn đăng: làm nốt."""
+        for f in sorted(VIDEOS.glob("*.json")):
+            try:
+                info = read_json(f, {})
+                if info.get("plan"):
+                    if not info.get("post"):
+                        post = self.send_post(info["script"], vid=f.stem, plan=info["plan"])
+                        write_json(f, {**read_json(f, info), "post": post})
+                    self.run_plan(f.stem)
+            except Exception as e:
+                print("Lỗi hẹn đăng video cũ:", type(e).__name__, e, flush=True)
+
     # --- viết lách -------------------------------------------------------
 
     def series_of(self, d: dict):
@@ -829,7 +1004,7 @@ class Bot:
 
     def story_busy(self, sid: str) -> str:
         """Tập đang viết, chờ duyệt hoặc đang làm video của truyện này; rỗng nếu không có."""
-        jobs = [*self.queue, *([self.current] if self.current else [])]
+        jobs = [*self.queue, *(x["job"] for x in self.running())]
         if any(j.get("sid") == sid for j in jobs):
             return "video"
         return "draft" if any(d.get("sid") == sid and (d["stage"] != "next" or d.get("busy"))
@@ -845,13 +1020,13 @@ class Bot:
             if mid:
                 self.strip(mid)
 
-    def write_episode(self, sid: str, last: bool, want: str):
+    def write_episode(self, sid: str, last: bool, want: str, plan=None):
         """Viết tập kế tiếp của một truyện, từ mục Truyện trong giao diện web."""
         self.drop_next(sid)
         st = self.stories[sid]
         ep = stories.episode(self.series_of({"sid": sid}))
         n = self.new_draft(text=f"{st['name']}, tập {ep}" + (f": {want}" if want else ""), sid=sid, last=last, want=want,
-                           opts={**st["opts"], "chars": list(st["opts"]["chars"])}, web=True)
+                           opts={**st["opts"], "chars": list(st["opts"]["chars"])}, web=True, **({"plan": plan} if plan else {}))
         self.start_task(n, "write")
 
     def learn(self, sid: str):
@@ -947,8 +1122,8 @@ class Bot:
         with self.cv:
             d = self.drafts[n]
             d["busy"], d["auto"] = {"task": task, **extra}, auto
-            d.pop("menu", None)
-            d.pop("note", None)
+            for k in ("menu", "note", "waiting"):
+                d.pop(k, None)
             self.save()
             self.cv.notify_all()
         self.show(n, new=new)
@@ -956,35 +1131,85 @@ class Bot:
     @staticmethod
     def last_step() -> str:
         """Dòng tiến độ mới nhất trong log của video đang làm."""
-        try:
-            lines = LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
-        except OSError:
-            return ""
-        return next((x[7:] for x in reversed(lines) if x.startswith("TIENDO ")), "")
+        return tien_do.last(tien_do.tail(LOG_FILE))
 
     def child_env(self) -> dict:
         return {**os.environ, **{k: v for k, v in self.keys.items() if v}, "ASSETS": str(ASSETS),
                 "PYTHONUNBUFFERED": "1"}
 
-    def run_task(self, task: dict, current=None) -> dict:
-        """Chạy story_task.py. current: hàm kiểm tra việc còn cần làm không (đã /huy thì thôi)."""
+    def run_task(self, task: dict, current=None, n: str = "") -> dict:
+        """Chạy story_task.py. current: hàm kiểm tra việc còn cần làm không (đã /huy thì thôi). n: mục đang viết, để theo dõi tiến độ."""
         with tempfile.TemporaryDirectory() as d:
             src, out = Path(d, "in.json"), Path(d, "out.json")
             src.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
             with self.cv:
                 if current and not current():
                     return {"ok": False, "error": "đã dừng"}
-                proc = subprocess.Popen([sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
-                                        env=self.child_env(), start_new_session=True)
+                log = Path(d, "log.txt")
+                with open(log, "w", encoding="utf-8") as f:
+                    proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
+                                            env=self.child_env(), start_new_session=True, **({"stdout": f} if n else {}))
+                if n:
+                    self.writing = (n, log, time.time())
                 if current:
                     self.task_proc = proc
             try:
-                proc.wait(timeout=LONG_TASK_TIMEOUT if task.get("length") in LONG else TASK_TIMEOUT)
+                proc.wait(timeout=AUDIO_TASK_TIMEOUT if task.get("length") in AUDIO_LENGTHS else LONG_TASK_TIMEOUT if task.get("length") in LONG else TASK_TIMEOUT)
             except subprocess.TimeoutExpired:
                 self.kill(proc)
                 proc.wait()
                 return {"ok": False, "error": "AI trả lời quá lâu"}
+            finally:
+                if n:
+                    self.writing = None
+                    print(log.read_text(encoding="utf-8", errors="replace").strip(), flush=True)
             return read_json(out, {"ok": False, "error": "chương trình dừng đột ngột"})
+
+    def read_source(self, d: dict, still) -> dict:
+        """Lấy lời kể của video gốc nếu chưa có. VPS bị YouTube chặn thì hỏi Supadata, rồi nhờ máy Windows. Trả về lỗi, rỗng nếu đã xong."""
+        src = d.get("source")
+        if not src or src.get("text"):
+            return {}
+        vps = lambda: self.run_task({"task": "source", "vid": src["vid"]}, still)  # noqa: E731
+        others = [lambda: self.reader.read(src["vid"], still), lambda: self.helper.read(src["vid"], still)]
+        res, said, asked = {}, [], False
+        for way in ([*others, vps] if src.get("blocked") else [vps, *others]):  # đã biết VPS bị chặn thì để VPS sau cùng
+            if not still():
+                return {"ok": False, "error": "đã dừng"}
+            got = way()
+            if not got:
+                continue  # chưa có khoá, hoặc máy phụ đang tắt
+            res = got
+            if res.get("ok") or not res.get("retry"):
+                asked = True
+                break
+            print("Chưa đọc được video YouTube:", res.get("error"), flush=True)
+            said.append(res.get("error") or "")
+            if way is vps:
+                src["blocked"] = True
+        if not asked:
+            res = {"ok": False, "error": ", ".join(dict.fromkeys(said))}
+            if self.helper.paired and src.get("waits", 0) < MAX_WAITS:
+                src["waits"] = src.get("waits", 0) + self.helper.online  # máy đang tắt thì chờ bao lâu cũng được
+                res["wait"] = True
+            else:
+                res["error"] += (", máy Windows cũng không trả lời" if self.helper.paired else "") + (
+                    ". Bạn dán lời kể của video vào app nhé" if self.reader.connected else
+                    ". Bạn dán khoá Supadata hoặc dán lời kể của video vào app nhé")
+        if not res.get("ok"):
+            return res
+        with self.cv:
+            src.update({k: res[k] for k in ("title", "channel", "seconds", "text")})
+            d["text"] = doi_thu.label(src)
+            self.save()
+        return {}
+
+    def resume_waiting(self):
+        """Máy phụ vừa gọi về hoặc vừa có khoá Supadata: viết tiếp các nháp đang chờ nó đọc video."""
+        with self.cv:
+            todo = [(n, d.pop("waiting")) for n, d in self.drafts.items() if d.get("waiting") and not d.get("busy")]
+        for n, w in todo:
+            self.start_task(n, w["task"], auto=w["auto"])
 
     def writer(self):
         while True:
@@ -998,13 +1223,15 @@ class Bot:
                 busy = d["busy"]
             if d.get("sid"):  # tập trước phải được ghi nhớ xong đã
                 self.learn(d["sid"])
-            with self.cv:
-                task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
-                        "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
-                        "script": d.get("script"), "avoid": d.get("seen", []),
-                        "series": self.series_of(d)}
+            still = lambda: d.get("busy") is busy  # noqa: B023, E731
             try:
-                res = self.run_task(task, lambda: d.get("busy") is busy)
+                res = self.read_source(d, still) if busy["task"] != "edit" else {}
+                with self.cv:
+                    task = {**busy, "topic": d["text"], "chars": list(d["opts"]["chars"]), "length": d["opts"]["length"],
+                            "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
+                            "script": d.get("script"), "avoid": d.get("seen", []), "source": d.get("source"),
+                            "series": self.series_of(d)}
+                res = res or self.run_task(task, still, n if busy["task"] == "write" and task["length"] in AUDIO_LENGTHS else "")
             except Exception as e:
                 res = {"ok": False, "error": type(e).__name__}
             try:
@@ -1017,7 +1244,14 @@ class Bot:
             if d.get("busy") is not busy:
                 return  # đã /huy trong lúc chờ
             del d["busy"]
-            if not res.get("ok"):
+            if d.get("source") and res.get("brief"):
+                d["source"]["brief"] = res["brief"]
+            if res.get("wait"):
+                d["waiting"] = {"task": busy["task"], "auto": bool(d.get("auto"))}
+                d["note"] = (f"Chưa đọc được video này: {res['error'][:200]}. Bạn " if self.reader.connected else
+                             "YouTube chặn VPS. Muốn đọc được cả khi máy Windows tắt, bạn mở mục Viết lại từ video YouTube và dán khoá Supadata. Không thì ") + (
+                    "bật máy Windows lên là mình tự viết tiếp, bạn không cần bấm lại. Không muốn chờ thì tạo mục mới và dán lời kể của video.")
+            elif not res.get("ok"):
                 print("Lỗi viết:", res.get("error"), flush=True)
                 d["note"] = f"Chưa viết được ({res.get('error', '')[:200]}). Bạn bấm thử lại nhé."
             elif busy["task"] == "ideas":
@@ -1026,6 +1260,8 @@ class Bot:
             else:
                 d.update(stage="script", script=res["script"], new_images=res["new_images"],
                          new_chars=res["new_chars"])
+                if res.get("shared"):
+                    d["note"] = f"Câu {', '.join(map(str, res['shared'][:15]))} còn giống lời video gốc, bạn nên sửa trước khi làm."
             self.save()
         if d.get("web"):
             if res.get("ok") and d.get("auto"):
@@ -1064,22 +1300,23 @@ class Bot:
         with self.cv:
             d["body"] = [i for i in ids if i]
 
-    def send_post(self, script: dict, series=None, vid: str = "") -> dict:
-        """Nội dung đăng YouTube/TikTok: chạm là chép được."""
+    def send_post(self, script: dict, series=None, vid: str = "", credit: str = "", plan=None) -> dict:
+        """Nội dung đăng YouTube/TikTok: chạm là chép được. Nơi nào đã hẹn giờ sẵn (plan) thì không mời đăng nữa."""
+        to = (plan or {}).get("to", [])
         res = self.run_task({"task": "post", "script": script, "series": series})
         if not res.get("ok"):
             print("Không viết được nội dung đăng:", res.get("error"), flush=True)
-            return {}
-        caption = (res["description"] + "\n\n" + " ".join(res["hashtags"])).strip()
+            return {"credit": credit} if credit else {}
+        caption = (res["description"] + (f"\n{credit}" if credit else "") + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
-        if vid and self.youtube.connected and not self.youtube.conf["auto"]:
+        if vid and self.youtube.connected and "yt" not in to and (plan or not self.youtube.conf["auto"]):
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.tiktok.connected and not self.tiktok.conf["auto"]:
+        if vid and self.tiktok.connected and "tk" not in to and (plan or not self.tiktok.conf["auto"]) and not script.get("audio"):
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.facebook.connected:
+        if vid and self.facebook.connected and "fb" not in to:
             copy.append([{"text": "Đăng Facebook ngay", "callback_data": f"fb:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
@@ -1088,15 +1325,16 @@ class Bot:
                  f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n"
                  f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
                  parse_mode="HTML", reply_markup={"inline_keyboard": copy})
-        return {"title": res["title"], "youtube": res["youtube"], "caption": caption}
+        return {"title": res["title"], "youtube": res["youtube"], "caption": caption, **({"credit": credit} if credit else {})}
 
     def enqueue(self, n: str):
         with self.cv:
             d = self.drafts.pop(n)
-            self.queue.append({"id": n, "script": d["script"], "opts": d["opts"], "text": d["text"],
+            self.queue.append({"id": n, "at": time.time(), "script": d["script"], "opts": d["opts"], "text": d["text"],
                                "new_images": d["new_images"], "new_chars": d["new_chars"],
-                               **{k: d[k] for k in ("sid", "last", "want") if k in d}})
-            ahead = len(self.queue) - 1 + (1 if self.current else 0)
+                               **{k: d[k] for k in ("sid", "last", "want", "source", "plan") if k in d}})
+            idle = (0 if self.current else 1) + self.helper.room()
+            ahead = 0 if len(self.queue) <= idle else len(self.queue) - 1 + len(self.running())
             self.save()
             self.cv.notify_all()
         if d.get("msg"):
@@ -1106,6 +1344,7 @@ class Bot:
 
     def retry(self, job: dict, note: str):
         """Video dừng giữa chừng: đưa lại thẻ kịch bản để bấm làm lại, khỏi viết lại."""
+        job = {k: v for k, v in job.items() if k not in ("at", "lost")}
         self.show(self.new_draft(**{**job, "stage": "script", "note": note}), new=True)
 
     def handle(self, up: dict):
@@ -1121,8 +1360,86 @@ class Bot:
             self.add_music(msg.get("audio") or msg["document"])
         elif msg and (msg.get("photo") or str((msg.get("document") or {}).get("mime_type")).startswith("image/")):
             self.add_logo(msg["photo"][-1] if msg.get("photo") else msg["document"])  # ảnh cuối là bản to nhất
+        elif msg and (msg.get("video") or str((msg.get("document") or {}).get("mime_type")).startswith("video/")):
+            self.ask_clip(msg.get("video") or msg["document"])
         elif msg:
-            self.say("Mình chỉ đọc được chữ, file nhạc và ảnh logo. Bạn nhắn ý tưởng bằng chữ nhé.")
+            self.say("Mình chỉ đọc được chữ, file nhạc, ảnh logo và video nền. Bạn nhắn ý tưởng bằng chữ nhé.")
+
+    # --- máy phụ ---------------------------------------------------------
+
+    def send_helper(self, new: bool = False):
+        """Thẻ của máy Windows ở nhà: đang bật hay tắt, hoặc cách cài và mã ghép."""
+        h = self.helper
+        if h.paired and not new:
+            self.say(f"Đã ghép máy {h.name}, {h.status}.",
+                     reply_markup={"inline_keyboard": [[{"text": "Lấy mã để ghép lại", "callback_data": "may:moi"}],
+                                                       [{"text": "Ngắt máy này", "callback_data": "may:ngat"}]]})
+            return
+        if not self.web.url:
+            self.say(f"Chưa lấy được mã: {self.web.error}. Bạn thử lại sau một phút nhé.")
+            return
+        self.say("Cho máy Windows ở nhà cùng làm video:\n\n"
+                 "1. Trên máy đó, bấm nút Start, gõ <b>powershell</b> rồi bấm Enter.\n"
+                 f"2. Dán dòng này vào, bấm Enter:\n<code>{html.escape(may_phu.INSTALL.format(h.new_code(self.web.url)), quote=False)}</code>\n\n"
+                 "Máy tự cài rồi tự nhận video. Dòng trên có mã riêng của bạn, dùng được một lần trong 1 giờ, đừng gửi cho người khác.", parse_mode="HTML")
+
+    def running(self) -> list:
+        """Mọi video đang làm, trên cả hai máy."""
+        mine = [{"job": self.current, "started": self.started, **tien_do.parse(self.last_step()), "where": "VPS", "vid": ""}] if self.current else []
+        return mine + [{"job": x["job"], "started": x["started"], **tien_do.parse(x["step"]), "at": int(x.get("step_at") or 0), "where": "máy Windows", "vid": k}
+                       for k, x in self.remote.items()]
+
+    def next_job(self, helper: bool = False):
+        """Lấy một video khỏi hàng chờ cho máy đang hỏi, None nếu chưa có việc hợp. Gọi khi đang giữ self.cv.
+        Máy phụ khoẻ hơn nên được nhận trước, và nhận truyện audio trước; VPS lo phần còn lại."""
+        audio = lambda j: bool(j["script"].get("audio"))  # noqa: E731
+        if helper:
+            can = sorted((j for j in self.queue if j.get("lost", 0) < 2), key=lambda j: not audio(j))
+        else:
+            room, now = self.helper.room(), time.time()
+            theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2), key=lambda j: not audio(j))[:room]
+            can = [j for j in self.queue if now - j.get("at", 0) >= (AUDIO_WAIT if audio(j) and self.helper.ready else HELPER_FIRST)
+                   or not (any(j is x for x in theirs) or (audio(j) and self.helper.ready))]
+        if not can:
+            return None
+        self.queue[:] = [j for j in self.queue if j is not can[0]]
+        return can[0]
+
+    def yielding(self, job: dict) -> str:
+        """Câu giải thích khi VPS rảnh mà truyện audio vẫn chờ, rỗng nếu không phải đang nhường máy phụ."""
+        left = AUDIO_WAIT - (time.time() - job.get("at", 0))
+        if self.current or not job["script"].get("audio") or not self.helper.ready or left <= 0:
+            return ""
+        return f"Đang nhường máy Windows làm vì máy đó khoẻ hơn. Khoảng {int(left // 60) + 1} phút nữa mà nó chưa nhận thì VPS tự làm."
+
+    def new_vid(self) -> tuple:
+        """(mã video, giờ bắt đầu), không trùng với video nào đang làm."""
+        t = time.time()
+        while int(t) in [int(x["started"]) for x in self.running()]:
+            t += 1
+        return str(int(t * 1000)), t
+
+    @staticmethod
+    def time_limit(script: dict) -> int:
+        return (AUDIO_JOB_TIMEOUT if script.get("audio") else LONG_JOB_TIMEOUT if any(s.get("chapter") for s in script["shots"])
+                else JOB_TIMEOUT)
+
+    def send_video(self, path: Path, caption: str, size: list):
+        """Gửi vào chat video do máy phụ nộp về. Không gửi được thì video vẫn còn trong app."""
+        for wait in (5, 30, 0):
+            try:
+                with open(path, "rb") as f:
+                    r = requests.post(f"{TG_API}/bot{self.token}/sendVideo", files={"video": ("story.mp4", f, "video/mp4")}, timeout=600,
+                                      data={"chat_id": self.chat, "caption": caption[:1000], "supports_streaming": "true",
+                                            "width": str(size[0]), "height": str(size[1])}).json()
+                if r.get("ok"):
+                    return
+                why = r.get("description")
+            except Exception as e:
+                why = type(e).__name__
+            print("Không gửi được video:", why, flush=True)
+            time.sleep(wait)
+        self.say("Video đã xong nhưng chưa gửi được vào chat. Bạn mở app, mục Video để xem và tải về nhé.")
 
     # --- làm video -------------------------------------------------------
 
@@ -1138,6 +1455,7 @@ class Bot:
             if i and (i >= MAX_VIDEOS or total > MAX_VIDEO_BYTES):
                 f.unlink()
                 f.with_suffix(".json").unlink(missing_ok=True)
+                f.with_suffix(".jpg").unlink(missing_ok=True)
 
     @staticmethod
     def kill(proc):
@@ -1147,32 +1465,43 @@ class Bot:
             except ProcessLookupError:
                 pass
 
-    def run_job(self, job: dict, vid: str) -> int:
-        shutil.rmtree(TMP, ignore_errors=True)
-        TMP.mkdir(parents=True, exist_ok=True)
+    def job_env(self, job: dict, where: str = "") -> dict:
+        """Lựa chọn của một video cho local_run.py. where: tên máy phụ nếu làm ở đó."""
         script, o = job["script"], {**DEFAULT_OPTS, **job["opts"]}
         voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" else o["voice"]
-        script_file = TMP / "script.json"
-        script_file.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
-        env = {**self.child_env(), "SCRIPT_FILE": str(script_file), "VOICE": {"kimoanh": "nu", "quangminh": "nam", "huuduc": "nam"}.get(voice, voice),
-               "GIONG": voice if voice in ("kimoanh", "quangminh", "huuduc") else "edge",
+        two = self.helper.paired
+        at = " trên " + (where or "VPS") if two else ""
+        return {"VOICE": {"female": "nu", "male": "nam"}.get(giong_that.VOICES.get(voice, ("", ""))[1], voice),
+               "GIONG": voice if voice in giong_that.VOICES else "edge",
+               "NEN": o["nen"] if script.get("audio") else "",
+               "PHU_DE": "off" if o["nen"] == "cua_toi" and not o["chu"] else "",
+               "CHAO": loi_chao.line(ASSETS) if script.get("audio") else "",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
-               "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "TMPDIR": str(TMP), "QUIET_START": "1",
-               "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"),
-               "START_MSG": f"Bắt đầu làm video \"{script['title']}\". " + (
+               "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "QUIET_START": "1",
+               "START_MSG": f"Bắt đầu làm video \"{script['title']}\"{at}. " + (
+                   "Truyện audio dài nên máy phải đọc và dựng lâu. Gõ /trangthai để xem đang tới đâu." if script.get("audio") and two else
+                   "Truyện audio dài nên máy phải đọc và dựng khoảng 1 đến 3 tiếng, trong lúc đó các video khác phải chờ. Gõ /trangthai để xem đang tới đâu."
+                   if script.get("audio") else
                    f"Video {o['length']} phút nên phải chờ lâu, có thể hơn nửa tiếng. Gõ /trangthai để xem đang tới đâu."
                    if any(s.get("chapter") for s in script["shots"]) else
                    "Kiểu người que thường xong trong vài phút." if script.get("style") else
                    "Thường mất khoảng 10 phút, lâu hơn nếu phải vẽ nhân vật mới.")}
+
+    def run_job(self, job: dict, vid: str) -> int:
+        shutil.rmtree(TMP, ignore_errors=True)
+        TMP.mkdir(parents=True, exist_ok=True)
+        script_file = TMP / "script.json"
+        script_file.write_text(json.dumps(job["script"], ensure_ascii=False), encoding="utf-8")
+        env = {**self.child_env(), **self.job_env(job), "SCRIPT_FILE": str(script_file), "TMPDIR": str(TMP),
+               "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"), "NHAT_KY": str(LOG_FILE)}
         with open(LOG_FILE, "w", encoding="utf-8") as log:
             with self.cv:
                 if self.cancelled:
                     return -1
-                self.proc = subprocess.Popen([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
+                self.proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
                                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
-                return self.proc.wait(timeout=LONG_JOB_TIMEOUT if any(s.get("chapter") for s in script["shots"])
-                                      else JOB_TIMEOUT)
+                return self.proc.wait(timeout=self.time_limit(job["script"]))
             except subprocess.TimeoutExpired:
                 self.kill(self.proc)
                 self.proc.wait()
@@ -1183,14 +1512,11 @@ class Bot:
     def worker(self):
         while True:
             with self.cv:
-                while not self.queue:
-                    self.cv.wait()
-                job = self.current = self.queue.pop(0)
-                self.started, self.cancelled = time.time(), False
+                while not (job := self.next_job()):
+                    self.cv.wait(5 if self.queue else None)  # có việc nhưng đang nhường máy phụ: lát nữa xem lại
+                vid, self.started = self.new_vid()
+                self.current, self.cancelled = job, False
                 self.save()
-            vid = str(int(self.started * 1000))
-            info = {"title": job["script"]["title"], "created": int(self.started), "script": job["script"],
-                    "opts": job["opts"], "text": job["text"], "sid": job.get("sid", "")}
             try:
                 rc = self.run_job(job, vid)
             except Exception as e:
@@ -1199,30 +1525,104 @@ class Bot:
             with self.cv:
                 cancelled, self.current = self.cancelled, None
                 self.save()
-            print(f"Video xong, mã {rc}, {time.time() - self.started:.0f}s", flush=True)
-            self.keep_video(vid, **info)
-            if cancelled:
-                self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
-            elif rc:
-                why = {-100: "quá lâu chưa xong nên mình đã dừng",
-                       -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
-                self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
-            else:
-                try:
-                    self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid))
-                    if self.youtube.connected and self.youtube.conf["auto"]:
-                        try:
-                            self.post_youtube(vid)
-                        except youtube_post.YouTubeError as e:
-                            self.say(f"Chưa đăng được lên YouTube: {e}")
-                    if self.tiktok.connected and self.tiktok.conf["auto"]:
-                        try:
-                            self.post_tiktok(vid)
-                        except tiktok_post.TikTokError as e:
-                            self.say(f"Chưa đăng được lên TikTok: {e}")
-                    self.finish_episode(job, vid)
-                except Exception as e:
-                    print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
+            self.after_job(job, vid, self.started, rc, cancelled, {**tien_do.times(tien_do.tail(LOG_FILE)), "where": "VPS"})
+
+    def ask_clip(self, f: dict):
+        """Video gửi vào chat: hỏi có lưu làm nền truyện audio không."""
+        if (f.get("file_size") or 0) > 20 * 1024 * 1024:
+            self.say("Video quá 20 MB, Telegram không cho bot tải. Bạn mở app, mục Audio, bấm Thêm video hoặc dán link Google Drive nhé, ở đó nhận tới 2 GB.")
+            return
+        self.seq += 1
+        n = str(self.seq)
+        self.clips[n] = f["file_id"]
+        self.say("Lưu video này làm nền truyện audio? Chỉ thêm video bạn quay hoặc được phép dùng.",
+                 reply_markup={"inline_keyboard": [[{"text": "Thêm vào nền", "callback_data": f"na:{n}"}, {"text": "Thôi", "callback_data": "na:thoi"}]]})
+
+    def add_clip(self, file_id: str):
+        try:
+            r = tg_call(self.token, "getFile", file_id=file_id)
+            data = requests.get(f"{TG_API}/file/bot{self.token}/{r['result']['file_path']}", timeout=120)
+            data.raise_for_status()
+            new = self.own.add_bytes(data.content, time.strftime("Video gửi %d/%m %H:%M"))
+        except nen_nau_an.KitchenError as e:
+            self.say(f"Chưa thêm được: {e}.")
+            return
+        except Exception as e:  # không in nội dung lỗi: địa chỉ tải có chứa token
+            print("Không thêm được video nền:", type(e).__name__, flush=True)
+            self.say("Mình không dùng được video này. Bạn thử video khác nhé.")
+            return
+        self.say("Đã lưu, mình đang cắt nhỏ video này." if new else "Video này đã có trong máy rồi.")
+
+    def own_done(self, names: list, first: bool):
+        """Cắt xong video nền của chủ máy, họ có thể đã đóng app."""
+        s = self.own.status()
+        self.say((f"Đã cắt xong video nền \"{names[0]}\". " if len(names) == 1 else f"Đã cắt xong {len(names)} video nền. ") + (
+            f"Trong máy có {s['have']} đoạn, dài {max(1, round(s['sec'] / 60))} phút. Vào app, mục Audio, chọn Video của bạn để dùng." if s["ready"] else
+            f"Mới có {s['sec']} giây, cần ít nhất {s['need']} giây, bạn thêm video nữa nhé."))
+        if first:
+            self.nen_sample("cua_toi")
+
+    def nen_sample(self, nen: str):
+        """Gửi một đoạn ngắn với nền quay thật vào chat. Không phải video thật nên không vào hàng chờ, không lưu, không tự đăng."""
+        tmp = DATA / f"xem_thu_{nen}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        write_json(tmp / "script.json", {**nen_nau_an.SAMPLE, "title": "Xem thử nền " + ("video của bạn" if nen == "cua_toi" else "nấu ăn")})
+        env = {**self.child_env(), "SCRIPT_FILE": str(tmp / "script.json"), "TMPDIR": str(tmp), "NEN": nen, "PHU_DE": "off" if nen == "cua_toi" else "", "VOICE": "nu", "GIONG": "edge",
+               "MUSIC": "on", "QUIET_START": "1", "START_MSG": "Đã có đủ cảnh quay làm nền. Mình làm một đoạn ngắn cho bạn xem thử kiểu hình này."}
+        env.pop("VIDEO_OUT", None)
+        try:
+            with open(tmp / "log.txt", "w", encoding="utf-8") as log:
+                rc = subprocess.run([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=1800).returncode
+            if rc:
+                print("Không làm được đoạn xem thử:", (tmp / "log.txt").read_text(encoding="utf-8", errors="replace")[-500:], flush=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            print("Không làm được đoạn xem thử:", type(e).__name__, flush=True)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def after_job(self, job: dict, vid: str, started: float, rc: int, cancelled: bool = False, times: dict | None = None):
+        """Việc sau khi một video dừng hoặc xong, dù làm ở VPS hay ở máy phụ."""
+        info = {"title": job["script"]["title"], "created": int(started), "script": job["script"],
+                "opts": job["opts"], "text": job["text"], "sid": job.get("sid", ""),
+                **({"times": times} if times and times.get("tong") else {})}
+        print(f"Video xong, mã {rc}, {time.time() - started:.0f}s", flush=True)
+        with self.cv:
+            plan = self.plan_of(job)
+        self.keep_video(vid, **info, **({"plan": plan} if plan and not rc and not cancelled else {}))
+        if cancelled:
+            self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
+        elif rc:
+            why = {-100: "quá lâu chưa xong nên mình đã dừng",
+                   -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
+            self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
+        else:
+            credit = ""
+            if job["script"].get("audio") and job["opts"].get("nen") == "nau_an":
+                credit = self.kitchen.credit()
+                self.kitchen.grow()
+            elif job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
+                credit = self.own.credit()
+            self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
+            try:
+                self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit, plan),
+                                **({"plan": plan} if plan else {}))
+                if plan:  # đã chọn nơi đăng cho riêng video này nên không theo lựa chọn tự đăng chung
+                    self.run_plan(vid)
+                if not plan and self.youtube.connected and self.youtube.conf["auto"]:
+                    try:
+                        self.post_youtube(vid)
+                    except youtube_post.YouTubeError as e:
+                        self.say(f"Chưa đăng được lên YouTube: {e}")
+                if not plan and self.tiktok.connected and self.tiktok.conf["auto"] and not job["script"].get("audio"):  # TikTok không hợp video ngang dài
+                    try:
+                        self.post_tiktok(vid)
+                    except tiktok_post.TikTokError as e:
+                        self.say(f"Chưa đăng được lên TikTok: {e}")
+                self.finish_episode(job, vid)
+            except Exception as e:
+                print("Lỗi sau khi gửi video:", type(e).__name__, e, flush=True)
 
     def run(self):
         if self.offset is None:  # lần đầu: bỏ qua tin nhắn cũ còn đọng trong bot
@@ -1240,6 +1640,7 @@ class Bot:
             {"command": "youtube", "description": "Tự đăng video lên YouTube"},
             {"command": "tiktok", "description": "Tự đăng video lên TikTok"},
             {"command": "facebook", "description": "Đăng video lên Trang Facebook"},
+            {"command": "maytinh", "description": "Cho máy Windows ở nhà cùng làm video"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
@@ -1249,7 +1650,11 @@ class Bot:
         self.youtube.start()
         self.tiktok.start()
         self.facebook.start()
+        self.kitchen.start()
+        self.own.start()
         self.web.start()
+        threading.Thread(target=self.resume_plans, daemon=True).start()
+        threading.Thread(target=self.helper.watch, daemon=True).start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
                      "lệnh /logo.")

@@ -2,7 +2,7 @@
 
 vps_bot.py chạy file này trong tiến trình riêng (thư viện vẽ ảnh khá nặng, xong là trả lại RAM):
     python story_task.py <vào.json> <ra.json>
-Vào: {"task": "ideas" | "write" | "edit" | "post" | "remember" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
+Vào: {"task": "source" | "video_words" | "video_pick" | "ideas" | "write" | "edit" | "post" | "remember" | "cover" | "char" | "bg" | "delete", ...}. Ra: {"ok": true, ...} hoặc {"ok": false, "error": "..."}.
 Key lấy từ biến môi trường LLM_API_KEY, LLM_BASE_URL, LLM_MODEL. Chỉ ba việc cuối (thêm nhân vật,
 thêm ảnh nền của người dùng, xoá) mới ghi vào kho nhân vật/tranh.
 """
@@ -18,7 +18,10 @@ import traceback
 import unicodedata
 from pathlib import Path
 
+import anh_bia
 import app
+import audio_story
+import doi_thu
 import local_run
 import stick_story
 from stories import episode, script_text
@@ -233,7 +236,7 @@ def check_story(raw: dict, series) -> None:
         return
     for x in [x for x in got if isinstance(x, dict)][:MAX_FIXES] if isinstance(got, list) else []:
         i, text = _index(x.get("line")) - 1, re.sub(r"\s+", " ", str(x.get("text") or "")).strip()
-        if not 0 <= i < len(raw["shots"]) or not 4 <= len(text) <= 160:
+        if not 0 <= i < len(raw["shots"]) or not 4 <= len(text) <= (stick_story.TEXT_MAX_AUDIO if raw.get("audio") else 160):
             continue
         sc = raw["shots"][i]
         if (sc.get("speaker") or "narrator") != "narrator":
@@ -317,11 +320,35 @@ def describe(story: dict, picked: list) -> dict:
             "new_images": app.count_new_images(story)}
 
 
+def source(t: dict) -> dict:
+    """Đọc lời kể của một video YouTube. retry: máy ở mạng khác có thể đọc được."""
+    try:
+        return {"ok": True, **doi_thu.fetch(t["vid"])}
+    except doi_thu.SourceError as e:
+        return {"ok": False, "error": str(e), "retry": e.retry}
+
+
+def from_source(t: dict, work) -> dict:
+    """Nháp viết lại từ video có sẵn: rút dàn ý (một lần), rồi viết theo dàn ý đó thay cho ý tưởng."""
+    src = t.get("source")
+    if not src:
+        return work(t)
+    src = {**src, "brief": src.get("brief") or doi_thu.brief(src, lambda s, u: ask_json(s, u, temperature=0.4))}
+    res = work({**t, "topic": doi_thu.learn_hint(src) if t["task"] == "ideas" else doi_thu.topic(src, ask_json)})
+    res["brief"] = src["brief"]
+    if res.get("script"):
+        res["shared"] = doi_thu.shared_lines(res["script"]["shots"], src["text"])
+    return res
+
+
 def ideas(t: dict) -> dict:
     old = "\nĐã gợi ý rồi, đừng lặp lại: " + "; ".join(t["avoid"]) if t.get("avoid") else ""
     if t.get("series") is not None:
         old += ("\nĐây là ý tưởng cho truyện NHIỀU TẬP: mâu thuẫn đủ lớn để kéo dài ít nhất 3-5 tập, có một bí ẩn chính chỉ lộ "
                 "ở tập cuối. Trong idea nói thêm cuối tập 1 bỏ lửng ở đâu.")
+    if t.get("length") in audio_story.PARTS:
+        old += (f"\nĐây là ý tưởng cho TRUYỆN AUDIO dài {t['length']} phút để nghe trên YouTube, không phải video TikTok ngắn: cần câu chuyện nhiều lớp, "
+                "nhân vật có chiều sâu, đủ biến cố để kể lâu mà vẫn cuốn.")
     data = ask_json(IDEAS_PROMPT, f"Chủ đề: {t['topic']}{old}", temperature=1.0)
     out = []
     for x in data.get("ideas") or []:
@@ -341,12 +368,15 @@ def write(t: dict) -> dict:
         try:
             length = t.get("length") or "vua"
             style = t.get("style") or "2d"
+            audio = length in audio_story.PARTS
+            if audio and style == "2d":
+                style = "que"
             if style != "2d":
                 if style == "que":  # các tập sau giữ kiểu của tập đầu
                     style = (series or {}).get("style") or style
                 story = stick_story.generate(
                     topic, app.SETTINGS.get(t.get("setting"), "tự chọn cho hợp câu chuyện"), style, length,
-                    "\n".join(x for x in (HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
+                    "\n".join(x for x in ("" if audio else HOOK_HINT, series_hint(series)) if x), os.environ["LLM_API_KEY"],
                     os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"])
                 if going:
                     check_story(story, series)
@@ -384,7 +414,7 @@ def edit(t: dict) -> dict:
             note = "" if len(starts) == 1 else (
                 f"\nĐây là phần {k + 1}/{len(starts)} của truyện dài, gồm câu {a + 1} đến câu {b}: câu {a + 1} là shots[0]. "
                 "Chỉ sửa trong phần này, giữ số câu gần như cũ nếu không được yêu cầu khác.")
-            data = ask_json(EDIT_PROMPT + (stick_story.prompt(old["style"]) if old.get("style") else app.STORY_PROMPT), f"Kịch bản hiện tại:\n"
+            data = ask_json(EDIT_PROMPT + (audio_story.prompt(old["style"]) if old.get("audio") else stick_story.prompt(old["style"]) if old.get("style") else app.STORY_PROMPT), f"Kịch bản hiện tại:\n"
                             f"{json.dumps({**old, 'characters': names, 'shots': part}, ensure_ascii=False)}\n{mind}{note}\nYêu cầu sửa: {want}",
                             temperature=0.5)
             new = [x for x in data.get("shots") or [] if isinstance(x, dict)]
@@ -397,7 +427,7 @@ def edit(t: dict) -> dict:
             if part[0].get("chapter"):
                 new[0]["chapter"] = part[0]["chapter"]
             if len(starts) == 1:
-                old = {**data, "characters": data.get("characters") or old["characters"], "style": old.get("style")}
+                old = {**data, "characters": data.get("characters") or old["characters"], "style": old.get("style"), "audio": bool(old.get("audio"))}
             part = new
         shots += app.shift_same_as([{**x, "same_as": _index(x.get("same_as"))} for x in part], len(shots))
     old["shots"] = shots
@@ -459,11 +489,22 @@ def post(t: dict) -> dict:
     text = shorten(" ".join(s["text"] for s in t["script"]["shots"]))
     ep = episode(t.get("series"))
     note = f"\nĐây là tập {ep} của truyện nhiều tập: ghi \"Tập {ep}\" trong tiêu đề." if ep else ""
+    if t["script"].get("audio"):
+        note += ("\nĐây là truyện audio dài, video ngang trên YouTube: tiêu đề nên có chữ \"Truyện audio\" hoặc \"Nghe truyện\", "
+                 "hashtag có #truyenaudio.")
     try:
         return clean_post(ask_json(POST_PROMPT, f"Tên kịch bản: {title}\nLời kể: {text}{note}"), title, ep)
     except Exception as e:  # AI lỗi thì vẫn có tiêu đề và hashtag cơ bản
         print("Không viết được nội dung đăng:", type(e).__name__, str(e)[:200])
         return clean_post({}, title, ep)
+
+
+def cover(t: dict) -> dict:
+    """Ảnh bìa YouTube cho một truyện audio đã dựng xong. t: script, title, video, out, channel."""
+    text = shorten(" ".join(s["text"] for s in t["script"]["shots"]), 9000)
+    got = anh_bia.make(t["title"], text, t["video"], t["out"], app.ASSETS_DIR, lambda s, u: ask_json(s, u, temperature=0.8),
+                       lambda want: app.topapi_image(os.environ.get("TOPAPI_KEY") or "", want, aspect="16:9", timeout=300), t.get("channel") or "")
+    return {"ok": True, **got}
 
 
 def char(t: dict) -> dict:
@@ -501,11 +542,37 @@ def delete(t: dict) -> dict:
     return {"ok": True}
 
 
+WORDS_PROMPT = """Bạn chọn cảnh quay làm nền cho một video truyện audio tiếng Việt. Người dùng đưa tiêu đề. Chỉ trả về MỘT object JSON: {"words": ["..."]}
+Viết đúng %d cụm từ TIẾNG ANH, mỗi cụm 1-3 từ thông dụng, để tìm trong kho video miễn phí (Pixabay, Coverr).
+- Tiêu đề nói về một loại cảnh (nấu ăn, mưa, làm bánh, phố đêm...) thì cả %d cụm đều là cảnh đó, nhìn từ các góc khác nhau.
+- Tiêu đề là tên một câu chuyện, không nói tới loại cảnh nào, thì ĐỪNG tìm theo cốt truyện: hình chỉ là nền êm dịu cho người nghe. Khi đó chia đều giữa nấu ăn ở nhà và dọn dẹp nhà cửa, ví dụ "cooking hands", "home cooking", "washing dishes", "cleaning kitchen".
+- Nấu ăn và dọn nhà thì ưu tiên cận cảnh đôi tay, bếp gia đình, kiểu châu Á.
+- Mỗi cụm phải là thứ quay phim được, dễ có nhiều kết quả. Không tên riêng, không chữ trừu tượng, không người nổi tiếng, không nhãn hiệu."""
+
+PICK_PROMPT = """Bạn lọc video nền cho một truyện audio. Người dùng đưa tiêu đề và danh sách video đánh số (mô tả tiếng Anh, trong ngoặc là từ đã tìm).
+Chỉ trả về MỘT object JSON: {"pick": [các số]}. Chọn %d video hợp nhất, hợp nhất đứng đầu: đúng loại cảnh đã tìm, dễ nhìn lâu, hợp nhau về không khí. Ưu tiên cận cảnh đôi tay, bếp và nhà ở gia đình, kiểu châu Á.
+Tiêu đề là tên một câu chuyện thì đừng xét cốt truyện, chỉ xét cảnh nấu ăn, dọn nhà nhìn êm mắt.
+Bỏ những cái lạc đề, có nhãn hiệu, hoạt hình, hình đồ hoạ. Không đủ thì trả ít hơn."""
+
+
+def video_words(t: dict) -> dict:
+    n = int(t["n"])
+    got = ask_json(WORDS_PROMPT % (n, n), f"Tiêu đề: {t['title']}", .5).get("words")
+    words = [" ".join(re.sub(r"[^A-Za-z0-9 -]", " ", str(w)).split())[:60] for w in got] if isinstance(got, list) else []
+    return {"ok": True, "words": list(dict.fromkeys(w for w in words if w))[:n]}
+
+
+def video_pick(t: dict) -> dict:
+    listed = "\n".join(f"{i}. {x}" for i, x in enumerate(t["videos"]))
+    got = ask_json(PICK_PROMPT % int(t["n"]), f"Tiêu đề: {t['title']}\n\n{listed}", .2).get("pick")
+    return {"ok": True, "pick": [int(i) for i in got if str(i).strip().isdecimal()] if isinstance(got, list) else []}
+
+
 def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"ideas": ideas, "write": write, "edit": edit, "post": post, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
+        res = {"source": source, "video_words": video_words, "video_pick": video_pick, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:

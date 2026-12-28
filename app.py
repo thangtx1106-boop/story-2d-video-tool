@@ -11,7 +11,6 @@ Tạo video hoạt hình kể chuyện 2D dạng dọc 1080x1920 cho TikTok / Yo
 Triển khai:  modal deploy app.py
 """
 
-import array
 import json
 import math
 import os
@@ -118,12 +117,14 @@ EMOTION_LABEL = {"normal": "", "angry": "TỨC GIẬN", "shock": "SỐC", "sad":
 
 FONT_BOLD = [
     "/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf",
+    str(Path(__file__).with_name("fonts") / "BeVietnamPro-ExtraBold.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
 ]
 FONT_REGULAR = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "C:/Windows/Fonts/arial.ttf",
 ]
 
 
@@ -1403,13 +1404,11 @@ def audio_envelope(path: str, hop: float = 0.01) -> list:
     sr = 8000
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
                          capture_output=True, check=True).stdout
-    a = array.array("h")
-    a.frombytes(raw[: len(raw) // 2 * 2])
-    n = int(sr * hop)
-    env = []
-    for i in range(0, len(a), n):
-        seg = a[i:i + n]
-        env.append(math.sqrt(sum(x * x for x in seg) / max(1, len(seg))))
+    import numpy as np
+
+    a, n = np.frombuffer(raw[: len(raw) // 2 * 2], np.int16).astype(np.float64) ** 2, int(sr * hop)
+    starts = np.arange(0, len(a), n)
+    env = np.sqrt(np.add.reduceat(a, starts) / np.diff(np.append(starts, len(a)))).tolist() if len(a) else []
     ref = sorted(env)[int(len(env) * 0.95)] if env else 1.0
     ref = ref or 1.0
     return [min(1.0, e / ref) for e in env]
@@ -1433,6 +1432,40 @@ def voiced_mask(env: list, thr: float = 0.12, min_gap: int = 6) -> list:
     return v
 
 
+def match_phrases(phrases: list, segs: list) -> list:
+    """Ghép các cụm chữ (tách theo dấu câu) với các đoạn có tiếng (tách theo chỗ nghỉ), sao cho độ dài từng nhóm hợp nhau nhất.
+    Giọng đọc có lúc nghỉ giữa cụm, có lúc đọc lướt qua dấu phẩy, nên một cụm có thể ứng với vài đoạn và ngược lại."""
+    def size(toks):
+        return sum(len(re.findall(r"\w+", t)) + (1 if re.search(r"\d\d", t) else 0) or 1 for t in toks)
+
+    rate = sum(b - a for a, b in segs) / max(1, sum(size(p) for p in phrases))
+    n, m = len(phrases), len(segs)
+    best = {(0, 0): (0.0, None)}
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if (i, j) not in best:
+                continue
+            base = best[i, j][0]
+            for di, dj in [(1, k) for k in range(1, 7)] + [(k, 1) for k in range(2, 7)] + [(2, 2), (2, 3), (3, 2)]:
+                if i + di > n or j + dj > m:
+                    continue
+                want = rate * sum(size(p) for p in phrases[i:i + di])
+                got = sum(b - a for a, b in segs[j:j + dj])
+                cost = base + abs(got - want) / (want + 20) ** .5 + .6 * (di - 1)
+                if j + dj < m:  # chỗ nghỉ giữa hai nhóm càng dài càng đúng là dấu câu
+                    cost -= min(80, segs[j + dj][0] - segs[j + dj - 1][1]) / 25
+                if (i + di, j + dj) not in best or cost < best[i + di, j + dj][0]:
+                    best[i + di, j + dj] = (cost, (i, j))
+    if (n, m) not in best:
+        return [([t for p in phrases for t in p], segs)]
+    out, at = [], (n, m)
+    while at != (0, 0):
+        i, j = best[at][1]
+        out.append(([t for p in phrases[i:at[0]] for t in p], segs[j:at[1]]))
+        at = (i, j)
+    return out[::-1]
+
+
 def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
     """Căn từng chữ theo phần có tiếng nói thật: chữ chỉ chạy khi đang đọc, dừng khi ngắt nghỉ."""
     tokens = voice_text.split()
@@ -1444,15 +1477,15 @@ def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
         dur = len(env) * hop
         step = dur / len(tokens)
         return [{"text": t, "start": i * step, "end": (i + 1) * step} for i, t in enumerate(tokens)]
-    # Chia các đoạn có tiếng (tách bởi khoảng lặng >= 0.15s)
+    # Chia các đoạn có tiếng (tách bởi khoảng lặng trên 0.12s)
     segs, s0, prev = [], voiced_idx[0], voiced_idx[0]
     for i in voiced_idx[1:]:
-        if i - prev > 15:
+        if i - prev > 12:
             segs.append((s0, prev + 1))
             s0 = i
         prev = i
     segs.append((s0, prev + 1))
-    # Tách cụm theo dấu câu; nếu số cụm == số đoạn tiếng thì ghép 1-1 (khớp nhất)
+    # Tách cụm theo dấu câu rồi ghép với đoạn có tiếng
     phrases, cur = [], []
     for t in tokens:
         cur.append(t)
@@ -1461,9 +1494,8 @@ def words_from_audio(voice_text: str, env: list, hop: float = 0.01) -> list:
             cur = []
     if cur:
         phrases.append(cur)
-    groups = [(phrases[i], [segs[i]]) for i in range(len(phrases))] if len(phrases) == len(segs) else [(tokens, segs)]
     out = []
-    for toks, sgs in groups:
+    for toks, sgs in match_phrases(phrases, segs):
         frames = [f for a, b in sgs for f in range(a, b)]
         weights = [len(_norm(t)) + 2 for t in toks]
         total = sum(weights)
@@ -2455,17 +2487,31 @@ def draw_name_tag(d, cx, y, text):
 # 4) FFmpeg: dựng từng cảnh (đẩy frame trực tiếp qua pipe) rồi nối
 # ---------------------------------------------------------------------------
 
+def run_ffmpeg_timed(args, tell):
+    """Như run_ffmpeg, thêm tell(đã làm tới giây thứ mấy của video) đều đặn trong lúc chạy."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        p = subprocess.Popen(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", *args],
+                             stdout=subprocess.PIPE, stderr=err, text=True)
+        for x in p.stdout:
+            m = re.match(r"out_time=(\d+):(\d+):(\d+)", x)
+            if m:
+                tell(int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]))
+        if p.wait():
+            err.seek(0)
+            raise RuntimeError(f"FFmpeg lỗi: {err.read()[-1500:]}")
+
+
 def run_ffmpeg(args):
     p = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args], capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError(f"FFmpeg lỗi: {p.stderr[-1500:]}")
 
 
-def load_marks(log=print, label: str = "", label_pos: str = "tl") -> list:
+def load_marks(log=print, label: str = "", label_pos: str = "tl", own_logo=None) -> list:
     """Logo và chữ ở góc (số tập) để dán lên mọi khung của một video, làm một lần lúc bắt đầu dựng.
     Lỗi thì vẫn làm video và báo lại."""
     marks = []
-    for what, make in (("logo", lambda: logo.mark(ASSETS_DIR)),
+    for what, make in (("logo", lambda: logo.mark(ASSETS_DIR, own_logo)),
                        ("chữ ở góc", lambda: logo.label(label, label_pos, load_font, marks[0] if marks else None))):
         try:
             m = make()
@@ -2785,17 +2831,31 @@ def fit_telegram(path: str, workdir: str, log=print, always: bool = False) -> st
     dur = media_duration(path)
     kbps = int((TG_MAX_MB - 1.5) * 8 * 1024 * 1024 / 1000 / dur) - 72  # trừ phần tiếng 64k và vỏ file
     kbps = min(kbps, 3500)
-    out = os.path.join(workdir, "fit.mp4")
+    out, told = os.path.join(workdir, "fit.mp4"), [0]
+
+    def tell(at):
+        if at - told[0] >= max(5, dur / 50):
+            told[0] = at
+            progress(f"đang nén video {min(at, int(dur))}/{int(dur)} giây")
     for _ in range(3):
         size = [] if kbps >= 300 else ["-vf", "scale=720:1280"]
-        run_ffmpeg(["-i", path, *size, "-c:v", "libx264", "-preset", "fast", "-tune", "animation", "-b:v", f"{kbps}k",
-                    "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out])
+        run_ffmpeg_timed(["-i", path, *size, "-c:v", "libx264", "-preset", "fast", "-tune", "animation", "-b:v", f"{kbps}k",
+                          "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
+                          "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out], tell)
         if os.path.getsize(out) <= TG_MAX_MB * 1024 * 1024:
             break
         kbps = int(kbps * 0.9)
     log(f"Video dài nên đã nén còn {os.path.getsize(out) / 1024 / 1024:.0f} MB để gửi được qua Telegram")
     return out
+
+
+def parallel(most: int = 0) -> int:
+    """Dựng mấy câu cùng lúc. Máy phụ (may_windows.py) tự đặt qua SONG_SONG vì nhiều nhân và RAM hơn VPS."""
+    n = os.environ.get("SONG_SONG", "")
+    if n.isdecimal() and int(n):
+        return int(n)
+    cores = os.cpu_count() or 1
+    return min(most, cores) if most else cores
 
 
 def progress(text: str):
@@ -3408,12 +3468,17 @@ def tg_send_audio(token: str, chat_id: str, path: str, title: str, caption: str 
         raise RuntimeError(f"Telegram sendAudio lỗi {r.status_code}: {r.text[:300]}")
 
 
-def tg_send_video(token: str, chat_id: str, path: str, caption: str):
+def save_copy(path: str) -> bool:
+    """Giữ một bản video trên máy. local_run.keep_copy thay hàm này khi chạy trên VPS; nơi khác thì không giữ."""
+    return False
+
+
+def tg_send_video(token: str, chat_id: str, path: str, caption: str, size: tuple = (W, H)):
     with open(path, "rb") as f:
         r = requests.post(
             f"https://api.telegram.org/bot{token}/sendVideo",
             data={"chat_id": chat_id, "caption": caption[:1000], "supports_streaming": "true",
-                  "width": str(W), "height": str(H)},
+                  "width": str(size[0]), "height": str(size[1])},
             files={"video": ("story.mp4", f, "video/mp4")},
             timeout=600,
         )
@@ -4163,6 +4228,7 @@ STORY_MAX_SHOTS = 48
 LONG_CHAPTERS = {"10": 4, "15": 6, "20": 8}  # đo thật: 6 phần ra 16 phút
 LONG_SIZE = "40 đến 44 shots"
 LONG_MAX_SHOTS = 640
+AUDIO_MAX_SHOTS = 1300  # truyện audio 60 phút, mỗi khung một câu
 LONG_INSERT_SHARE = 0.2  # video dài: ít tranh vẽ riêng hơn, chủ yếu là cảnh động dùng lại nhân vật và nền
 IMAGE_PRICE = 45  # đồng mỗi ảnh, bảng giá TopAPI ngày 22/12/2026
 
@@ -4823,17 +4889,48 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list
                     time.sleep(wait)
         return tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
     # Edge trả lời mỗi câu 5-15 giây nhưng nhận 20 câu cùng lúc vẫn ổn (đo 22/12/2026); dịch vụ khác thì gửi ít hơn
+    out, n = [], len(story["shots"])
     with ThreadPoolExecutor(max_workers=16 if tts is synth_voice else 4) as ex:
-        return list(ex.map(one, range(len(story["shots"]))))
+        for marks in ex.map(one, range(n)):
+            out.append(marks)
+            if len(out) % 5 == 0 or len(out) == n:
+                print(f"Đã đọc {len(out)}/{n} câu", flush=True)  # tien_do.py đọc dòng này
+    return out
 
 
 STORY_TAIL, STORY_XFADE = 0.25, 0.06  # giây: phần đệm sau mỗi câu, độ dài chuyển cảnh
 
 
+def build_shot(job: tuple) -> tuple:
+    """Dựng clip cho một câu. Nằm ngoài render_story để chạy được trong tiến trình riêng."""
+    (i, kind, src, cast), sc, voice_words, adur, total, sdir, marks, first = job
+    audio = os.path.join(sdir, "voice.mp3")
+    dur = adur + STORY_TAIL
+    env = audio_envelope(audio)
+    words = pick_words(sc["voice_text"], voice_words, env, adur)
+    overlay = StoryOverlay(sc, words, dur)
+    if kind == "scene":
+        scn = {**sc, "overlay_text": "", "time_label": "", "location": "", "dark": False}
+        r = SceneRenderer(src, "van_phong", scn, i, total, cast[0]["tag"], words, dur, None, env, None, cast)
+        r.overlay = overlay
+        sfx_ = [(te, k) for te, k, _, _ in r.events]
+    else:
+        img = src if not isinstance(src, (str, Path)) else Image.open(src).convert("RGB")
+        if img.size != (W, H):
+            img = fit_cover(img, W, H)
+        r = ShotRenderer(img, sc, dur, i, overlay)
+        n_words = max(1, len(sc["voice_text"].split()))
+        sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
+                for wi, k in sc["event_marks"]]
+    clip = os.path.join(sdir, "clip.mp4")
+    build_scene_video(r, audio, clip, dur, marks, first)
+    return clip, sfx_, kind, dur
+
+
 def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_voice, log=print,
                  music_on: bool = True, places: dict = None, ai_sets: dict = None, voices: list = None,
                  music_pick: str = "", label: str = "", label_pos: str = "tl") -> str:
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
     shots = story["shots"]
     places = places or {}
@@ -4877,36 +4974,14 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
             at += n - overlap(ns, STORY_XFADE)
         at += overlap(ns, STORY_XFADE)  # hết phần thì nối thẳng, không chồng
 
-    def build(job):
-        i, kind, src, cast = job
-        sc = shots[i]
-        sdir = os.path.join(workdir, f"shot_{i:02d}")
-        audio = os.path.join(sdir, "voice.mp3")
-        adur = adurs[i]
-        dur = adur + STORY_TAIL
-        env = audio_envelope(audio)
-        words = pick_words(sc["voice_text"], voices[i], env, adur)
-        overlay = StoryOverlay(sc, words, dur)
-        if kind == "scene":
-            scn = {**sc, "overlay_text": "", "time_label": "", "location": "", "dark": False}
-            r = SceneRenderer(src, "van_phong", scn, i, len(shots), cast[0]["tag"], words, dur, None, env, None, cast)
-            r.overlay = overlay
-            sfx_ = [(te, k) for te, k, _, _ in r.events]
-        else:
-            img = src if not isinstance(src, (str, Path)) else Image.open(src).convert("RGB")
-            if img.size != (W, H):
-                img = fit_cover(img, W, H)
-            r = ShotRenderer(img, sc, dur, i, overlay)
-            n_words = max(1, len(sc["voice_text"].split()))
-            sfx_ = [(words[min(wi, len(words) - 1)]["start"] if words else dur * wi / n_words, k)
-                    for wi, k in sc["event_marks"]]
-        clip = os.path.join(sdir, "clip.mp4")
-        build_scene_video(r, audio, clip, dur, marks, firsts[i])
-        return clip, sfx_, kind, dur
-
     clips, emos, sfx = [], [], []
-    with ThreadPoolExecutor(max_workers=max(3, os.cpu_count() or 1)) as ex:  # dựng nhiều câu cùng lúc
-        for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build, jobs)):
+    tasks = [(job, shots[i], voices[i], adurs[i], len(shots), os.path.join(workdir, f"shot_{i:02d}"), marks, firsts[i])
+             for job in jobs for i in job[:1]]
+    # máy nhiều nhân: mỗi câu một tiến trình, vì các luồng Python phải thay nhau vẽ. VPS ít RAM nên vẫn dùng luồng.
+    pool = ProcessPoolExecutor if os.environ.get("SONG_SONG") and parallel() > 4 else ThreadPoolExecutor
+    progress(f"đang dựng hình 0/{len(shots)} câu")
+    with pool(max_workers=max(3, parallel())) as ex:  # dựng nhiều câu cùng lúc
+        for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build_shot, tasks)):
             clips.append(clip)
             sfx.append(sfx_)
             emos.append(shots[i]["emotion"])
