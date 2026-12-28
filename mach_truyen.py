@@ -66,7 +66,7 @@ Chỉ trả về MỘT object JSON: {"lines": [{"who": "narrator hoặc đúng t
 Cách kể:
 - Giữ đúng giọng và không khí ghi ở "tone" trong dàn ý: truyện vui thì có tiếng cười, truyện tình cảm thì ấm, truyện rùng rợn mới tối.
 - Nghe một lần là hiểu. Mỗi đoạn chỉ đưa một tin mới, ít số, ít tên. Nhân vật mới xuất hiện thì cho biết ngay là ai với nhân vật chính.
-- Kể liền mạch hết các cảnh được giao, đúng thứ tự, mỗi cảnh 12 đến 18 câu, cả phần 65 đến 80 câu. Hết chuyện thì dừng, không kéo dài cho đủ số.
+- Kể liền mạch hết các cảnh được giao, đúng thứ tự, mỗi cảnh 14 đến 18 câu: vào cảnh, chuyện xảy ra từng bước có lời qua tiếng lại, rồi hậu quả. Không lướt qua bằng vài câu tóm tắt, cũng không kéo dài bằng ý đã nói.
 - Người nghe không nhìn thấy chữ, chỉ nghe. Mở mỗi cảnh phải biết ngay đang ở đâu, lúc nào, có ai. Chuyển cảnh bằng một câu nối tự nhiên.
 - Luôn ở bên nhân vật chính, chỉ kể điều người đó thấy, nghe, nghĩ. Không kể việc xảy ra sau lưng họ.
 - Kể có nguyên nhân có kết quả: vì sao người ta làm thế, họ được mất gì, trong đầu nghĩ gì. Người nghe phải hiểu và lo cho nhân vật, không chỉ thấy một chuỗi hành động.
@@ -146,35 +146,46 @@ def script(lines: list) -> str:
     return "\n".join(x["text"] if x["who"] == "narrator" else f"[{x['who']} nói] {x['text']}" for x in lines)
 
 
+def speech(text: str, who: str) -> str:
+    """Lời thoại chỉ giữ lời nói: "Bà Lụa gõ bàn: Trả đây" -> "Trả đây"."""
+    said = re.fullmatch(r"([^:]{2,60}):\s*['\"“]?(.+?)['\"”]?", text)
+    if said and (who.lower() in said[1].lower() or re.match(r"(tôi|nó|bà|ông|anh|chị|cô|cậu|hắn|con bé|thằng bé|mẹ|bố|bác|chú)\b", said[1].lower())):
+        return said[2]
+    return text
+
+
 def clean(raw, names: list) -> list:
     """Danh sách câu AI trả về -> [{"who", "text"}], bỏ câu hỏng, nhận đúng tên người nói."""
     out = []
     for x in raw if isinstance(raw, list) else []:
         text = " ".join(str(x.get("text") or "").split()).strip("\"“”") if isinstance(x, dict) else ""
         text = re.sub(r"^\[[^\]]*\]\s*", "", text)
+        who = str(x.get("who") or "").strip().lower() if text else ""
+        who = next((n for n in names if n.lower() == who), "narrator")
+        if who != "narrator":
+            text = speech(text, who)
         if text:
-            who = str(x.get("who") or "").strip().lower()
-            out.append({"who": next((n for n in names if n.lower() == who), "narrator"), "text": text})
+            out.append({"who": who, "text": text})
     return out
 
 
-def unclear(lines: list) -> list:
-    """Số thứ tự các lời thoại nghe không biết ai nói: hai câu kể gần nhất không nhắc tên, cũng không phải đang đối đáp."""
+def unclear(lines: list, me: str = "") -> list:
+    """me: nhân vật chính, người kể xưng "tôi" thì cũng là người đó. Số thứ tự các lời thoại nghe không biết ai nói: hai câu kể gần nhất không nhắc tên, cũng không phải đang đối đáp."""
     out = []
     for i, x in enumerate(lines):
         if x["who"] == "narrator":
             continue
         near = lines[max(0, i - 3):i]
         name = x["who"].lower()
-        if not any(name in y["text"].lower() if y["who"] == "narrator" else y["who"] == x["who"] for y in near):
+        if not any((name in y["text"].lower() or x["who"] == me and "tôi" in y["text"].lower()) if y["who"] == "narrator" else y["who"] == x["who"] for y in near):
             out.append(i + 1)
     return out
 
 
-def edit(lines: list, before: str, worn: list, ask) -> list:
+def edit(lines: list, before: str, worn: list, me: str, ask) -> list:
     """Biên tập một phần đã viết: bỏ câu thừa, sửa câu sai hoặc mòn. Lỗi thì giữ nguyên."""
     text = "\n".join(f"{i}. {'' if x['who'] == 'narrator' else '[' + x['who'] + ' nói] '}{x['text']}" for i, x in enumerate(lines, 1))
-    who = unclear(lines)
+    who = unclear(lines, me)
     user = "\n\n".join(x for x in (f"LỜI ĐÃ KỂ ở các phần trước:\n{before}" if before else "", "Cụm từ đã dùng quá nhiều: " + "; ".join(worn) if worn else "",
                                    f"Lời thoại nghe chưa rõ ai nói, cần sửa câu kể ngay trước để có tên người nói: câu {', '.join(map(str, who))}" if who else "",
                                    f"PHẦN MỚI VIẾT:\n{text}") if x)
@@ -196,14 +207,15 @@ def edit(lines: list, before: str, worn: list, ask) -> list:
         i = num(x.get("line")) if isinstance(x, dict) else -1
         new = clean([x], [])
         if 0 <= i < len(out) and i not in cut and new and 2 <= len(new[0]["text"].split()) <= 40:
-            out[i]["text"], n = new[0]["text"], n + 1
+            said = new[0]["text"]
+            out[i]["text"], n = said if out[i]["who"] == "narrator" else speech(said, out[i]["who"]), n + 1
     print(f"Biên tập: bỏ {len(cut)}, viết lại {n} trên {len(lines)} câu, lời thoại chưa rõ người nói {len(who)}", flush=True)
     return [x for i, x in enumerate(out) if i not in cut]
 
 
 def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask, think) -> list:
     """Viết phần k (từ 1): nghĩ cảnh, viết lời, bỏ câu kể lại, biên tập. ask/think(system, user) trả về dict; think nghĩ kỹ hơn
-    nhưng lâu vài phút, chỉ dùng cho phần mở đầu."""
+    nhưng lâu một vài phút, dùng để nghĩ cảnh."""
     n, ch = len(plan["chapters"]), plan["chapters"][k - 1]
     names = [str(c.get("name") or "") for c in plan["characters"] if isinstance(c, dict)]
     before, worn = script(told_lines), told.worn()
@@ -212,17 +224,18 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
     job = f"PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}\nVai trò của phần này: {plan['beats'][k - 1]}"
     head = f"DÀN Ý:\n{book}\n{parts}\n\n" + (f"LỜI ĐÃ KỂ:\n{before}\n\n" if before else "")
     try:
-        got = (think if k == 1 else ask)(PLAN, f"{head}Bây giờ nghĩ các cảnh cho {job}")
+        got = think(PLAN, f"{head}Bây giờ nghĩ các cảnh cho {job}")
         scenes = [x for x in got.get("scenes") or [] if isinstance(x, dict) and str(x.get("happens") or "").strip()][:6]
-        now = f"Tình thế lúc này: {got.get('known') or ''}\nCÁC CẢNH PHẢI KỂ:\n" + "\n".join(
-            f"{i}. [{x.get('place') or ''}; {x.get('who') or ''}] {x['happens']} Điều mới: {x.get('new') or ''}" for i, x in enumerate(scenes, 1))
+        known = f"Tình thế lúc này: {got.get('known') or ''}\n"
+        scenes = [f"{i}. [{x.get('place') or ''}; {x.get('who') or ''}] {x['happens']} Điều mới: {x.get('new') or ''}" for i, x in enumerate(scenes, 1)]
     except Exception as e:  # không nghĩ được cảnh thì viết thẳng từ dàn ý
         print("Không nghĩ được cảnh:", type(e).__name__, str(e)[:200], flush=True)
-        now = ""
-    print(now, flush=True)
+        known, scenes = "", []
+    print(known + "\n".join(scenes), flush=True)
     extra = []
     if k == 1:
-        extra.append("Đây là 5 phút đầu, quyết định người nghe ở lại hay bỏ đi. Câu đầu tiên vào thẳng việc lạ: có người, có vật, có điều vô lý phải nghe tiếp mới hiểu. "
+        extra.append("Đây là 5 phút đầu, quyết định người nghe ở lại hay bỏ đi. Hai ba câu đầu là lời thú nhận của người kể, nói thẳng điều khó tin nhất hoặc day dứt nhất đã xảy ra, cụ thể, "
+                     "đủ để người nghe phải hỏi vì sao, mà không lộ bí mật. Rồi vào ngay cảnh đang diễn ra. "
                      "Không chào hỏi, không tả thời tiết, không kể lý lịch. Trong 10 câu đầu người nghe phải hiểu nhân vật chính là ai, muốn gì, đang kẹt chuyện gì. "
                      "Sau đó cứ vài câu lại có một điều mới làm chuyện khó hơn.")
         if hint:
@@ -234,17 +247,18 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
         extra.append("Truyện CHƯA hết: dừng bằng một việc hay một lời nói khiến phải nghe tiếp, không tổng kết, không chào, không mời theo dõi.")
     if worn:
         extra.append("Cụm từ đã dùng nhiều, không dùng nữa: " + "; ".join(worn))
-    user, best = f"{head}Bây giờ viết {job}\n{now}\n\n" + "\n".join(extra), []
-    for last in (False, True):
-        raw = clean(ask(WRITE, user).get("lines"), names)[:110]
+    half, best = (len(scenes) + 1) // 2, []
+    for now, after in ((scenes[:half], scenes[half:]), (scenes[half:], [])) if len(scenes) > 1 else ((scenes, []),):
+        user = (f"{head}Bây giờ viết {job}\n{known}" + ("ĐÃ VIẾT của phần này, người nghe đã nghe rồi:\n" + script(best) + "\n\n" if best else "")
+                + ("CHỈ KỂ CÁC CẢNH SAU, nối tiếp ngay câu cuối ở trên:\n" + "\n".join(now) if now else "Kể trọn phần này.")
+                + ("\nCác cảnh sẽ kể ở lần sau, chưa được nhắc tới, chưa kết phần:\n" + "\n".join(after) if after else "") + "\n\n" + "\n".join(extra)
+                + (f"\nViết {len(now) * 14} đến {len(now) * 18} câu cho {len(now)} cảnh này." if now else ""))
+        raw = clean(ask(WRITE, user).get("lines"), names)[:max(3, len(now)) * 24]
         keep, old = told.fresh(raw)
         if old:
             print(f"Bỏ {len(old)}/{len(raw)} câu kể lại, ví dụ: {old[0]}", flush=True)
         best += keep
-        if len(best) >= 35 or last:
-            break
-        user += "\n\nĐã viết được đoạn sau, viết tiếp cho hết các cảnh còn lại, không viết lại:\n" + script(best)
-    best = edit(best, before, told.worn(), ask) if best else best
+    best = edit(best, before, told.worn(), names[0], ask) if best else best
     print(f"LỜI KỂ PHẦN {k}:\n{script(best)}", flush=True)
     return best
 
