@@ -244,8 +244,8 @@ class Kitchen:
         finally:
             raw.unlink(missing_ok=True)
 
-    def store(self, raw: Path, name: str, start: float, sec: float, src: str, size: tuple = SIZE) -> int:
-        """Chuyển một khúc của file gốc rồi đưa vào kho."""
+    def store(self, raw: Path, name: str, start: float, sec: float, src: str, size: tuple = SIZE, by: str = "") -> int:
+        """Chuyển một khúc của file gốc rồi đưa vào kho. by: kho miễn phí mà chủ máy đã chọn video này."""
         folder, out = self.assets / FOLDER, raw.with_name(f"{name}.mp4")
         try:
             convert(str(raw), str(out), min(CLIP_MAX, sec), start, size)
@@ -255,7 +255,7 @@ class Kitchen:
             folder.mkdir(parents=True, exist_ok=True)
             shutil.move(out, folder / f"{name}.part")   # kho có thể đang được chép sang máy phụ: chỉ hiện ra khi đã đủ
             os.replace(folder / f"{name}.part", folder / f"{name}.mp4")
-            self.edit_index(lambda index: index.update({name: {"src": src, "frames": frames}}))
+            self.edit_index(lambda index: index.update({name: {"src": src, "frames": frames, **({"by": by} if by else {})}}))
             return 1
         finally:
             out.unlink(missing_ok=True)
@@ -322,4 +322,4 @@ def timeline(lib: dict, frames: list, rng=random) -> tuple:
 
 
 def credit(lib: dict, used: list) -> str:
-    return CREDIT if any(lib[p].get("src") == "coverr" for p in used) else ""
+    return CREDIT if any("coverr" in (lib[p].get("src"), lib[p].get("by")) for p in used) else ""

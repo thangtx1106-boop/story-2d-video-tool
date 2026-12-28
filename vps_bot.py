@@ -33,6 +33,7 @@ import nen_nau_an
 import video_nen
 import stories
 import tiktok_post
+import tim_video
 import vps_web
 import facebook_post
 import youtube_post
@@ -299,6 +300,7 @@ class Bot:
         self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, lambda: self.nen_sample("nau_an"))
         self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done,
                                        lambda name, why: self.say(f"Chưa thêm được video nền \"{name}\": {why}."))
+        self.finder = tim_video.Finder(DATA, self.kitchen, self.own, self.run_task, read_json, write_json)
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -1520,6 +1522,8 @@ class Bot:
             if job["script"].get("audio") and job["opts"].get("nen") == "nau_an":
                 credit = self.kitchen.credit()
                 self.kitchen.grow()
+            elif job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
+                credit = self.own.credit()
             self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
             try:
                 self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit))
