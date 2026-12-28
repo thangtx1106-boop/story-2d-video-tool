@@ -377,8 +377,8 @@ trừ vào tiền góp sinh nhật năm sau chị kế toán bảo cả đời c
 
 
 def check_rewrite(job, link: str):
-    """Thử viết lại từ video có sẵn: link YouTube, hoặc tên một lời mẫu ở trên (mau rùng rợn, mau_gia_dinh, mau_hai). Thêm :b4 để thử
-    kiểu người que đó, :30 để thử truyện audio 30 phút. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
+    """Thử viết lại từ video có sẵn: link YouTube, hoặc tên một lời mẫu ở trên (mau rùng rợn, mau_gia_dinh, mau_hai). Thêm :b4 hoặc :2d để thử
+    kiểu hình đó, :30 để thử truyện audio 30 phút. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
     link, _, extra = link.partition(":") if link.split(":")[0] in SAMPLES else (link, "", "")
     from collections import Counter
 
@@ -393,7 +393,7 @@ def check_rewrite(job, link: str):
         print(f"Đã đọc: {src['title']} ({src['channel']}), {src['seconds']} giây, {len(src['text'])} chữ")
     for mode, length in ((("giu", extra),) if extra.isdigit() else (("giu", "vua"), ("moi", "vua"))):
         t0 = time.time()
-        r = story_task.from_source({"task": "write", "length": length, "style": extra if extra.startswith("b") else "que", "source": {**src, "mode": mode}}, story_task.write)
+        r = story_task.from_source({"task": "write", "length": length, "style": extra if extra in ("2d", "b1", "b4") else "que", "source": {**src, "mode": mode}}, story_task.write)
         src["brief"] = r["brief"]
         if mode == "giu":
             print("DÀN Ý:", r["brief"])
