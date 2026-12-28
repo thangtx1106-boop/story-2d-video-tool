@@ -377,29 +377,30 @@ trừ vào tiền góp sinh nhật năm sau chị kế toán bảo cả đời c
 
 
 def check_rewrite(job, link: str):
-    """Thử viết lại từ video có sẵn: link YouTube, hoặc tên một lời mẫu ở trên (mau rùng rợn, mau_gia_dinh, mau_hai). Chỉ in chữ, không vẽ
-    ảnh, không gửi Telegram."""
+    """Thử viết lại từ video có sẵn: link YouTube, hoặc tên một lời mẫu ở trên (mau rùng rợn, mau_gia_dinh, mau_hai). Thêm :b4 để thử
+    kiểu người que đó, :30 để thử truyện audio 30 phút. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
+    link, _, extra = link.partition(":") if link.split(":")[0] in SAMPLES else (link, "", "")
     from collections import Counter
 
     import doi_thu
     import story_task
 
-    print(f"\n##### {link}")
+    print(f"\n##### {link} {extra}")
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
     src = doi_thu.new_source("" if link in SAMPLES else link, SAMPLES.get(link, ""))
     if not src["text"]:
         src.update(doi_thu.fetch(src["vid"]))
         print(f"Đã đọc: {src['title']} ({src['channel']}), {src['seconds']} giây, {len(src['text'])} chữ")
-    for mode, length in (("giu", "vua"), ("moi", "vua"), *((("giu", "30"),) if os.environ.get("TEST_LONG") else ())):
+    for mode, length in ((("giu", extra),) if extra.isdigit() else (("giu", "vua"), ("moi", "vua"))):
         t0 = time.time()
-        r = story_task.from_source({"task": "write", "length": length, "style": "que", "source": {**src, "mode": mode}}, story_task.write)
+        r = story_task.from_source({"task": "write", "length": length, "style": extra if extra.startswith("b") else "que", "source": {**src, "mode": mode}}, story_task.write)
         src["brief"] = r["brief"]
-        if mode == "giu" and length == "vua":
+        if mode == "giu":
             print("DÀN Ý:", r["brief"])
         shots = r["script"]["shots"]
         print(f"\n{doi_thu.MODES[mode]}, {length}: \"{r['script']['title']}\", {len(shots)} câu, {time.time() - t0:.0f}s, câu trùng lời gốc: {r['shared']}")
         print("Thể loại:", r["script"].get("genre"), "| kiểu hình:", r["script"].get("style"), "| cảm xúc:", dict(Counter(s.get("emotion") for s in shots)))
-        print("\n".join(s["text"] for s in shots[:60]))
+        print("\n".join(s["text"] for s in shots[:90]))
     return 0
 
 
