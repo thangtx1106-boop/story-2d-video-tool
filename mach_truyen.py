@@ -179,6 +179,15 @@ def speech(text: str, who: str) -> str:
     return text
 
 
+MOVES = re.compile(r"(cô|anh|chị|ông|bà|cậu|hắn|nó) (quay (sang|lại|đi|lưng|đầu)|cúi (xuống|đầu)|gật đầu|lắc đầu|nhìn (sang|xuống|theo|lên)|bước (tới|lại|ra|vào|lên|xuống)|ngẩng (lên|đầu))\b", re.I)
+
+
+def telling(text: str, who: str) -> bool:
+    """Câu kể bị AI ghi nhầm là lời thoại của who: "Mai lội tới, ngồi xuống", "Cô quay sang ông, giọng gấp." """
+    own = text.lower().startswith(who.lower() + " ") and not text.endswith(("?", "!"))
+    return own or bool(MOVES.match(text)) and "giọng" in text.lower()
+
+
 def clean(raw, names: list) -> list:
     """Danh sách câu AI trả về -> [{"who", "text"}], bỏ câu hỏng, nhận đúng tên người nói."""
     out = []
@@ -189,6 +198,7 @@ def clean(raw, names: list) -> list:
         who = next((n for n in names if n.lower() == who), "narrator")
         if who != "narrator":
             text = speech(text, who)
+            who = "narrator" if telling(text, who) else who
         if text:
             out.append({"who": who, "text": text})
     return out
