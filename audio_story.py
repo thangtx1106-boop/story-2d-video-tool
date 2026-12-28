@@ -146,8 +146,7 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
             total = sum(len(re.findall(r"\w+", x["text"])) for x in lines)
             log(f"Đã viết phần {k}/{n}: {len(part)} đoạn, cả truyện khoảng {total / RATE:.0f} phút", flush=True)
     shots = []
-    for ch, look in zip(chapters, looks):
-        got = look.result()
+    for ch, got in zip(chapters, mt.last_check([look.result() for look in looks])):
         got[0]["chapter"] = str(ch.get("title") or "").strip() or f"Phần {len(shots) + 1}"
         shots += got
     return st.normalize({**base, "shots": shots}, style)

@@ -33,18 +33,21 @@ Từ ý tưởng được giao, nghĩ ra MỘT câu chuyện hoàn chỉnh {n} p
 {{"title": "tên truyện, gợi tò mò, dưới 60 ký tự", "genre": "hien_dai | co_trang | kinh_di", "style": "b1 (đời thường, tình cảm, hài) | b4 (bí ẩn, rùng rợn, sinh tồn)",
  "characters": [{{"name": "tên riêng", "gender": "male | female", "age": 25, "hair": "", "extra": "", "color": "", "about": "nghề, muốn gì, giấu gì, cách nói năng riêng"}}],
  "world": "5-7 câu: thời gian, nơi chốn, hoàn cảnh; các con số, ngày giờ, quan hệ phải giữ đúng suốt truyện",
- "secret": "4-6 câu kể đúng sự thật đã xảy ra phía sau: ai làm gì, khi nào, vì sao, đang giấu bằng cách nào. Phải hợp lý từng bước",
+ "tone": "thể loại và không khí của truyện, giọng kể nên thế nào",
+ "secret": "3-5 câu kể đúng sự thật đã xảy ra phía sau: ai làm gì, khi nào, vì sao, đang giấu bằng cách nào. Phải hợp lý từng bước",
  "clues": ["3 đến 5 chi tiết nhỏ gài ở phần nào, sau này lộ nghĩa gì ở phần nào"],
- "chapters": [{{"title": "tên phần, dưới 40 ký tự", "place": "nơi chính của phần này", "event": "3-4 câu: việc lớn xảy ra, do ai làm, vì muốn gì, dẫn tới đâu", "reveal": "điều người nghe biết thêm mà trước đó chưa biết", "change": "hết phần này tình thế khác hẳn lúc đầu phần ở chỗ nào", "question": "điều khiến người nghe phải nghe tiếp"}}]}}
+ "chapters": [{{"title": "tên phần, dưới 40 ký tự", "place": "nơi chính của phần này", "event": "3 câu ngắn: việc lớn xảy ra, do ai làm, vì muốn gì, dẫn tới đâu", "reveal": "điều người nghe biết thêm mà trước đó chưa biết", "change": "hết phần này tình thế khác hẳn lúc đầu phần ở chỗ nào", "question": "điều khiến người nghe phải nghe tiếp"}}]}}
 Vai trò từng phần, theo đúng thứ tự:
 {beats}
 Quy tắc:
+- Đúng thể loại và không khí mà yêu cầu nêu. Vai trò các phần dùng cho mọi thể loại: truyện tình cảm gia đình thì "việc lạ" là một chuyện trớ trêu trong nhà, "bí mật" là một điều thương mà giấu, "nguy hiểm" là sắp mất nhau; truyện hài thì là một hiểu lầm ngày càng to. Không tự biến truyện đời thường thành truyện ma, vụ án hay điều tra.
+- Nghe một lần là hiểu: MỘT câu hỏi lớn xuyên truyện, mỗi phần MỘT việc chính. Cả truyện không quá 5 con số cần nhớ. Không hồ sơ, số liệu, thủ tục, thuật ngữ. Trung tâm là con người và tình cảm giữa họ, không phải vụ việc.
 - Ý tưởng được giao chỉ là một tình huống. Câu chuyện phải rộng hơn tình huống đó: có quá khứ, có nhiều nơi chốn, nhiều người, thời gian trôi đi. Không để cả truyện quanh quẩn một chỗ, một món đồ, một cuộc cãi nhau.
 - Phần nào cũng là hậu quả của phần trước. Ít nhất một nửa số phần diễn ra ở nơi chính khác nhau. Không việc gì xảy ra hai lần, kể cả đổi người hay đổi đồ vật.
 - 4 đến 5 nhân vật có tên, nhân vật chính đứng đầu, ước muốn va vào nhau. Người ác cũng có lý lẽ. Người phụ không cần tên thì gọi bằng vai (bác bảo vệ, cô y tá).
 - Người nghe chỉ biết điều nhân vật chính biết. Nhân vật chính chủ động, tự quyết, có lúc sai và trả giá.
 - hair là một trong: {hairs}. extra là một trong: {extras}, hoặc để trống. color là một trong: {colors}. Mỗi người một kiểu tóc khác nhau.
-- Chuyện đời Việt Nam cụ thể: nghề thật, đồ vật thật, tiền bạc, tình thân, lời ăn tiếng nói từng vùng. Luật pháp, bệnh tật, thiên tai, số tiền đều phải hợp lý ngoài đời.
+- Chuyện đời Việt Nam cụ thể: nghề thật, đồ vật thật, tiền bạc, tình thân, lời ăn tiếng nói từng vùng. Luật pháp, bệnh tật, thiên tai, số tiền đều phải hợp lý ngoài đời. Tên làng, xã, công ty đều tự đặt, không lấy nơi có thật, không nhắc cơ quan hay người có thật.
 - Tránh: tổng tài, nghèo hoá ra chủ tịch, hoá ra là mơ, tin nhắn từ số lạ, dao kề cổ, bắt cóc, công an tới đúng lúc, sinh đôi, mất trí nhớ.
 - Không chép lại truyện, phim có sẵn. Không emoji."""
 
@@ -53,6 +56,7 @@ PLAN = """Bạn là nhà văn đang viết dở một truyện audio dài. Đọ
 Quy tắc:
 - 4 đến 6 cảnh, theo thứ tự thời gian, nối tiếp đúng chỗ lời kể vừa dừng, đi hết việc của phần này và dừng đúng ở chỗ kết phần. Không lấn sang việc của phần sau.
 - Mỗi cảnh làm câu chuyện nhích lên một bước không quay lại được. Không có cảnh chỉ để nghĩ ngợi, nhớ lại, đi tới đi lui, hỏi lại điều đã hỏi, giành lại đúng món đồ đã giành.
+- Giữ đúng thể loại và không khí (tone) của truyện.
 - Đọc lại lời đã kể: việc nào, kiểu cảnh nào đã có (bị bắt gặp, giằng giấy tờ, đe doạ, tìm thấy đồ giấu, điện thoại reo đúng lúc) thì lần này phải xảy ra theo cách khác hẳn.
 - Khớp mọi chi tiết đã kể. Việc xảy ra phải có lý do, người đọc kỹ không bắt bẻ được.
 - Có ít nhất một chỗ người nghe không đoán ra, một chi tiết đời thường đáng nhớ, và một lúc đổi không khí."""
@@ -60,6 +64,8 @@ Quy tắc:
 WRITE = """Bạn là nhà văn viết truyện để ĐỌC THÀNH TIẾNG trên kênh truyện audio tiếng Việt. Văn kể gần gũi như người từng trải kể cho bạn nghe lúc đêm, rõ ràng, có duyên, mỗi chi tiết đều đáng nghe.
 Chỉ trả về MỘT object JSON: {"lines": [{"who": "narrator hoặc đúng tên nhân vật nếu là lời người đó nói ra", "text": "MỘT câu 8-22 tiếng"}]}
 Cách kể:
+- Giữ đúng giọng và không khí ghi ở "tone" trong dàn ý: truyện vui thì có tiếng cười, truyện tình cảm thì ấm, truyện rùng rợn mới tối.
+- Nghe một lần là hiểu. Mỗi đoạn chỉ đưa một tin mới, ít số, ít tên. Nhân vật mới xuất hiện thì cho biết ngay là ai với nhân vật chính.
 - Kể liền mạch hết các cảnh được giao, đúng thứ tự, mỗi cảnh 12 đến 18 câu, cả phần 65 đến 80 câu. Hết chuyện thì dừng, không kéo dài cho đủ số.
 - Người nghe không nhìn thấy chữ, chỉ nghe. Mở mỗi cảnh phải biết ngay đang ở đâu, lúc nào, có ai. Chuyển cảnh bằng một câu nối tự nhiên.
 - Luôn ở bên nhân vật chính, chỉ kể điều người đó thấy, nghe, nghĩ. Không kể việc xảy ra sau lưng họ.
@@ -86,21 +92,22 @@ class Told:
     """Nhớ mọi câu đã kể để nhận ra câu kể lại và cụm từ dùng quá nhiều."""
 
     def __init__(self, names=()):
-        self.size, self.where, self.phrases = [], defaultdict(set), Counter()
+        self.size, self.where, self.phrases, self.whole = [], defaultdict(set), Counter(), set()
         self.names = {w for n in names for w in tokens(n)}
 
     def again(self, text: str) -> bool:
         g = self.grams(text)
-        if len(g) < 3:  # câu rất ngắn ("Dạ, em hiểu rồi.") thì lặp cũng tự nhiên
-            return False
+        if len(g) >= 2 and " ".join(tokens(text)) in self.whole:
+            return True
         near = Counter(i for x in g for i in self.where.get(x, ()))
-        return any(n >= 3 and n >= SAME * min(len(g), self.size[i]) for i, n in near.items())
+        return any(n >= 2 and n >= SAME * min(len(g), self.size[i]) for i, n in near.items())
 
     def add(self, text: str):
         g, t = self.grams(text), tokens(text)
         for x in g:
             self.where[x].add(len(self.size))
         self.size.append(len(g))
+        self.whole.add(" ".join(t))
         self.phrases.update({" ".join(x) for n in (3, 4) for x in zip(*(t[i:] for i in range(n)))})
 
     @staticmethod
@@ -195,16 +202,17 @@ def edit(lines: list, before: str, worn: list, ask) -> list:
 
 
 def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask, think) -> list:
-    """Viết phần k (từ 1): nghĩ cảnh, viết lời, bỏ câu kể lại, biên tập. ask/think(system, user) trả về dict."""
+    """Viết phần k (từ 1): nghĩ cảnh, viết lời, bỏ câu kể lại, biên tập. ask/think(system, user) trả về dict; think nghĩ kỹ hơn
+    nhưng lâu vài phút, chỉ dùng cho phần mở đầu."""
     n, ch = len(plan["chapters"]), plan["chapters"][k - 1]
     names = [str(c.get("name") or "") for c in plan["characters"] if isinstance(c, dict)]
     before, worn = script(told_lines), told.worn()
-    book = json.dumps({x: plan.get(x) for x in ("title", "characters", "world", "secret", "clues")}, ensure_ascii=False)
+    book = json.dumps({x: plan.get(x) for x in ("title", "tone", "characters", "world", "secret", "clues")}, ensure_ascii=False)
     parts = "\n".join(f"Phần {i}: {json.dumps(c, ensure_ascii=False)}" for i, c in enumerate(plan["chapters"], 1))
     job = f"PHẦN {k}/{n}: {json.dumps(ch, ensure_ascii=False)}\nVai trò của phần này: {plan['beats'][k - 1]}"
     head = f"DÀN Ý:\n{book}\n{parts}\n\n" + (f"LỜI ĐÃ KỂ:\n{before}\n\n" if before else "")
     try:
-        got = think(PLAN, f"{head}Bây giờ nghĩ các cảnh cho {job}")
+        got = (think if k == 1 else ask)(PLAN, f"{head}Bây giờ nghĩ các cảnh cho {job}")
         scenes = [x for x in got.get("scenes") or [] if isinstance(x, dict) and str(x.get("happens") or "").strip()][:6]
         now = f"Tình thế lúc này: {got.get('known') or ''}\nCÁC CẢNH PHẢI KỂ:\n" + "\n".join(
             f"{i}. [{x.get('place') or ''}; {x.get('who') or ''}] {x['happens']} Điều mới: {x.get('new') or ''}" for i, x in enumerate(scenes, 1))
@@ -236,4 +244,17 @@ def write_part(k: int, plan: dict, told_lines: list, told: Told, hint: str, ask,
         if len(best) >= 35 or last:
             break
         user += "\n\nĐã viết được đoạn sau, viết tiếp cho hết các cảnh còn lại, không viết lại:\n" + script(best)
-    return edit(best, before, told.worn(), ask) if best else best
+    best = edit(best, before, told.worn(), ask) if best else best
+    print(f"LỜI KỂ PHẦN {k}:\n{script(best)}", flush=True)
+    return best
+
+
+def last_check(parts: list) -> list:
+    """Soát lần cuối cả truyện, sau khi đã biên tập: câu nào giống một câu đã kể thì bỏ hẳn, không để sót câu trùng nào."""
+    told, out, n = Told(), [], 0
+    for part in parts:
+        keep, old = told.fresh(part)
+        out.append(keep or part[:1])
+        n += len(old)
+    print(f"Soát lần cuối: bỏ {n} câu trùng", flush=True)
+    return out

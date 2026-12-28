@@ -251,7 +251,7 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
     client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "enabled" if think else "disabled"}}}
-    deadline = LLM_DEADLINE * (2 if think else 1)
+    deadline = LLM_DEADLINE * (3 if think else 1)
     why, options, models, head = "", full, [model], ""
     for attempt, wait in enumerate(LLM_WAITS):
         time.sleep(wait)
