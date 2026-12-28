@@ -621,7 +621,7 @@ function ownRow(v){
   const load=v.state==="load"&&(got?`Đang tải về ${all?Math.floor(got/all*100)+"% của "+mb(all):mb(got)} MB`:"Chờ tải về");
   return h("div",{class:"own"},v.img?h("img",{src:v.img,alt:""}):h("i"),
     h("div",{},h("b",{},v.name),h("small",{class:v.error&&"warn"},v.error?v.error+".":load?load:wait?(v.total?`Đang cắt ${v.clips}/${v.total} đoạn`:"Chờ cắt"):`${v.sec?mins(v.sec)+", ":""}${v.clips} đoạn`)),
-    h("button",{class:"link",onclick:async()=>{if(await ask(`Xoá video "${v.name}" khỏi máy?`))act("api/own",{action:"delete",id:v.id})}},"Xoá"));
+    h("div",{},v.retry&&h("button",{class:"link",onclick:()=>act("api/own",{action:"retry",id:v.id})},"Thử lại"),h("button",{class:"link",onclick:async()=>{if(await ask(`Xoá video "${v.name}" khỏi máy?`))act("api/own",{action:"delete",id:v.id})}},"Xoá")));
 }
 $("b-link").onclick=()=>{
   const url=$("v-link").value.trim();if(!url)return $("v-link").focus();

@@ -35,6 +35,7 @@ class Finder:
         self.kitchen, self.own, self.run_task = kitchen, own, run_task
         self.conf = read_json(self.file, {})          # key; title, words, page, found, note: lần tìm gần nhất
         self.cache = read_json(self.cache_file, {})   # {cụm từ|trang: [giờ, kết quả]}
+        own.link_of = lambda code: next((v["file"] for v in self.conf.get("found", []) if v["code"] == code), "")
         self.lock, self.busy, self.error = threading.Lock(), False, ""
 
     def status(self) -> dict:
