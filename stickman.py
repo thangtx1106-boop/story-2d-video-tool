@@ -611,8 +611,8 @@ def split_caption(sentence, words, max_chars=22):
     return lines
 
 
-def caption(c, lines, t, y, style, width=W):
-    """width: bề ngang khung hình (video ngang rộng hơn)."""
+def caption(c, lines, t, y, style, width=W, screen=0):
+    """width: bề ngang dành cho chữ (video ngang rộng hơn). screen: bề ngang khung hình nếu khác width."""
     cur = None
     for ln in lines:
         if t >= ln[0][1] - .06:
@@ -625,7 +625,7 @@ def caption(c, lines, t, y, style, width=W):
     while text_width(" ".join(w for w, _ in cur), name, size) > width - 170:
         size -= 3
     sp = text_width(" ", name, size)
-    x = (width - text_width(" ".join(w for w, _ in cur), name, size)) / 2
+    x = ((screen or width) - text_width(" ".join(w for w, _ in cur), name, size)) / 2
     for i, (w, s) in enumerate(cur):
         on = t >= s - .03 and (i == len(cur) - 1 or t < cur[i + 1][1] - .03)
         if style == "b1":

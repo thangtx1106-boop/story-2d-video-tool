@@ -30,6 +30,7 @@ import doi_thu
 import logo
 import may_phu
 import nen_nau_an
+import video_nen
 import stories
 import tiktok_post
 import vps_web
@@ -81,7 +82,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
 DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto", "chars": [], "series": False, "setting": "auto",
-                "label": "", "label_pos": "tl", "nen": "que"}  # nen: hình của truyện audio; label: chữ ở góc video (số tập), ghi trong giao diện web
+                "label": "", "label_pos": "tl", "nen": "que", "chu": False}  # nen: hình của truyện audio; chu: hiện phụ đề trên video nền của chủ máy; label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
 VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
@@ -89,7 +90,7 @@ VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam 
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
-BACKS = {"que": "Người que (diễn theo truyện)", "nau_an": "Nấu ăn (cảnh quay thật)"}  # hình của truyện audio
+BACKS = {"que": "Người que (diễn theo truyện)", "nau_an": "Nấu ăn (cảnh quay thật)", "cua_toi": "Video của bạn (tự cắt, xáo, ghép)"}  # hình của truyện audio
 ALL_LENGTHS = {**LENGTHS, **{k: f"Truyện audio {v}" for k, v in AUDIO_LENGTHS.items()}}
 LONG = ("10", "15", "20", *AUDIO_LENGTHS)
 # chọn trong giao diện web; mã giống app.SETTINGS
@@ -295,7 +296,8 @@ class Bot:
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
         self.reader = doi_thu.Reader(DATA, read_json, write_json)
         self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
-        self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, self.kitchen_sample)
+        self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, lambda: self.nen_sample("nau_an"))
+        self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done)
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -1282,7 +1284,7 @@ class Bot:
         elif msg and (msg.get("video") or str((msg.get("document") or {}).get("mime_type")).startswith("video/")):
             self.ask_clip(msg.get("video") or msg["document"])
         elif msg:
-            self.say("Mình chỉ đọc được chữ, file nhạc, ảnh logo và video nấu ăn. Bạn nhắn ý tưởng bằng chữ nhé.")
+            self.say("Mình chỉ đọc được chữ, file nhạc, ảnh logo và video nền. Bạn nhắn ý tưởng bằng chữ nhé.")
 
     # --- máy phụ ---------------------------------------------------------
 
@@ -1393,6 +1395,7 @@ class Bot:
         return {"VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
                "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
                "NEN": o["nen"] if script.get("audio") else "",
+               "PHU_DE": "off" if o["nen"] == "cua_toi" and not o["chu"] else "",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "QUIET_START": "1",
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\"{at}. " + (
@@ -1445,14 +1448,14 @@ class Bot:
             self.after_job(job, vid, self.started, rc, cancelled)
 
     def ask_clip(self, f: dict):
-        """Video gửi vào chat: hỏi có dùng làm nền nấu ăn không."""
+        """Video gửi vào chat: hỏi có lưu làm nền truyện audio không."""
         if (f.get("file_size") or 0) > 20 * 1024 * 1024:
-            self.say("Video quá 20 MB, Telegram không cho bot tải. Bạn cắt ngắn hoặc gửi bản nhẹ hơn nhé.")
+            self.say("Video quá 20 MB, Telegram không cho bot tải. Bạn mở app, mục Audio, bấm Thêm video để đưa lên nhé, ở đó nhận tới 2 GB.")
             return
         self.seq += 1
         n = str(self.seq)
         self.clips[n] = f["file_id"]
-        self.say("Thêm video này vào các đoạn nấu ăn làm nền truyện audio? Chỉ thêm video bạn được phép dùng.",
+        self.say("Lưu video này làm nền truyện audio? Chỉ thêm video bạn quay hoặc được phép dùng.",
                  reply_markup={"inline_keyboard": [[{"text": "Thêm vào nền", "callback_data": f"na:{n}"}, {"text": "Thôi", "callback_data": "na:thoi"}]]})
 
     def add_clip(self, file_id: str):
@@ -1460,26 +1463,33 @@ class Bot:
             r = tg_call(self.token, "getFile", file_id=file_id)
             data = requests.get(f"{TG_API}/file/bot{self.token}/{r['result']['file_path']}", timeout=120)
             data.raise_for_status()
-            n = self.kitchen.add_own(data.content)
+            new = self.own.add_bytes(data.content, time.strftime("Video gửi %d/%m %H:%M"))
         except nen_nau_an.KitchenError as e:
             self.say(f"Chưa thêm được: {e}.")
             return
         except Exception as e:  # không in nội dung lỗi: địa chỉ tải có chứa token
-            print("Không thêm được đoạn nấu ăn:", type(e).__name__, flush=True)
+            print("Không thêm được video nền:", type(e).__name__, flush=True)
             self.say("Mình không dùng được video này. Bạn thử video khác nhé.")
             return
-        have = self.kitchen.have
-        self.say((f"Đã thêm {n} đoạn, trong máy có {have} đoạn. " if n else "Kho đoạn nấu ăn đã đầy. ") + (
-            "Vào app, mục Audio, chọn Nấu ăn để dùng." if have >= nen_nau_an.READY else f"Cần ít nhất {nen_nau_an.READY} đoạn, bạn gửi thêm nhé."))
+        self.say("Đã lưu, mình đang cắt nhỏ video này." if new else "Video này đã có trong máy rồi.")
 
-    def kitchen_sample(self):
-        """Gửi một đoạn ngắn nền nấu ăn vào chat. Không phải video thật nên không vào hàng chờ, không lưu, không tự đăng."""
-        tmp = DATA / "xem_thu"
+    def own_done(self, names: list, first: bool):
+        """Cắt xong video nền của chủ máy, họ có thể đã đóng app."""
+        s = self.own.status()
+        self.say((f"Đã cắt xong video nền \"{names[0]}\". " if len(names) == 1 else f"Đã cắt xong {len(names)} video nền. ") + (
+            f"Trong máy có {s['have']} đoạn, dài {max(1, round(s['sec'] / 60))} phút. Vào app, mục Audio, chọn Video của bạn để dùng." if s["ready"] else
+            f"Mới có {s['sec']} giây, cần ít nhất {s['need']} giây, bạn thêm video nữa nhé."))
+        if first:
+            self.nen_sample("cua_toi")
+
+    def nen_sample(self, nen: str):
+        """Gửi một đoạn ngắn với nền quay thật vào chat. Không phải video thật nên không vào hàng chờ, không lưu, không tự đăng."""
+        tmp = DATA / f"xem_thu_{nen}"
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
-        write_json(tmp / "script.json", nen_nau_an.SAMPLE)
-        env = {**self.child_env(), "SCRIPT_FILE": str(tmp / "script.json"), "TMPDIR": str(tmp), "NEN": "nau_an", "VOICE": "nu", "GIONG": "edge",
-               "MUSIC": "on", "QUIET_START": "1", "START_MSG": "Đã có đủ đoạn nấu ăn. Mình làm một đoạn ngắn cho bạn xem thử kiểu hình này."}
+        write_json(tmp / "script.json", {**nen_nau_an.SAMPLE, "title": "Xem thử nền " + ("video của bạn" if nen == "cua_toi" else "nấu ăn")})
+        env = {**self.child_env(), "SCRIPT_FILE": str(tmp / "script.json"), "TMPDIR": str(tmp), "NEN": nen, "PHU_DE": "off" if nen == "cua_toi" else "", "VOICE": "nu", "GIONG": "edge",
+               "MUSIC": "on", "QUIET_START": "1", "START_MSG": "Đã có đủ cảnh quay làm nền. Mình làm một đoạn ngắn cho bạn xem thử kiểu hình này."}
         env.pop("VIDEO_OUT", None)
         try:
             with open(tmp / "log.txt", "w", encoding="utf-8") as log:
@@ -1553,6 +1563,7 @@ class Bot:
         self.tiktok.start()
         self.facebook.start()
         self.kitchen.start()
+        self.own.start()
         self.web.start()
         threading.Thread(target=self.helper.watch, daemon=True).start()
         if not self.logo_told:

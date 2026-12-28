@@ -11,6 +11,7 @@ import subprocess
 import time
 
 import app
+import khung_vien
 import nen_nau_an
 
 SIZE, FPS = (1920, 1080), 15
@@ -326,7 +327,8 @@ class WidePainter:
         c.restore()
         self.overlay(c, t)
 
-    def overlay(self, c, t):
+    def overlay(self, c, t, room=1300):
+        """room: bề ngang cho tên phần; phụ đề rộng hơn một chút."""
         sm, skia, S = self.sm, self.skia, self.S
         W, H = SIZE
         if self.look == "b4":
@@ -342,12 +344,12 @@ class WidePainter:
             if a > 0:
                 name, dark = ("hand", False) if self.look == "b1" else ("round", True)
                 s = S.sc["chapter"]
-                size = min(92, 92 * 1300 / max(1, sm.text_width(s, name, 92)))
+                size = min(92, 92 * room / max(1, sm.text_width(s, name, 92)))
                 w = max(sm.text_width(s, name, size) + 120, 420)
                 c.drawRoundRect(skia.Rect.MakeXYWH((W - w) / 2, 48, w, 190), 28, 28, sm.paint(0xFF101430 if dark else 0xFFFFFFFF, a=.86 * a))
                 sm.text(c, f"PHẦN {S.part}", W / 2, 108, 44, name, 0xFFFFD628 if dark else sm.RED, a=a)
                 sm.text(c, s, W / 2, 200, size, name, 0xFFFFF8EC if dark else sm.INK, bold=0 if dark else 2, a=a)
-        sm.caption(c, self.lines if t < S.voice_end + .3 else [], t, 1015, self.look, W)
+        sm.caption(c, self.lines if t < S.voice_end + .3 else [], t, 1015, self.look, W if room == 1300 else 1080, W)
 
     def item_frame(self, c, k, t):
         ss, sm, skia, S = self.ss, self.sm, self.skia, self.S
@@ -373,7 +375,7 @@ class WidePainter:
 
 
 class FootagePainter(WidePainter):
-    """Vẽ một câu: đoạn nấu ăn ở dưới, tên phần và phụ đề ở trên."""
+    """Vẽ một câu: đoạn quay thật ở dưới, tên phần và phụ đề ở trên (S.bare: không ghi chữ gì)."""
 
     def __init__(self, S):
         import skia
@@ -383,14 +385,21 @@ class FootagePainter(WidePainter):
 
         self.S, self.sm, self.st, self.skia = S, sm, st, skia
         self.look = "b4"  # chữ sáng viền đậm mới đọc được trên cảnh quay
-        self.lines = sm.split_caption(S.sc["text"], S.words or [("", 0, .3)], 46)
+        self.lines = sm.split_caption(S.sc["text"], S.words or [("", 0, .3)], 30 if S.vien else 46)
         self.frames, self.last = self.read(), None
+        self.size, self.border = SIZE, None
+        if S.vien:  # khung ở giữa, viền hai bên
+            self.size = khung_vien.BOX_SIZE
+            if "vien" not in st.CACHE:
+                st.CACHE["vien"] = khung_vien.Border(*S.vien)
+            self.border = st.CACHE["vien"]
 
     def read(self):
         """Lần lượt từng khung nền của câu này."""
-        W, H = SIZE
+        W, H = self.size
         for path, at, n in self.S.nen:
             p = subprocess.Popen(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0, at - .5) / nen_nau_an.FPS:.4f}", "-i", path, "-frames:v", str(n),
+                                  "-vf", nen_nau_an.fill(self.size),
                                   "-f", "rawvideo", "-pix_fmt", "rgba", "-"], stdout=subprocess.PIPE)
             try:
                 for _ in range(n):
@@ -406,14 +415,23 @@ class FootagePainter(WidePainter):
     def frame(self, c, t):
         import numpy as np
 
-        W, H = SIZE
+        W, H = self.size
         raw = next(self.frames, None)
         if raw:
             self.last = self.skia.Image.fromarray(np.frombuffer(raw, np.uint8).reshape(H, W, 4), colorType=self.skia.kRGBA_8888_ColorType)
+        if self.border:
+            self.border.draw(c, self.last, self.S.at + t)
+            if not self.S.bare:
+                c.save()
+                c.clipRRect(self.border.box, self.skia.ClipOp.kIntersect, True)
+                self.overlay(c, t, 780)
+                c.restore()
+            return
         c.clear(0xFF14182F)
         if self.last is not None:  # đoạn ngắn hơn đã ghi thì giữ khung cuối
             c.drawImage(self.last, 0, 0)
-        self.overlay(c, t)
+        if not self.S.bare:
+            self.overlay(c, t)
 
 
 # ---------------------------------------------------------------------------

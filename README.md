@@ -52,8 +52,13 @@ Nhắn `/maytinh` cho bot rồi dán dòng bot gửi vào PowerShell trên máy 
 Trong app Telegram, mục **Audio**: ghi truyện kể về gì, chọn 30, 45 hoặc 60 phút. `audio_story.py` viết dàn ý rồi viết từng phần
 (phần ngắn quá thì tự viết thêm), dựng video ngang 1920×1080, 15 khung mỗi giây, hình người que đổi theo lời kể.
 Video đầy đủ nằm ở mục Video của app để xem, tải về hoặc đăng YouTube; chat chỉ nhận một phút xem thử vì Telegram giới hạn 50 MB.
-Ở ô **Hình trong video** có thể đổi người que thành **Nấu ăn**: `nen_nau_an.py` lấy cảnh nấu ăn quay thật từ [Coverr](https://coverr.co)
-qua API chính thức (khoá miễn phí, dán ở mục Audio, chỉ lưu trên VPS), giữ trong kho `nau_an` và xáo trộn, ghép lại cho đủ độ dài mỗi truyện.
+Ở ô **Hình trong video** có thể đổi người que thành cảnh quay thật:
+- **Nấu ăn**: `nen_nau_an.py` lấy cảnh nấu ăn từ [Coverr](https://coverr.co) qua API chính thức (khoá miễn phí, dán ở mục Audio, chỉ lưu trên VPS).
+- **Video của bạn**: bấm **Thêm video** ở mục Audio (mỗi video tới 2 GB, tải lên từng mẩu nên đứt mạng vẫn tiếp được) hoặc gửi video dưới 20 MB vào chat.
+  `video_nen.py` cắt thành các đoạn 15 giây không tiếng rồi xoá file gốc, giữ tối đa khoảng 60 phút. Video nằm khung bo góc ở giữa, hai bên là viền có tên kênh (tự gõ) và logo, đều được lưu lại (`khung_vien.py`); video quay dọc cũng dùng được. Kiểu này không có nhân vật, mặc định không hiện phụ đề (chỉ còn tiếng kể, nhạc và logo), bật lại được. Chỉ đưa video bạn quay hoặc được phép dùng.
+
+Cả hai nằm trong kho `nau_an`. Mỗi truyện xáo trộn và ghép lại khác nhau cho đủ độ dài.
+
 **Ảnh bìa** (`anh_bia.py`): video xong là máy tự vẽ một ảnh bìa ngang (TopAPI, khoảng 45đ một ảnh): cảnh hay nhất của truyện, tên truyện chữ cọ lớn,
 logo và tên kênh. Ảnh được gửi vào chat và gắn vào video lúc đăng YouTube. Trong mục Video có nút vẽ lại, và nút gắn cho video đã đăng.
 TopAPI hỏng thì dùng tạm một cảnh trong video. Video ngắn (Shorts) chưa có ảnh bìa riêng.

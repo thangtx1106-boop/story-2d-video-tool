@@ -2496,11 +2496,11 @@ def run_ffmpeg(args):
         raise RuntimeError(f"FFmpeg lỗi: {p.stderr[-1500:]}")
 
 
-def load_marks(log=print, label: str = "", label_pos: str = "tl") -> list:
+def load_marks(log=print, label: str = "", label_pos: str = "tl", own_logo=None) -> list:
     """Logo và chữ ở góc (số tập) để dán lên mọi khung của một video, làm một lần lúc bắt đầu dựng.
     Lỗi thì vẫn làm video và báo lại."""
     marks = []
-    for what, make in (("logo", lambda: logo.mark(ASSETS_DIR)),
+    for what, make in (("logo", lambda: logo.mark(ASSETS_DIR, own_logo)),
                        ("chữ ở góc", lambda: logo.label(label, label_pos, load_font, marks[0] if marks else None))):
         try:
             m = make()

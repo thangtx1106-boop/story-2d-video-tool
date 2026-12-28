@@ -1,4 +1,4 @@
-"""Nền nấu ăn cho truyện audio: các đoạn quay thật, miễn phí từ Coverr (coverr.co) hoặc do chủ máy tự gửi, xáo trộn rồi ghép cho đủ độ dài truyện.
+"""Nền quay thật cho truyện audio: các đoạn nấu ăn miễn phí từ Coverr (coverr.co) hoặc video của chủ máy (video_nen.py), xáo trộn rồi ghép cho đủ độ dài truyện.
 
 - Kitchen chạy trong bot trên VPS: giữ khoá Coverr của chủ máy (data/coverr.json), tìm và tải các đoạn qua API chính thức, chuyển hết
   về cùng một cỡ rồi để trong kho (kho/nau_an). Kho được chép sang máy phụ như nhạc và logo, nên máy phụ không cần khoá.
@@ -13,12 +13,12 @@ import os
 import random
 import shutil
 import subprocess
-import tempfile
 import threading
 from pathlib import Path
 
 import requests
 
+KINDS = {"nau_an": "coverr", "cua_toi": "own"}  # lựa chọn "Hình trong video" dùng nguồn nào trong kho
 API = os.environ.get("COVERR_API") or "https://api.coverr.co"
 HOME, KEY_URL = "https://coverr.co", "https://coverr.co/developers"
 CREDIT = "Videos by Coverr (coverr.co)"
@@ -30,6 +30,7 @@ READY = 12                     # có ngần này đoạn là bắt đầu làm v
 FIRST, GROW, MOST = 60, 6, 150  # lần đầu tải về, thêm sau mỗi video nền nấu ăn, nhiều nhất giữ trong kho (dưới 1 GB)
 MAX_DOWNLOAD = 250 * 1024 * 1024
 FREE_DISK = 4 * 1024 ** 3
+SPAN = 5 * FPS                 # lượt chiếu lại chỉ lấy một khúc bất kỳ của đoạn, ngắn nhất ngần này khung
 QUERIES = ("cooking food close up", "stir fry wok", "chopping vegetables", "soup boiling pot", "frying pan cooking", "kneading dough",
            "asian food cooking", "grilling meat", "noodles cooking", "slicing meat knife", "baking bread", "cooking rice", "street food cooking",
            "steam food pot", "seasoning food", "cooking seafood")
@@ -43,21 +44,27 @@ class KitchenError(Exception):
 # Kho các đoạn nấu ăn
 # ---------------------------------------------------------------------------
 
-def library(assets) -> dict:
-    """{đường dẫn: {src, frames}} của các đoạn dùng được trong kho."""
+def library(assets, nen: str) -> dict:
+    """{đường dẫn: {src, frames}} của các đoạn dùng được cho một lựa chọn trong KINDS."""
     folder = Path(assets, FOLDER)
     try:
         index = json.loads((folder / INDEX).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {str(folder / f"{k}.mp4"): m for k, m in index.items() if m.get("frames") and (folder / f"{k}.mp4").exists()}
+    return {str(folder / f"{k}.mp4"): m for k, m in index.items()
+            if m.get("frames") and m.get("src") == KINDS[nen] and (folder / f"{k}.mp4").exists()}
 
 
-def convert(src: str, out: str, sec: float, start: float = 0):
+def fill(size: tuple) -> str:
+    """Bộ lọc FFmpeg phóng cho kín khung rồi cắt giữa; video dọc thì lấy hơi cao hơn giữa vì mặt người thường ở phía trên."""
+    W, H = size
+    return f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}:(iw-ow)/2:(ih-oh)*0.4"
+
+
+def convert(src: str, out: str, sec: float, start: float = 0, size: tuple = SIZE):
     """Mọi đoạn về cùng cỡ, cùng số khung mỗi giây, không tiếng, nhiều khung gốc để tua nhanh."""
-    W, H = SIZE
-    p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-threads", "2", "-ss", f"{start:.3f}", "-i", src, "-t", f"{sec:.3f}", "-an", "-sn", "-map_metadata", "-1",
-                        "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS},format=yuv420p",
+    p = subprocess.run(["nice", "-n", "10", "ffmpeg", "-y", "-v", "error", "-threads", "2", "-ss", f"{start:.3f}", "-i", src, "-t", f"{sec:.3f}", "-an", "-sn", "-map_metadata", "-1",
+                        "-vf", f"{fill(size)},setsar=1,fps={FPS},format=yuv420p",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "3500k", "-bufsize", "7M", "-g", str(FPS),
                         "-threads", "2", "-f", "mp4", out], capture_output=True, text=True, timeout=600)
     if p.returncode:
@@ -104,7 +111,7 @@ class Kitchen:
         self.file, self.tmp, self.assets, self.write = data / "coverr.json", data / "nau_an_tam", assets, write_json
         self.conf = read_json(self.file, {})  # key; pages: {từ khoá: trang đã xem}; bad: các đoạn không dùng được
         self.lock, self.busy, self.error = threading.Lock(), False, ""
-        self.index_lock, self.own_lock = threading.Lock(), threading.Lock()
+        self.index_lock = threading.Lock()
 
     @property
     def connected(self) -> bool:
@@ -112,7 +119,7 @@ class Kitchen:
 
     @property
     def have(self) -> int:
-        return len(library(self.assets))
+        return len(library(self.assets, "nau_an"))
 
     def status(self) -> dict:
         """Cho giao diện web. Không bao giờ gửi khoá ra trang."""
@@ -237,54 +244,42 @@ class Kitchen:
         finally:
             raw.unlink(missing_ok=True)
 
-    def store(self, raw: Path, name: str, start: float, sec: float, src: str) -> int:
+    def store(self, raw: Path, name: str, start: float, sec: float, src: str, size: tuple = SIZE) -> int:
         """Chuyển một khúc của file gốc rồi đưa vào kho."""
         folder, out = self.assets / FOLDER, raw.with_name(f"{name}.mp4")
         try:
-            convert(str(raw), str(out), min(CLIP_MAX, sec), start)
+            convert(str(raw), str(out), min(CLIP_MAX, sec), start, size)
             frames = count_frames(str(out))
             if frames < CLIP_MIN * FPS * .9:
                 return 0
             folder.mkdir(parents=True, exist_ok=True)
             shutil.move(out, folder / f"{name}.part")   # kho có thể đang được chép sang máy phụ: chỉ hiện ra khi đã đủ
             os.replace(folder / f"{name}.part", folder / f"{name}.mp4")
-            with self.index_lock:
-                try:
-                    index = json.loads((folder / INDEX).read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    index = {}
-                index[name] = {"src": src, "frames": frames}
-                tmp = folder / (INDEX + ".tmp")
-                tmp.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
-                os.replace(tmp, folder / INDEX)
+            self.edit_index(lambda index: index.update({name: {"src": src, "frames": frames}}))
             return 1
         finally:
             out.unlink(missing_ok=True)
 
-    def add_own(self, data: bytes) -> int:
-        """Video người dùng gửi vào chat: cắt thành từng khúc CLIP_MAX giây. Trả về số khúc đã thêm."""
-        with self.own_lock, tempfile.TemporaryDirectory() as d:
-            raw = Path(d, "goc")
-            raw.write_bytes(data)
-            w, h, sec = probe(str(raw))
-            if w <= h:
-                raise KitchenError("video này đứng dọc, truyện audio cần video quay ngang")
-            if sec < CLIP_MIN:
-                raise KitchenError(f"video này ngắn quá, cần ít nhất {CLIP_MIN} giây")
-            code, n, at = "t" + hashlib.md5(data).hexdigest()[:12], 0, 0
-            while sec - at >= CLIP_MIN and self.have < MOST:
-                n += self.store(raw, f"{code}-{at}", at, sec - at, "own")
-                at += CLIP_MAX
-        threading.Thread(target=self.sample_once, daemon=True).start()
-        return n
+    def edit_index(self, change):
+        folder = self.assets / FOLDER
+        with self.index_lock:
+            try:
+                index = json.loads((folder / INDEX).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                index = {}
+            change(index)
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = folder / (INDEX + ".tmp")
+            tmp.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, folder / INDEX)
 
     def credit(self) -> str:
-        """Dòng ghi nguồn phải có trong mô tả bài đăng, rỗng nếu kho chỉ có video của chủ máy."""
-        return CREDIT if any(m.get("src") == "coverr" for m in library(self.assets).values()) else ""
+        """Dòng ghi nguồn phải có trong mô tả bài đăng, rỗng nếu kho không có đoạn Coverr nào."""
+        return CREDIT if self.have else ""
 
 
 # đoạn xem thử gửi vào chat khi vừa tải xong, để người dùng thấy kiểu hình trước khi làm truyện dài
-SAMPLE = {"title": "Xem thử nền nấu ăn", "style": "b4", "audio": True,
+SAMPLE = {"title": "Xem thử nền", "style": "b4", "audio": True,
           "characters": [{"name": "Bà Tư", "gender": "female", "age": 60, "hair": "bun", "color": "red"}],
           "shots": [{"text": t, "speaker": "narrator", "emotion": "normal", "cast": ["Bà Tư"], "view": "wide", "place": "none",
                      **({"chapter": "Căn bếp cuối hẻm"} if not i else {})} for i, t in enumerate((
@@ -300,7 +295,8 @@ SAMPLE = {"title": "Xem thử nền nấu ăn", "style": "b4", "audio": True,
 
 def timeline(lib: dict, frames: list, rng=random) -> tuple:
     """(đoạn nền của từng câu, các đoạn đã dùng). Nền chạy liền mạch từ đầu tới cuối video, không phụ thuộc chỗ ngắt câu.
-    frames: số khung của từng câu. Mỗi câu nhận [(file, khung bắt đầu, số khung)]. Dùng hết kho mới lặp lại, mỗi lượt một thứ tự khác."""
+    frames: số khung của từng câu. Mỗi câu nhận [(file, khung bắt đầu, số khung)]. Dùng hết kho mới lặp lại, mỗi lượt một thứ tự khác
+    và từ lượt hai chỉ lấy một khúc bất kỳ của mỗi đoạn cho đỡ giống lượt trước."""
     deck, used, out = [], [], []
     path, at, left = "", 0, 0
     for n in frames:
@@ -315,6 +311,9 @@ def timeline(lib: dict, frames: list, rng=random) -> tuple:
                 at, left = 0, lib[path]["frames"]
                 if path not in used:
                     used.append(path)
+                elif left > SPAN:
+                    k = rng.randint(SPAN, left)
+                    at, left = rng.randint(0, left - k), k
             k = min(n, left)
             parts.append((path, at, k))
             at, left, n = at + k, left - k, n - k
