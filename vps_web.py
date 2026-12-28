@@ -37,11 +37,13 @@ import tien_do
 import tim_video
 import vps_tunnel
 import facebook_post
+import giong_that
 import tiktok_post
 import youtube_post
 from youtube_title import youtube_line
 
 HERE = Path(__file__).resolve().parent
+SAMPLES = HERE / "giong-mau"  # đoạn nghe thử từng giọng kể
 SDK_URL = "https://telegram.org/js/telegram-web-app.js"
 LOGIN_MAX_AGE = 24 * 3600   # chữ ký của Telegram cũ hơn thì phải mở lại app
 SESSION = 12 * 3600
@@ -111,7 +113,9 @@ class Web:
 
     def options(self) -> dict:
         vb, b = self.vb, self.b
-        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
+        return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "audio_voices": vb.AUDIO_VOICES,
+                "quick": list(giong_that.VIENEU),
+                "samples": {v: self.link(f"/media/giong/{v}") for v in vb.AUDIO_VOICES if (SAMPLES / f"{v}.mp3").exists()}, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
                 "price": vb.IMAGE_PRICE, "modes": doi_thu.MODES,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
@@ -178,11 +182,11 @@ class Web:
         return {"id": mark, "img": f"{self.link(f'/media/cover/{vid}')}&v={mark}" if mark else "", "busy": now == "", "error": now or ""}
 
     @staticmethod
-    def minutes(script: dict) -> int:
+    def minutes(script: dict, voice: str = "") -> int:
         """Truyện audio dài khoảng bao nhiêu phút khi đọc lên; 0 nếu không phải truyện audio."""
         if not script.get("audio"):
             return 0
-        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / 200))
+        return max(1, round(sum(len(s["text"].split()) for s in script["shots"]) / (250 if voice in giong_that.VIENEU else 200)))
 
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
@@ -199,7 +203,7 @@ class Web:
             sc = d["script"]
             voice, main = self.vb.narrator(sc, self.b.series_of(d))
             out.update(title=sc["title"], style=self.vb.STYLES.get(sc.get("style"), "").split(" (")[0], new_images=d["new_images"], new_chars=d["new_chars"],
-                       mins=self.minutes(sc),
+                       mins=self.minutes(sc, d["opts"]["voice"]),
                        cost=d["new_images"] * self.vb.IMAGE_PRICE, auto_voice=voice, main=main,
                        shots=[{"t": s["text"], "c": s.get("chapter") or "",
                                "s": "" if (s.get("speaker") or "narrator") == "narrator" else s["speaker"]}
@@ -283,8 +287,11 @@ class Web:
         have, musics = self.b.chars(), {v for v, _ in self.b.musics().values()}
         chars = o.get("chars") if isinstance(o.get("chars"), list) else old["chars"]
         pick = lambda k, allowed: o[k] if isinstance(o.get(k), str) and o[k] in allowed else old[k]  # noqa: E731
+        length = pick("length", self.vb.ALL_LENGTHS)
+        voices = self.vb.AUDIO_VOICES if length in self.vb.AUDIO_LENGTHS else self.vb.VOICES
+        voice = pick("voice", voices)
         return {**old, "style": o["style"] if o.get("style") in list(self.vb.STYLES) else old.get("style", "2d"),
-                "voice": pick("voice", self.vb.VOICES), "length": pick("length", self.vb.ALL_LENGTHS),
+                "voice": voice if voice in voices else "auto", "length": length,
                 "nen": o["nen"] if o.get("nen") in list(self.vb.BACKS) else old.get("nen", "que"),
                 "chu": bool(o.get("chu", old.get("chu"))),
                 "music": pick("music", musics), "setting": o["setting"] if o.get("setting") in list(self.vb.SETTINGS) else old.get("setting", "auto"),
@@ -857,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
     def media(self, path: str, q: dict):
         if not self.web.valid(path, q.get("k", [""])[0]):
             raise Bad("Link đã hết hạn, bạn mở lại app nhé.", 403)
-        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung)/(\w{1,40})", path)
+        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung|giong)/(\w{1,40})", path)
         if not m:
             raise Bad("Không có file này", 404)
         if m[1] == "cover":
@@ -865,6 +872,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, (self.web.vb.VIDEOS / f"{m[2]}.jpg").read_bytes(), "image/jpeg", Cache_Control="private, max-age=3600")
             except FileNotFoundError:
                 raise Bad("Không có ảnh bìa", 404)
+            return
+        if m[1] == "giong":
+            f = SAMPLES / f"{m[2]}.mp3"
+            try:
+                fh = open(f, "rb")
+            except OSError:
+                raise Bad("Không có giọng mẫu này", 404)
+            with fh:
+                self.send_file(fh, os.fstat(fh.fileno()).st_size, f, False, "audio/mpeg")
             return
         if m[1] == "khung":
             try:
@@ -890,7 +906,7 @@ class Handler(BaseHTTPRequestHandler):
         with fh:
             self.send_file(fh, os.fstat(fh.fileno()).st_size, f, "dl" in q)
 
-    def send_file(self, fh, size: int, f: Path, download: bool):
+    def send_file(self, fh, size: int, f: Path, download: bool, kind: str = "video/mp4"):
         """Có hỗ trợ Range: iPhone chỉ phát video khi máy chủ trả được từng đoạn."""
         a, b, code = 0, size - 1, 200
         r = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
@@ -902,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             code = 206
         self.send_response(code)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(b - a + 1))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "private, max-age=3600")

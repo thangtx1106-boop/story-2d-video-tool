@@ -131,7 +131,8 @@ def generate(topic: str, setting: str, style: str, length: str, hint: str, key: 
             break
         if last:
             raise app.LLMError("AI viết không lập được dàn ý đủ phần")
-    plan.update(chapters=chapters, beats=beats)
+    keep = re.search(r"THỂ LOẠI PHẢI GIỮ:[^\n]*", topic)  # viết lại từ video khác: các bước sau không thấy topic, chỉ thấy tone
+    plan.update(chapters=chapters, beats=beats, tone=" ".join(x for x in (str(plan.get("tone") or ""), keep and keep[0]) if x))
     print("DÀN Ý:", json.dumps(plan, ensure_ascii=False), flush=True)
     base = {**{k: plan.get(k) for k in ("title", "genre", "style", "characters")}, "audio": True}
     told = mt.Told(c.get("name") or "" for c in plan["characters"] if isinstance(c, dict))

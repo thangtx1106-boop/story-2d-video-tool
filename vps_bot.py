@@ -40,6 +40,7 @@ import tiktok_post
 import tim_video
 import vps_web
 import facebook_post
+import giong_that
 import youtube_post
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -91,8 +92,10 @@ DEFAULT_OPTS = {"style": "2d", "voice": "auto", "length": "vua", "music": "auto"
                 "label": "", "label_pos": "tl", "nen": "que", "chu": False}  # nen: hình của truyện audio; chu: hiện phụ đề trên video nền của chủ máy; label: chữ ở góc video (số tập), ghi trong giao diện web
 STYLES = {"2d": "Hoạt hình 2D (như trước giờ)", "que": "Người que (AI chọn kiểu)", "b1": "Người que, nét vẽ tay (công sở, đời thường)",
           "b4": "Người que, hồi hộp (bí ẩn, rùng rợn)"}
-VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "nu": "Nữ (giọng cũ)",
-          "nam": "Nam (giọng cũ)"}
+VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam Quang Minh", "huuduc": "Nam Hữu Đức",
+          "nu": "Nữ (giọng cũ)", "nam": "Nam (giọng cũ)"}
+AUDIO_VOICES = {"auto": "Tự động", **{k: f"{'Nữ' if g == 'female' else 'Nam'} {name}" for k, (name, g) in giong_that.VOICES.items()},
+                "nu": VOICES["nu"], "nam": VOICES["nam"]}  # mục Audio có đủ giọng ZeroTTS
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
@@ -517,7 +520,7 @@ class Bot:
             text = ("Chọn tối đa 3 nhân vật, người chọn trước là nhân vật chính. Không chọn ai thì AI tự chọn."
                     if rows else "Chưa có nhân vật nào được lưu. Nhân vật mới sẽ tự được vẽ và lưu lại khi làm video.")
             return text, rows[:30] + ([[btn("Xem ảnh nhân vật", "anh")]] if rows else []) + [[btn("Xong", "back")]]
-        voice, music = btn(f"Giọng: {VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
+        voice, music = btn(f"Giọng: {AUDIO_VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
         if d["stage"] == "script":
             sc = d["script"]
             if o["voice"] == "auto":
@@ -716,11 +719,13 @@ class Bot:
         with self.cv:
             o = d["opts"]
             if act == "vo":
-                o["voice"] = after(VOICES, o["voice"])
+                o["voice"] = after(AUDIO_VOICES if o["length"] in AUDIO_LENGTHS else VOICES, o["voice"])
             elif act == "le":
                 d["menu"] = "length"
             elif act == "ld":
                 o["length"] = arg if arg in LENGTHS else o["length"]
+                if o["length"] in LENGTHS and o["voice"] not in VOICES:  # giọng chỉ có ở mục Audio
+                    o["voice"] = "auto"
                 d.pop("menu", None)
             elif act == "ph":
                 d["menu"] = "style"
@@ -1469,8 +1474,8 @@ class Bot:
         voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" else o["voice"]
         two = self.helper.paired
         at = " trên " + (where or "VPS") if two else ""
-        return {"VOICE": {"kimoanh": "nu", "quangminh": "nam"}.get(voice, voice),
-               "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
+        return {"VOICE": {"female": "nu", "male": "nam"}.get(giong_that.VOICES.get(voice, ("", ""))[1], voice),
+               "GIONG": voice if voice in giong_that.VOICES else "edge",
                "NEN": o["nen"] if script.get("audio") else "",
                "PHU_DE": "off" if o["nen"] == "cua_toi" and not o["chu"] else "",
                "CHAO": loi_chao.line(ASSETS) if script.get("audio") else "",
