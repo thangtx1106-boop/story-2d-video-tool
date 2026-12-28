@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 import requests
 
 import doi_thu
+import loi_chao
 import logo
 import khung_vien
 import nen_nau_an
@@ -241,7 +242,7 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j)} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "find": self.b.finder.status(),
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(),
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
@@ -436,7 +437,7 @@ class Web:
             raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
 
     def on_own(self, q: dict):
-        """Tải video nền từ link, xoá một video nền, đổi tên kênh hoặc logo của khung viền."""
+        """Tải video nền từ link, xoá một video nền, đổi tên kênh, logo của khung viền hoặc câu chào mở đầu."""
         what, assets = q.get("action"), self.vb.ASSETS
         if what == "link":
             try:
@@ -449,6 +450,9 @@ class Web:
                 self.b.own.retry(str(q.get("id") or ""))
             except nen_nau_an.KitchenError as e:
                 raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
+            return
+        if what == "greeting":
+            loi_chao.save(assets, bool(q.get("on")), q.get("text") if isinstance(q.get("text"), str) else None)
             return
         if what == "name":
             khung_vien.save_name(assets, q.get("name"))

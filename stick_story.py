@@ -19,6 +19,7 @@ from pathlib import Path
 import app
 import audio_story
 import khung_vien
+import loi_chao
 import nen_nau_an
 
 STYLES = {"b1": "nét vẽ tay tối giản trên giấy trắng, hợp chuyện công sở, đời thường, hài",
@@ -318,7 +319,7 @@ class Shot:
         want = [re.sub(r"\W", "", w).lower() for w in sc.get("highlight", "").split()]
         at = next((k for k in range(len(toks)) if want and toks[k:k + len(want)] == want), None)
         self.cue = self.words[min(at, len(self.words) - 1)][1] if at is not None and self.words else .35
-        extra = (audio_story.GAP if audio else .12) + (1.2 if part > 1 else 0) + (.45 if sc["emotion"] in ("shock", "scared") else 0) + (.5 if "fall" in sc.get("poses", {}).values() else 0)
+        extra = (audio_story.GAP if audio else .12) + (1.2 if part > 1 else 0) + (.5 if sc.get("greeting") else 0) + (.45 if sc["emotion"] in ("shock", "scared") else 0) + (.5 if "fall" in sc.get("poses", {}).values() else 0)
         need = self.cue + (1.1 if sc.get("sound") in ("knock", "ring", "scream", "boom") else .7)
         self.frames = round(max(end + extra + (.9 if last else 0), need) * self.fps)
         self.dur = self.frames / self.fps
@@ -728,7 +729,7 @@ def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = Tru
 def run_job(job: dict, data: dict, started: float) -> dict:
     """Làm video từ kịch bản đã duyệt rồi gửi Telegram. Gọi từ app.run_story_job."""
     token, chat = job.get("telegram_bot_token", ""), job.get("telegram_chat_id", "")
-    story = normalize(data)
+    story = loi_chao.add(normalize(data), job.get("chao", ""))
     nen, notes = None, []
     if story.get("audio") and job.get("nen") in nen_nau_an.KINDS:
         nen = nen_nau_an.library(app.ASSETS_DIR, job["nen"])

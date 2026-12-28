@@ -28,6 +28,7 @@ from pathlib import Path
 import requests
 
 import doi_thu
+import loi_chao
 import logo
 import may_phu
 import nen_nau_an
@@ -1402,6 +1403,7 @@ class Bot:
                "GIONG": voice if voice in ("kimoanh", "quangminh") else "edge",
                "NEN": o["nen"] if script.get("audio") else "",
                "PHU_DE": "off" if o["nen"] == "cua_toi" and not o["chu"] else "",
+               "CHAO": loi_chao.line(ASSETS) if script.get("audio") else "",
                "MUSIC": "off" if o["music"] == "off" else "on", "MUSIC_PICK": o["music"],
                "LABEL": o["label"], "LABEL_POS": o["label_pos"], "CHAR_IDS": ",".join(o["chars"]), "QUIET_START": "1",
                "START_MSG": f"Bắt đầu làm video \"{script['title']}\"{at}. " + (
