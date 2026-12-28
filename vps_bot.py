@@ -297,7 +297,8 @@ class Bot:
         self.reader = doi_thu.Reader(DATA, read_json, write_json)
         self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
         self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, lambda: self.nen_sample("nau_an"))
-        self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done)
+        self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done,
+                                       lambda name, why: self.say(f"Chưa thêm được video nền \"{name}\": {why}."))
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -1450,7 +1451,7 @@ class Bot:
     def ask_clip(self, f: dict):
         """Video gửi vào chat: hỏi có lưu làm nền truyện audio không."""
         if (f.get("file_size") or 0) > 20 * 1024 * 1024:
-            self.say("Video quá 20 MB, Telegram không cho bot tải. Bạn mở app, mục Audio, bấm Thêm video để đưa lên nhé, ở đó nhận tới 2 GB.")
+            self.say("Video quá 20 MB, Telegram không cho bot tải. Bạn mở app, mục Audio, bấm Thêm video hoặc dán link Google Drive nhé, ở đó nhận tới 2 GB.")
             return
         self.seq += 1
         n = str(self.seq)

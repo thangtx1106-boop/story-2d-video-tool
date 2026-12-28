@@ -376,8 +376,8 @@ class Web:
     def need_kitchen(self, opts: dict, audio: bool):
         """Chọn nền quay thật mà máy chưa có đoạn nào thì báo trước, đừng để làm mấy tiếng rồi mới biết."""
         if audio and opts.get("nen") == "cua_toi" and not (o := self.b.own.status())["ready"]:
-            raise Bad("Máy đang cắt video nền của bạn, chờ vài phút rồi bấm lại nhé." if o["busy"] else
-                      f"Cần ít nhất {o['need']} giây video nền. Bạn bấm Thêm video ở mục Audio, hoặc chọn kiểu hình khác.", 409)
+            raise Bad("Máy đang tải hoặc cắt video nền của bạn, chờ vài phút rồi bấm lại nhé." if o["busy"] else
+                      f"Cần ít nhất {o['need']} giây video nền. Bạn thêm video ở mục Audio, hoặc chọn kiểu hình khác.", 409)
         k = self.b.kitchen.status()
         if audio and opts.get("nen") == "nau_an" and not k["ready"]:
             raise Bad(f"Máy đang tải các đoạn nấu ăn ({k['have']}/{nen_nau_an.READY}), chờ vài phút rồi bấm lại nhé." if k["busy"] else
@@ -399,8 +399,14 @@ class Web:
             raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 
     def on_own(self, q: dict):
-        """Xoá một video nền của chủ máy, đổi tên kênh hoặc logo của khung viền."""
+        """Tải video nền từ link, xoá một video nền, đổi tên kênh hoặc logo của khung viền."""
         what, assets = q.get("action"), self.vb.ASSETS
+        if what == "link":
+            try:
+                self.b.own.add_link(str(q.get("url") or "")[:2000])
+            except nen_nau_an.KitchenError as e:
+                raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
+            return
         if what == "name":
             khung_vien.save_name(assets, q.get("name"))
             return
