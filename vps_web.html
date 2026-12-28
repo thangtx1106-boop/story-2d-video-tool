@@ -5,7 +5,7 @@
 <script src="tg.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#0f1115;--card:#1a1d24;--in:#11141a;--line:#2b303b;--txt:#e8eaf0;--mut:#9aa3b2;--acc:#ff3b6b;--on:#2a1620}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-inset-bottom))}
 [hidden]{display:none!important}
@@ -16,12 +16,15 @@ textarea,select,input{width:100%;background:var(--in);color:var(--txt);border:1p
 textarea{min-height:110px;resize:vertical;display:block}textarea.s{min-height:76px}
 textarea:focus,select:focus,input:focus{outline:0;border-color:var(--acc)}
 button{font:inherit;color:var(--txt);background:var(--in);border:1px solid var(--line);border-radius:12px;padding:11px 8px;min-height:46px;cursor:pointer}
-button:active{opacity:.7}button:disabled{opacity:.5}
+button,summary{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}button img{pointer-events:none}
+button:active,summary:active{opacity:.55}button:active{transform:scale(.97)}button:disabled{opacity:.5}
+button.wait{position:relative;color:transparent}button.wait>*{opacity:.35}
+button.wait::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;border:2px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:r .8s linear infinite}
 button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .on{border-color:var(--acc);background:var(--on);color:#fff;font-weight:600}
 .pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;width:100%;min-height:52px}
 .sec{background:#2b303b;border-color:#2b303b}
-.link{background:none;border:0;color:var(--mut);min-height:40px;padding:8px}
+.link{background:none;border:0;color:var(--mut);min-height:44px;padding:8px}
 .g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
 .seg button{font-size:14px}.seg small{display:block;color:var(--mut);font-weight:400;font-size:12px}
 .act{margin-top:14px}
@@ -40,19 +43,20 @@ li.ch{font-weight:700;color:#ffb3c5}.who{color:#ffb3c5}
 .warn{color:#ffb86b;font-size:14px;margin:8px 0}
 .busy{display:flex;gap:10px;align-items:center;color:var(--mut);font-size:15px;margin-top:8px}
 .busy::before{content:"";width:16px;height:16px;flex:none;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:r 1s linear infinite}
-@keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.busy::before{animation-duration:4s}}
-video{width:100%;max-height:62vh;background:#000;border-radius:12px;display:block;margin:8px 0}
+@keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){button:active{transform:none}.busy::before,button.wait::after{animation-duration:4s}}
+video{width:100%;aspect-ratio:9/16;max-height:62vh;background:#000;border-radius:12px;display:block;margin:8px 0}
+video.wide{aspect-ratio:16/9}
 .empty{text-align:center;color:var(--mut);padding:36px 12px}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:2}
 nav button{flex:1 1 auto;padding:11px 2px;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
 nav b{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px;margin-left:5px}
-#toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:488px;background:#fff;color:#111;border-radius:12px;padding:12px 14px;font-size:15px;z-index:3}
-details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:488px;background:#fff;color:#111;border-radius:12px;padding:12px 14px;font-size:15px;z-index:3;pointer-events:none}
+details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
 .own{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}
 .own img,.own>i{width:64px;height:48px;border-radius:8px;object-fit:cover;background:var(--in)}.own b{display:block;font-size:15px;overflow-wrap:anywhere}.own small{color:var(--mut);font-size:13px;margin:0}.own small.warn{color:#ffb86b}
 #found{max-height:72vh;overflow-y:auto}
-.found{display:grid;grid-template-columns:112px 1fr;gap:8px 10px;border-top:1px solid var(--line);padding:10px 0;margin-top:8px}.found video{grid-column:1/3;margin:0}
-.found .pic{padding:0;min-height:0;height:72px;overflow:hidden}.found .pic img{width:100%;height:100%;object-fit:cover;display:block}.found b{display:block;font-size:15px;overflow-wrap:anywhere}.found small{color:var(--mut);font-size:13px}.found .g button{min-height:42px;padding:8px 4px;font-size:14px}
+.found{display:grid;grid-template-columns:112px 1fr;gap:8px 10px;border-top:1px solid var(--line);padding:10px 0;margin-top:8px}.found video{grid-column:1/3;margin:0;aspect-ratio:16/9}
+.found .pic{padding:0;min-height:0;height:72px;overflow:hidden}.found .pic img{width:100%;height:100%;object-fit:cover;display:block}.found b{display:block;font-size:15px;overflow-wrap:anywhere}.found small{color:var(--mut);font-size:13px}.found .g button{min-height:44px;padding:8px 4px;font-size:14px}
 .up{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:14px;margin-top:10px;overflow-wrap:anywhere}.up progress{grid-column:1/3;width:100%;height:8px;accent-color:var(--acc)}
 #src summary,#a-src summary{color:var(--txt);font-size:15px;font-weight:600}
 </style></head><body>
@@ -124,7 +128,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:10px 0 2p
   </section>
   <section id="p-stories" hidden>
     <h1>Truyện nhiều tập</h1><p class="sub">Mỗi truyện được nhớ cốt truyện, nhân vật và các tập đã làm. Tập sau viết theo đúng những gì ghi ở đây.</p>
-    <details class="card" id="s-new"><summary style="padding:0;color:var(--txt);font-size:16px;font-weight:600">+ Truyện mới</summary>
+    <details class="card" id="s-new"><summary style="padding:14px;margin:-14px;color:var(--txt);font-size:16px;font-weight:600">+ Truyện mới</summary>
       <label class="lb" for="s-name" style="margin-top:14px">Tên truyện</label><input id="s-name" maxlength="60" placeholder="VD: Người mẹ ở tầng 14">
       <label class="lb" for="s-plot">Cốt truyện</label><textarea id="s-plot" maxlength="4000" placeholder="Nhân vật chính là ai, muốn gì, bí mật lớn là gì, truyện sẽ kết ra sao..."></textarea>
       <details><summary>Đã làm vài tập rồi?</summary>
@@ -155,12 +159,12 @@ function h(tag,at,...kids){
   for(const k in at||{}){const v=at[k]; if(k.startsWith("on"))e[k]=v; else if(v===true)e.setAttribute(k,""); else if(v!==false&&v!=null)e.setAttribute(k,v)}
   e.append(...kids.flat().filter(x=>x!=null&&x!==false)); return e;
 }
-let S=null,OPTS=null,V="",TOKEN="",tab="new",busy=false,timer=0,fails=0,toastT=0;
+let S=null,OPTS=null,V="",TOKEN="",tab="new",timer=0,fails=0,toastT=0;
 const EDIT={};   // chữ đang gõ dở ở ô sửa của từng kịch bản
 const LABEL={};  // chữ ở góc video vừa gõ của từng kịch bản, gửi kèm thao tác kế tiếp
 
 function toast(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$("toast").hidden=true,Math.max(4000,t.length*60))}
-function ask(t){return new Promise(ok=>{if(has("6.2"))tg.showConfirm(t,ok);else ok(confirm(t))})}
+function ask(t){return new Promise(ok=>{try{if(has("6.2"))tg.showConfirm(t,ok);else ok(confirm(t))}catch(e){ok(false)}})}
 function money(n){return String(n).replace(/\B(?=(\d{3})+$)/g,".")+"đ"}
 
 function initData(){
@@ -168,41 +172,81 @@ function initData(){
   const d=new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
   try{if(d)sessionStorage.setItem("init",d);return d||sessionStorage.getItem("init")||""}catch(e){return d||""}
 }
-async function post(path,body){
-  let r;
-  try{r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-Session":TOKEN},body:JSON.stringify(body)})}
+async function post(path,body,wait=120){
+  let r;const stop=new AbortController(),t=setTimeout(()=>stop.abort(),wait*1000);
+  try{r=await fetch(path,{signal:stop.signal,method:"POST",headers:{"Content-Type":"application/json","X-Session":TOKEN},body:JSON.stringify(body)})}
   catch(e){throw new Error("Mất kết nối. Nếu lâu không lại được, bạn đóng app rồi bấm \"Mở app\" lần nữa.")}
+  finally{clearTimeout(t)}
   let j; try{j=await r.json()}catch(e){throw new Error("Địa chỉ đã đổi, bạn đóng app rồi bấm \"Mở app\" lần nữa.")}
   if(!r.ok)throw Object.assign(new Error(j.error||"Có lỗi"),{code:r.status});
   return j;
 }
 async function login(){TOKEN=(await post("api/login",{init:initData()})).token}
-async function api(path,body){
-  try{return await post(path,body)}
-  catch(e){if(e.code!==401)throw e; await login(); return post(path,body)}
+async function api(path,body,wait){
+  try{return await post(path,body,wait)}
+  catch(e){if(e.code!==401)throw e; await login(); return post(path,body,wait)}
 }
 async function refresh(){
   clearTimeout(timer);
   if(document.hidden)return;
-  try{if(!busy)take(await api("api/state",{v:V}));fails=0}
+  try{if(!OPS.length){const g=gen,st=await api("api/state",{v:V},20);if(g===gen)take(st)}fails=0}  // vừa bấm gì trong lúc chờ thì bản này đã cũ
   catch(e){if(++fails===3)toast(e.message)}
   const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.own.busy||S.find.busy||S.videos.some(v=>v.cover.busy||v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
-function take(st){if(st.v===V)return;if(!st.opts)return;V=st.v;S=st;OPTS=OPTS||S.opts;draw()}
-async function act(path,body,done){
-  if(busy)return; busy=true; document.body.style.pointerEvents="none";
-  try{take(await api(path,body));if(done)done();try{tg.HapticFeedback.impactOccurred("light")}catch(e){}}
-  catch(e){toast(e.message)}
-  finally{busy=false;document.body.style.pointerEvents="";refresh()}
+function take(st){
+  if(st.v===V||!st.opts)return;
+  V=st.v;S=st;OPTS=OPTS||S.opts;
+  for(const o of OPS)for(const f of o.patches){f(S);V=""}
+  redraw();
 }
+// --- bấm nút. Mọi nút đáp lại ngay, không khoá màn hình trong lúc chờ máy trả lời.
+const OPS=[];    // các lần bấm đang gửi, gửi lần lượt
+let gen=0,TAP=null,FROM=null;
+// patch: sửa S cho màn hình đổi ngay, máy trả lời sau; máy từ chối thì lần hỏi kế tiếp trả lại như cũ.
+// Không có patch thì nút vừa bấm hiện vòng xoay, và mục đó không nhận thêm thao tác cho tới khi xong.
+function act(path,body,done,patch){
+  const scope=path+"|"+(body.n||body.id||"");
+  if(OPS.some(o=>o.scope===scope&&!o.patches.length))return;
+  gen++;
+  if(patch){
+    patch(S);V="";draw();
+    const o=OPS.find((o,i)=>i&&o.scope===scope);  // chưa gửi thì gộp luôn vào
+    if(o){Object.assign(o.body,body);o.patches.push(patch);return}
+  }
+  const btn=patch?null:TAP;
+  if(btn){btn.classList.add("wait");btn.setAttribute("aria-busy","true")}
+  OPS.push({path,body,done,btn,scope,tab,patches:patch?[patch]:[]});
+  if(OPS.length===1)pump();
+}
+async function pump(){
+  while(OPS.length){
+    const o=OPS[0];let st,err;
+    try{st=await api(o.path,o.body)}catch(e){err=e}
+    OPS.shift();
+    if(o.btn){o.btn.classList.remove("wait");o.btn.removeAttribute("aria-busy")}
+    if(err){V="";toast(err.message);continue}
+    take(st);
+    FROM=o.tab;try{if(o.done)o.done()}catch(e){console.error(e)}finally{FROM=null}
+  }
+  refresh();
+}
+// Đang chạm màn hình thì chưa vẽ lại: nút bị thay giữa chừng là lần bấm đó mất.
+let touched=0,later=0;
+function redraw(){clearTimeout(later);later=0;const w=touched-Date.now();if(w>0)later=setTimeout(redraw,w);else draw()}
+document.addEventListener("touchstart",()=>{touched=Date.now()+3000},{passive:true});  // có hàm này iPhone mới hiện nút đang được nhấn
+for(const k of ["touchend","touchcancel"])document.addEventListener(k,()=>{touched=Date.now()+350;if(later)redraw()},{passive:true});
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button,summary");if(!b)return;
+  TAP=b.tagName==="BUTTON"?b:null;try{tg.HapticFeedback.impactOccurred("light")}catch(e){}
+},true);
 
 // --- các lựa chọn, dùng chung cho ô tạo mới và từng kịch bản
 function seg(list,value,pick,cls){
   return h("div",{class:"g seg "+cls},list.map(([v,name])=>{
     const m=/^(.*?)\s*\((.*)\)$/.exec(name);
-    return h("button",{type:"button",class:v===value&&"on","aria-pressed":String(v===value),onclick:()=>pick(v)},m?m[1]:name,m&&h("small",{},m[2]))}));
+    return h("button",{type:"button",class:v===value&&"on","aria-pressed":String(v===value),onclick:()=>v!==value&&pick(v)},m?m[1]:name,m&&h("small",{},m[2]))}));
 }
 function optsUI(o,change,parts,auto){
   const out=[],lb=t=>out.push(h("span",{class:"lb"},t)),set=x=>change(Object.assign({},o,x));
@@ -283,14 +327,14 @@ function list(box,items,make,empty){
   for(const [key,data] of items){
     const js=JSON.stringify(data),was=old.get(key);
     const el=was&&was.js===js?was.el:make(data);
-    if(was&&was.el!==el){const a=was.el.querySelector("ol"),b=el.querySelector("ol");if(a&&b)el._scroll=[b,a.scrollTop]}
+    if(was&&was.el!==el){const a=was.el.querySelectorAll("ol,.chs"),b=el.querySelectorAll("ol,.chs");el._scroll=[...b].map((x,i)=>a[i]&&[x,a[i].scrollTop,a[i].scrollLeft]).filter(Boolean)}
     now.set(key,{js,el});els.push(el)}
   if(!els.length&&empty)els.push(h("div",{class:"empty"},empty));
   box._k=now;
   if(els.length!==box.children.length||els.some((e,i)=>box.children[i]!==e)){
     const keep=new Set(els);[...box.children].forEach(c=>keep.has(c)||c.remove());
     els.forEach((e,i)=>{if(box.children[i]!==e)box.insertBefore(e,box.children[i]||null)})}
-  els.forEach(e=>{if(e._scroll){e._scroll[0].scrollTop=e._scroll[1];delete e._scroll}});
+  els.forEach(e=>{if(e._scroll){for(const [x,top,left] of e._scroll){x.scrollTop=top;x.scrollLeft=left}delete e._scroll}});
 }
 // --- viết lại từ video YouTube của kênh khác, dùng ở mục Tạo mới và mục Audio
 const SRC={};   // chữ trong hai ô, theo mục: {link, text, mode}
@@ -323,7 +367,7 @@ const BUSY={ideas:"Đang nghĩ ý tưởng, khoảng 1-2 phút...",edit:"Đang s
 function draftCard(d){
   const mine=o=>d.n in LABEL?Object.assign({},o,{label:LABEL[d.n]}):o;
   const go=(action,arg,done)=>act("api/draft",{n:d.n,action,arg,opts:d.n in LABEL?mine(d.opts):undefined},done);
-  const setOpts=o=>act("api/draft",{n:d.n,action:"opts",opts:mine(o)});
+  const setOpts=o=>act("api/draft",{n:d.n,action:"opts",opts:mine(o)},null,s=>{const x=s.drafts.find(x=>x.n===d.n);if(x)x.opts=mine(o)});
   // lưu ngầm, không dựng lại thẻ ngay: người dùng có thể đang bấm một nút trên thẻ
   const label=()=>labelUI(mine(d.opts),v=>{LABEL[d.n]=v},()=>post("api/draft",{n:d.n,action:"opts",opts:mine(d.opts)}).catch(()=>{}),
     v=>setOpts(Object.assign({},d.opts,{label_pos:v})));
@@ -427,16 +471,17 @@ function outside(url){try{if(tg&&tg.initData)return tg.openLink(url,{try_browser
 // giờ gợi ý sẵn trong ô chọn: 19:00 gần nhất theo giờ Việt Nam
 function evening(){const d=new Date(Date.now()+8*36e5);if(d.getUTCHours()>=19)d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)+"T19:00"}
 function vnTime(at){return new Date(at*1000).toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"})}
+function addTime(x,typed,go){const t=typed.time;delete typed.time;go("opts",{times:[...new Set([...x.times,t])].sort()})}
 function ytCard(y){
-  const go=(action,more,done)=>act("api/youtube",{action,...more},done),c=h("div");
+  const go=(action,more,done)=>act("api/youtube",{action,...more},done,action==="opts"&&(s=>Object.assign(s.youtube,more))),c=h("div");
   const opts=[h("span",{class:"lb"},"Khi làm xong video"),seg([[false,"Mình tự chọn giờ"],[true,"Tự đăng"]],y.auto,v=>go("opts",{auto:v}),"g2"),
     h("span",{class:"lb"},"Ai xem được"),seg(Object.entries(y.choices),y.privacy,v=>go("opts",{privacy:v}),"g3"),
     !y.auto&&h("p",{class:"hint"},"Video xong nằm ở danh sách dưới đây. Bạn chọn ngày giờ rồi bấm Hẹn giờ này, tới giờ YouTube tự công khai."),
     y.auto&&y.privacy==="public"&&[h("span",{class:"lb"},"Giờ công khai"),seg([[false,"Công khai ngay"],[true,"Hẹn giờ hằng ngày"]],y.schedule,v=>go("opts",{schedule:v}),"g2"),
       y.schedule&&h("div",{},h("span",{class:"lb"},"Khung giờ (giờ Việt Nam), chạm để bỏ"),h("div",{class:"g g3"},y.times.map(t=>h("button",{type:"button","aria-label":"Bỏ khung "+t,onclick:()=>go("opts",{times:y.times.filter(x=>x!==t)})},t+" ✕"))),
         h("div",{class:"g",style:"grid-template-columns:1fr auto;margin-top:8px"},h("input",{type:"time","aria-label":"Khung giờ mới",value:YT.time,oninput:e=>YT.time=e.target.value}),
-          h("button",{class:"sec",onclick:()=>YT.time?go("opts",{times:[...y.times,YT.time]},()=>{delete YT.time}):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
-        h("p",{class:"hint"},`Mỗi khung giờ công khai một video. Khung trống kế tiếp: ${vnTime(y.next)}.`))].filter(Boolean),
+          h("button",{class:"sec",onclick:()=>YT.time?addTime(y,YT,go):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
+        h("p",{class:"hint"},"Mỗi khung giờ công khai một video."+(y.next?` Khung trống kế tiếp: ${vnTime(y.next)}.`:"")))].filter(Boolean),
     h("p",{class:"hint"},"Đăng kèm tiêu đề và hashtag. Mô tả và Đối tượng người xem để trống.")].flat().filter(Boolean);
   if(y.on){c.append(h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"YouTube: "+y.channel),
       h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối kênh này? Video đã đăng vẫn còn trên YouTube."))go("disconnect")}},"Ngắt")),opts));return c}
@@ -472,14 +517,14 @@ function ytButton(v){
 // --- TikTok, đăng qua Buffer
 const TT={};
 function ttCard(t){
-  const go=(action,more,done)=>act("api/tiktok",{action,...more},done),p=x=>h("p",{class:"hint"},x);
+  const go=(action,more,done)=>act("api/tiktok",{action,...more},done,action==="opts"&&(s=>Object.assign(s.tiktok,more))),p=x=>h("p",{class:"hint"},x);
   if(t.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"TikTok: "+t.channel),
       h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối TikTok? Video đã hẹn giờ vẫn nằm trong Buffer và vẫn sẽ đăng."))go("disconnect")}},"Ngắt")),
     h("span",{class:"lb"},"Khi làm xong video"),seg([[false,"Mình tự chọn giờ"],[true,"Tự đăng"]],t.auto,v=>go("opts",{auto:v}),"g2"),
     t.auto&&[h("span",{class:"lb"},"Khung giờ (giờ Việt Nam), chạm để bỏ"),h("div",{class:"g g3"},t.times.map(x=>h("button",{type:"button","aria-label":"Bỏ khung "+x,onclick:()=>go("opts",{times:t.times.filter(y=>y!==x)})},x+" ✕"))),
       h("div",{class:"g",style:"grid-template-columns:1fr auto;margin-top:8px"},h("input",{type:"time","aria-label":"Khung giờ đăng TikTok mới",value:TT.time,oninput:e=>TT.time=e.target.value}),
-        h("button",{class:"sec",onclick:()=>TT.time?go("opts",{times:[...t.times,TT.time]},()=>{delete TT.time}):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
-      p(t.next?`Mỗi khung giờ đăng một video. Khung trống kế tiếp: ${vnTime(t.next)}.`:"Chưa đặt khung giờ nào thì video xong là đăng ngay.")],
+        h("button",{class:"sec",onclick:()=>TT.time?addTime(t,TT,go):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
+      p(t.next?`Mỗi khung giờ đăng một video. Khung trống kế tiếp: ${vnTime(t.next)}.`:t.times.length?"Mỗi khung giờ đăng một video.":"Chưa đặt khung giờ nào thì video xong là đăng ngay.")],
     h("span",{class:"lb"},"Nhãn nội dung do AI tạo"),seg([[false,"Không gắn"],[true,"Gắn nhãn"]],t.ai,v=>go("opts",{ai:v}),"g2"),
     p("Đăng công khai kèm mô tả và hashtag. Gói Buffer miễn phí giữ được 10 video chờ giờ cùng lúc."));
   const open=(x,url)=>h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(url)},x),h("button",{onclick:()=>copy(url)},"Chép link"));
@@ -512,7 +557,7 @@ function fbCard(f){
   const go=(action,more,done)=>act("api/facebook",{action,...more},done),c=h("div"),p=t=>h("p",{class:"hint"},t);
   if(f.on){c.append(h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Facebook: "+f.name),
       h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối Facebook? Video đã đăng vẫn còn trên Trang."))go("disconnect")}},"Ngắt")),
-    f.pages.length>1&&[h("span",{class:"lb"},"Đăng lên Trang nào"),h("div",{class:"g"},f.pages.map(([id,name])=>h("button",{type:"button",class:id===f.page&&"on","aria-pressed":String(id===f.page),onclick:()=>go("page",{id})},name)))],
+    f.pages.length>1&&[h("span",{class:"lb"},"Đăng lên Trang nào"),h("div",{class:"g"},f.pages.map(([id,name])=>h("button",{type:"button",class:id===f.page&&"on","aria-pressed":String(id===f.page),onclick:()=>id!==f.page&&act("api/facebook",{action:"page",id},null,s=>Object.assign(s.facebook,{page:id,name}))},name)))],
     f.until>0&&h("p",{class:"warn"},`Quyền đăng hết hạn lúc ${vnTime(f.until)}, khi đó bạn kết nối lại nhé.`),
     p("Đăng kèm mô tả và hashtag. Video tới 90 giây lên Reels, dài hơn thì lên dạng video.")));return c}
   const inp=(k,label,hint)=>{const e=h("input",{"aria-label":label,placeholder:hint,autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>FB[k]=e.target.value});e.value=FB[k]||"";return [h("span",{class:"lb"},label),e]};
@@ -548,24 +593,31 @@ function fbButton(v){
 }
 function longHint(v){
   if(!v.audio||["done","up"].includes(v.yt.state))return null;
-  return h("p",{class:"hint"},"YouTube chỉ nhận video dài hơn 15 phút khi kênh đã xác minh số điện thoại. ",h("button",{class:"link",style:"padding:0;min-height:0;text-decoration:underline",onclick:()=>outside("https://www.youtube.com/verify")},"Xác minh kênh"));
+  return h("p",{class:"hint"},"YouTube chỉ nhận video dài hơn 15 phút khi kênh đã xác minh số điện thoại. ",h("button",{class:"link",style:"padding:11px 6px;margin:-11px -6px;text-decoration:underline",onclick:()=>outside("https://www.youtube.com/verify")},"Xác minh kênh"));
 }
 function coverBox(v){
   const c=v.cover,y=v.yt,css="width:100%;margin-top:8px";
   if(!v.audio)return null;
   const make=async()=>{if(await ask(`Máy vẽ một ảnh bìa ${c.id?"mới thay ảnh này":"cho video này"}, tốn khoảng ${money(S.price)}. Vẽ nhé?`))act("api/video",{action:"cover",id:v.id})};
   return h("div",{},h("span",{class:"lb",style:"margin-top:12px"},"Ảnh bìa YouTube"),
-    c.img&&h("img",{src:c.img,alt:"Ảnh bìa của "+v.title,style:"width:100%;border-radius:10px;display:block"}),
+    c.img&&h("img",{src:c.img,alt:"Ảnh bìa của "+v.title,style:"width:100%;aspect-ratio:16/9;border-radius:10px;display:block"}),
     c.busy?h("div",{class:"busy"},"Đang vẽ ảnh bìa, vài phút nữa xong"):h("div",{},c.error&&h("p",{class:"warn"},`Lần vẽ gần nhất: ${c.error}.`),
       h("button",{class:"sec",style:css,onclick:make},c.id?"Vẽ lại ảnh bìa":"Vẽ ảnh bìa")),
     y.cover_error&&h("p",{class:"warn"},`Chưa gắn được lên YouTube: ${y.cover_error}.`),
     c.id&&!c.busy&&y.state==="done"&&(y.cover===c.id?h("p",{class:"hint"},"Ảnh này đã gắn vào video trên YouTube."):
       h("button",{class:"sec",style:css,onclick:()=>act("api/youtube",{action:"cover",id:v.id},()=>toast("Đã gắn ảnh bìa."))},"Gắn ảnh bìa này lên YouTube")));
 }
+const VID=new Map();  // mã video: phần tử đang có, để dựng lại thẻ không phải tải lại
+const near=new IntersectionObserver(all=>{for(const x of all)if(x.isIntersecting){near.unobserve(x.target);x.target.preload="metadata";x.target.src=x.target.dataset.src}},{rootMargin:"400px"});
+function player(v){
+  const src=v.src+"#t=0.5";let e=VID.get(v.id);
+  if(!e||e.dataset.src!==src){e=h("video",{class:v.audio&&"wide","data-src":src,controls:true,playsinline:true,preload:"none"});near.observe(e);VID.set(v.id,e)}
+  return e;
+}
 function videoCard(v){
   const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
-    h("video",{src:v.src+"#t=0.5",controls:true,playsinline:true,preload:"metadata"}),
+    player(v),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
     p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),coverBox(v),longHint(v),ytButton(v),fbButton(v),!v.audio&&ttButton(v),
     h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
@@ -583,21 +635,29 @@ function draw(){
   drawOnce();
   list($("job"),[...S.jobs.map(j=>["job"+j.started,j]),...S.queue.map((q,i)=>["q"+q.id,{...q,i}])],x=>x.started?jobCard(x):
     h("div",{class:"card top"},h("span",{},`Chờ tới lượt ${x.i+1}: ${x.title}${x.note?". "+x.note:""}`),h("button",{class:"link",onclick:()=>act("api/job",{action:"unqueue",id:x.id})},"Bỏ ra")));
+  const n=document.querySelectorAll("nav b");
+  [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
+  TABS[tab]();
+}
+const TABS={new(){
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));
+},stories(){
   list($("stories"),S.stories.map(s=>[s.id,s]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");
+},drafts(){
   list($("drafts"),S.drafts.map(d=>[d.n,d]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
+},videos(){
   list($("yt"),[["yt",S.youtube]],ytCard);
   list($("fb"),[["fb",S.facebook]],fbCard);
   list($("tt"),[["tt",S.tiktok]],ttCard);
+  const y=S.youtube,f=S.facebook,t=S.tiktok;  // chỉ những gì thẻ video dùng tới
+  list($("videos"),S.videos.map(v=>[v.id,{...v,in:[y.on,y.channel,y.auto,y.privacy,y.next,f.on,f.name,t.on,t.channel]}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+},audio(){
   list($("kitchen"),[["k",S.kitchen]],kitchenCard);
   drawFind(S.find);
   drawFrame(S.own.frame);
   list($("own"),S.own.list.map(v=>[v.id,v]),ownRow);
-  list($("videos"),S.videos.map(v=>[v.id,{...v,y:S.youtube,f:S.facebook,t:S.tiktok}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
-  const n=document.querySelectorAll("nav b");
-  [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
-}
+}};
 let AOPTS=null,KKEY="";
 function kitchenCard(k){
   const go=(action,more,done)=>act("api/kitchen",{action,...more},done),p=x=>h("p",{class:"hint"},x);
@@ -743,8 +803,9 @@ let optKey="",srcDrawn=false;
 function drawOnce(){if(!srcDrawn){srcDrawn=true;drawSource("src","new");drawSource("a-src","audio")}
   const k=JSON.stringify([S.chars,S.musics,S.bgs,S.kitchen.have,S.kitchen.ready,S.kitchen.on,S.own.have,S.own.ready,S.own.busy]);if(k!==optKey){optKey=k;drawOpts();drawAudio()}}
 function show(p){
+  if(FROM&&FROM!==tab)return;  // máy trả lời xong thì chủ máy đã sang mục khác: để yên
   tab=p;for(const b of document.querySelectorAll("nav button")){const on=b.dataset.p===p;b.setAttribute("aria-selected",String(on));$("p-"+b.dataset.p).hidden=!on}
-  scrollTo(0,0);
+  TABS[p]();scrollTo(0,0);
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.p));
 function create(action){

@@ -6,6 +6,7 @@
   TELEGRAM_CHAT_ID (login bên dưới). Ảnh và video dùng link có chữ ký riêng, có hạn.
 """
 import base64
+import gzip
 import hashlib
 import hmac
 import io
@@ -78,6 +79,7 @@ class Web:
         self.url, self.error = "", "đang bật, chờ khoảng một phút"
         self.sdk = b""
         self.port = 0
+        self.infos = {}                  # thông tin video đã đọc: {tên: (dấu của file, thông tin)}, khỏi đọc lại mỗi lần hỏi
         self.lib = []                    # việc thêm vào kho đang chạy hoặc bị lỗi: [{id, kind, name, error}]
         self.lib_lock = threading.Lock()  # làm từng việc một cho nhẹ máy
 
@@ -121,17 +123,33 @@ class Web:
         return sorted(((k, m) for k, m in shots.items() if isinstance(m, dict) and m.get("own")),
                       key=lambda x: -x[1].get("created", 0))
 
+    def video_info(self, f: Path) -> dict | None:
+        """Phần trang cần trong file thông tin của một video. Chỉ đọc lại khi file đổi."""
+        try:
+            st = f.stat()
+        except OSError:
+            return None
+        mark, old = (st.st_mtime_ns, st.st_size), self.infos.get(f.stem)
+        if old and old[0] == mark:
+            return old[1]
+        info = self.vb.read_json(f, None)
+        if not info:
+            return None
+        script, post = info.get("script") or {}, info.get("post") or {}
+        if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
+            post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
+        out = {"title": info.get("title") or "Video", "created": info.get("created", 0), "post": post, "sid": info.get("sid"),
+               "script": bool(script), "audio": bool(script.get("audio"))}
+        self.infos[f.stem] = mark, out
+        return out
+
     def videos(self) -> list:
         out = []
         for f in sorted(self.vb.VIDEOS.glob("*.mp4"), reverse=True):
-            info = self.vb.read_json(f.with_suffix(".json"), None)
+            info = self.video_info(f.with_suffix(".json"))
             if info:  # chưa có file thông tin là chưa làm xong
-                post = info.get("post") or {}
-                if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
-                    post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
-                out.append({"id": f.stem, "title": info.get("title") or "Video", "created": info.get("created", 0),
-                            "mb": round(f.stat().st_size / 1048576, 1), "post": post,
-                            "sid": info["sid"] if info.get("sid") in self.b.stories else "", "script": bool(info.get("script")), "audio": bool((info.get("script") or {}).get("audio")),
+                out.append({**info, "id": f.stem, "mb": round(f.stat().st_size / 1048576, 1),
+                            "sid": info["sid"] if info["sid"] in self.b.stories else "",
                             "yt": self.b.youtube.status(f.stem), "cover": self.cover(f.stem),
                             "fb": self.b.facebook.status(f.stem),
                             "tk": self.b.tiktok.status(f.stem),
@@ -744,7 +762,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def json(self, data, code: int = 200):
-        self.reply(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+        body, head = json.dumps(data, ensure_ascii=False).encode(), {}
+        if len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):  # kịch bản dài: gửi qua mạng điện thoại nhanh hơn
+            body, head = gzip.compress(body, 1), {"Content_Encoding": "gzip"}
+        self.reply(code, body, "application/json; charset=utf-8", **head)
 
     def do_GET(self):
         u = urlsplit(self.path)
