@@ -599,7 +599,7 @@ def moods(shots: list, style: str) -> list:
     return out
 
 
-def mix(shots: list, audio: list, style: str, out: str, music_on: bool, pick: str, log=print):
+def mix(shots: list, audio: list, style: str, out: str, music_on: bool, pick: str, log=print, assets: str = ""):
     """Trộn giọng, nhạc, tiếng động. Làm theo từng đoạn nhạc nên video 20 phút cũng không tốn RAM."""
     import numpy as np
 
@@ -609,7 +609,7 @@ def mix(shots: list, audio: list, style: str, out: str, music_on: bool, pick: st
         return np.frombuffer(raw, np.int16).astype(np.float32) / 32768
 
     song = None
-    folder = Path(app.ASSETS_DIR, "music")
+    folder = Path(assets or app.ASSETS_DIR, "music")
     if music_on and pick.startswith("file:"):
         f = folder / Path(pick[5:]).name
         if f.exists():
@@ -670,10 +670,10 @@ def mix(shots: list, audio: list, style: str, out: str, music_on: bool, pick: st
     return out
 
 
-def make_audio(shots: list, audio: list, style: str, out: str, music_on: bool, pick: str) -> list:
+def make_audio(shots: list, audio: list, style: str, out: str, music_on: bool, pick: str, assets: str) -> list:
     """Chạy trong tiến trình riêng: trộn, chỉnh độ to, nén. Trả về các lời nhắn cho chủ máy."""
     notes, wav = [], out + ".wav"
-    mix(shots, audio, style, wav, music_on, pick, notes.append)
+    mix(shots, audio, style, wav, music_on, pick, notes.append, assets)
     app.run_ffmpeg(["-i", wav, "-af", "loudnorm=I=-15:TP=-1.5:LRA=11,aresample=44100,aformat=channel_layouts=stereo", "-c:a", "aac", "-b:a", "128k", out])
     os.remove(wav)
     return notes
@@ -727,7 +727,7 @@ def render(story: dict, wd: str, marks: list, images: dict, music_on: bool = Tru
     clips = []
     workers, m4a = app.parallel(4), os.path.join(wd, "mix.m4a")
     with ProcessPoolExecutor(max_workers=workers + 1) as ex:  # thêm một để trộn tiếng trong lúc dựng hình
-        sound_job = ex.submit(make_audio, shots, audio, story["style"], m4a, music_on, music_pick)
+        sound_job = ex.submit(make_audio, shots, audio, story["style"], m4a, music_on, music_pick, str(app.ASSETS_DIR))
         if vien:
             khung_vien.loop(*vien, os.path.join(wd, "vien"), nen_nau_an.FPS, ex, workers)
         app.progress(f"đang dựng hình 0/{len(jobs)} câu")

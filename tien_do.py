@@ -19,6 +19,9 @@ UNITS = {"giong": "câu", "hinh": "câu", "tieng": "câu", "xuat": "giây", "gui
 ORDER = ["hinh", "tieng", "xuat", "gui"]  # sau khi có giọng và ảnh thì làm lần lượt
 # Giây cho mỗi tiếng của lời kể (ảnh: cho mỗi 8 ảnh vẽ cùng lúc) khi máy chưa từng làm. Đoán dư, để % chạy nhanh dần chứ không đứng.
 GUESS = {"giong": .25, "giong:edge": .06, "anh": 75, "hinh": .2, "hinh:que": .15, "hinh:audio-que": .13, "hinh:2d": .4, "tieng": .03, "xuat": .02, "gui": .01, "gui:nen": .12}
+# Kiểu người que và truyện audio trộn tiếng ngay trong lúc dựng hình (stick_story.render), nên hai bước sau chỉ vài giây
+GUESS |= {f"{k}:{x}": v for x in ("b1", "b4", "que", "audio-que", "audio-nau_an", "audio-cua_toi") for k, v in (("tieng", .001), ("xuat", .002))}
+GUESS |= {"hinh:audio-nau_an": .12, "hinh:audio-cua_toi": .12}
 COUNTED = [(re.compile(r"Đã đọc (\d+)/(\d+) câu"), "giong"),
            (re.compile(r"TIENDO đang dựng hình (\d+)/(\d+)"), "hinh"),
            (re.compile(r"TIENDO đang trộn tiếng (\d+)/(\d+)"), "tieng"),
