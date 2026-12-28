@@ -1257,6 +1257,9 @@ class Bot:
                          new_chars=res["new_chars"])
                 if res.get("shared"):
                     d["note"] = f"Câu {', '.join(map(str, res['shared'][:15]))} còn giống lời video gốc, bạn nên sửa trước khi làm."
+                if res.get("dark_look"):
+                    d["note"] = (d.get("note", "") + " Bạn đang chọn kiểu Người que, hồi hộp nên hình sẽ tối như truyện rùng rợn. Truyện này không "
+                                 "thuộc loại đó, muốn hình sáng thì đổi Phong cách rồi viết lại.").strip()
             self.save()
         if d.get("web"):
             if res.get("ok") and d.get("auto"):

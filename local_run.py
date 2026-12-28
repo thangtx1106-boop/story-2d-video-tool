@@ -358,35 +358,53 @@ def check_long(job, length: str):
     return 0
 
 
-SAMPLE = """hôm đó là ngày thứ ba tôi đi làm ở siêu thị mini gần nhà ca đêm từ mười giờ tối tới sáu giờ sáng chị quản lý dặn đúng một câu
+SAMPLES = {"mau": """hôm đó là ngày thứ ba tôi đi làm ở siêu thị mini gần nhà ca đêm từ mười giờ tối tới sáu giờ sáng chị quản lý dặn đúng một câu
 em bán gì cũng được nhưng mà ba giờ sáng có bà cụ vào mua hộp sữa thì em không được lấy tiền tôi tưởng chị đùa ai ngờ đúng ba giờ thật
 cửa tự mở một bà cụ tóc bạc đi dép lê vào lấy đúng một hộp sữa rồi đặt lên quầy hai nghìn đồng tiền cũ tôi nhớ lời nên bảo bà cứ cầm về
 bà nhìn tôi rất lâu rồi hỏi con có thấy thằng Tuấn đâu không tôi nói con mới làm con không biết hôm sau tôi hỏi chị quản lý thì chị im lặng
 mãi mới nói Tuấn là con trai bà ngày xưa làm ca đêm ở đây có lần cướp vào nó giữ ngăn tiền không chịu đưa nên bị đâm trong ngăn tiền lúc đó
 có đúng hai trăm nghìn từ đó đêm nào bà cũng ra mua sữa cho con vì hồi xưa ca đêm nó hay đói tối hôm sau tôi mua sẵn hộp sữa để trên quầy
 ba giờ bà vào tôi nói anh Tuấn nhờ con gửi mẹ anh bảo mẹ về ngủ sớm bà cầm hộp sữa cười rồi khóc sáng ra chị quản lý mở camera cho tôi xem
-trong hình tôi đứng nói chuyện một mình cửa không hề mở nhưng mà hộp sữa trên quầy thì biến mất thật"""
+trong hình tôi đứng nói chuyện một mình cửa không hề mở nhưng mà hộp sữa trên quầy thì biến mất thật""",
+           "mau_gia_dinh": """ngày cưới mẹ chồng đưa cho tôi một cái phong bì bảo cứ cất đi đừng mở tôi mở ra thì thấy tờ giấy ghi nợ tám mươi triệu đứng tên chồng tôi
+tôi giận lắm nhưng nghĩ mới cưới nên im suốt hai năm mẹ chồng bắt tôi ghi từng nghìn tiền chợ mua mớ rau cũng phải hỏi chị chồng thì được cho tiền sửa nhà
+mua xe tôi hỏi sao mẹ thiên vị thế bà chỉ nói con dâu thì phải biết tính toán hôm con gái tôi ốm nằm viện tôi xin mẹ năm triệu bà bảo không có tôi bế con
+về nhà ngoại quyết định ly hôn chồng tôi đi theo xin lỗi mà tôi không nghe ba hôm sau chị chồng tới khóc nói mẹ nằm viện rồi mẹ giấu bệnh cả năm nay
+chị đưa tôi cuốn sổ tay của mẹ trong đó ghi từng đồng mẹ đi rửa bát thuê trả nợ cho chồng tôi trang cuối ghi còn hai triệu nữa là hết nợ rồi sang tên
+căn nhà cho con dâu vì nó là đứa biết giữ tiền tôi chạy vào viện nắm tay mẹ mẹ hỏi câu đầu tiên là con bé hết sốt chưa tôi khóc không nói được gì""",
+           "mau_hai": """anh Tèo công ty tôi nổi tiếng keo kiệt đi ăn chung lúc nào cũng quên ví sinh nhật sếp cả phòng góp mỗi người hai trăm anh ấy bảo để anh lo phần gói quà
+hôm đó anh mang tới một cái hộp to đùng ai cũng tưởng anh đổi tính sếp mở ra bên trong là cái nồi cơm điện sếp tặng anh năm ngoái còn nguyên tấm thiệp
+chúc Tèo ăn ngon cả phòng im phăng phắc rồi cười bò anh Tèo tỉnh bơ nói em giữ kỹ để sếp thấy em trân trọng quà của sếp thế nào sếp cũng cười rồi bảo
+thế thì năm nay thưởng Tết của em anh cũng gói lại tấm thiệp này nhé từ hôm đó đi ăn anh Tèo tranh trả tiền nhưng trả xong lại xin hoá đơn về để
+trừ vào tiền góp sinh nhật năm sau chị kế toán bảo cả đời chưa thấy ai lỗ mà vẫn vui như anh Tèo"""}
 
 
 def check_rewrite(job, link: str):
-    """Thử viết lại từ video có sẵn: link YouTube, hoặc "mau" để dùng lời mẫu ở trên. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
+    """Thử viết lại từ video có sẵn: link YouTube, hoặc tên một lời mẫu ở trên (mau rùng rợn, mau_gia_dinh, mau_hai). Thêm :b4 hoặc :2d để thử
+    kiểu hình đó, :30 để thử truyện audio 30 phút. Chỉ in chữ, không vẽ ảnh, không gửi Telegram."""
+    link, _, extra = link.partition(":") if link.split(":")[0] in SAMPLES else (link, "", "")
+    from collections import Counter
+
     import doi_thu
     import story_task
 
+    print(f"\n##### {link} {extra}")
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"])
-    src = doi_thu.new_source("" if link == "mau" else link, SAMPLE if link == "mau" else "")
+    src = doi_thu.new_source("" if link in SAMPLES else link, SAMPLES.get(link, ""))
     if not src["text"]:
         src.update(doi_thu.fetch(src["vid"]))
         print(f"Đã đọc: {src['title']} ({src['channel']}), {src['seconds']} giây, {len(src['text'])} chữ")
-    for mode, length in (("giu", "vua"), ("moi", "vua"), *((("giu", "30"),) if os.environ.get("TEST_LONG") else ())):
+    for mode, length in ((("giu", extra),) if extra.isdigit() else (("giu", "vua"), ("moi", "vua"))):
         t0 = time.time()
-        r = story_task.from_source({"task": "write", "length": length, "style": "que", "source": {**src, "mode": mode}}, story_task.write)
+        r = story_task.from_source({"task": "write", "length": length, "style": extra if extra in ("2d", "b1", "b4") else "que", "source": {**src, "mode": mode}}, story_task.write)
         src["brief"] = r["brief"]
-        if mode == "giu" and length == "vua":
+        if mode == "giu":
             print("DÀN Ý:", r["brief"])
+            print("THỂ LOẠI:", r["brief"].get("kind"), "|", r["brief"].get("mood"))
         shots = r["script"]["shots"]
         print(f"\n{doi_thu.MODES[mode]}, {length}: \"{r['script']['title']}\", {len(shots)} câu, {time.time() - t0:.0f}s, câu trùng lời gốc: {r['shared']}")
-        print("\n".join(s["text"] for s in shots[:60]))
+        print("Thể loại:", r["script"].get("genre"), "| kiểu hình:", r["script"].get("style"), "| cảm xúc:", dict(Counter(s.get("emotion") for s in shots)))
+        print("\n".join(s["text"] for s in shots[:90]))
     return 0
 
 
@@ -414,7 +432,7 @@ def main():
     if (os.environ.get("GIONG") or "").strip().lower() == "mau":
         return send_voice_samples(job)
     if os.environ.get("TEST_REWRITE"):
-        return check_rewrite(job, os.environ["TEST_REWRITE"].strip())
+        return max(check_rewrite(job, x) for x in os.environ["TEST_REWRITE"].split())
     if test_long:
         return check_long(job, test_long)
     if not job["topic"]:
