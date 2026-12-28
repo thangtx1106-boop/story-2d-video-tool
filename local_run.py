@@ -13,6 +13,7 @@ from pathlib import Path
 
 import app
 import giong_that
+import tien_do
 from kho import FileDict
 
 ASSETS = os.environ.get("ASSETS", str(Path("assets").resolve()))
@@ -436,12 +437,16 @@ def main():
         print("Hãy thêm các key còn thiếu vào Settings > Secrets and variables > Actions của repo.")
         return 1
     t0 = time.time()
+    bar = tien_do.follow(job, ASSETS)
     try:
         r = app.make_video.local(job)
     except Exception as e:  # make_video đã gửi lỗi qua Telegram
         r = {"ok": False, "error": str(e)}
     print("Kết quả:", r, f"sau {time.time() - t0:.0f}s")
-    return 0 if isinstance(r, dict) and r.get("ok") else 1
+    ok = isinstance(r, dict) and bool(r.get("ok"))
+    if bar:
+        bar.close(ok)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

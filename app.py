@@ -2490,6 +2490,20 @@ def draw_name_tag(d, cx, y, text):
 # 4) FFmpeg: dựng từng cảnh (đẩy frame trực tiếp qua pipe) rồi nối
 # ---------------------------------------------------------------------------
 
+def run_ffmpeg_timed(args, tell):
+    """Như run_ffmpeg, thêm tell(đã làm tới giây thứ mấy của video) đều đặn trong lúc chạy."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        p = subprocess.Popen(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", *args],
+                             stdout=subprocess.PIPE, stderr=err, text=True)
+        for x in p.stdout:
+            m = re.match(r"out_time=(\d+):(\d+):(\d+)", x)
+            if m:
+                tell(int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]))
+        if p.wait():
+            err.seek(0)
+            raise RuntimeError(f"FFmpeg lỗi: {err.read()[-1500:]}")
+
+
 def run_ffmpeg(args):
     p = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args], capture_output=True, text=True)
     if p.returncode != 0:
@@ -2820,12 +2834,17 @@ def fit_telegram(path: str, workdir: str, log=print, always: bool = False) -> st
     dur = media_duration(path)
     kbps = int((TG_MAX_MB - 1.5) * 8 * 1024 * 1024 / 1000 / dur) - 72  # trừ phần tiếng 64k và vỏ file
     kbps = min(kbps, 3500)
-    out = os.path.join(workdir, "fit.mp4")
+    out, told = os.path.join(workdir, "fit.mp4"), [0]
+
+    def tell(at):
+        if at - told[0] >= max(5, dur / 50):
+            told[0] = at
+            progress(f"đang nén video {min(at, int(dur))}/{int(dur)} giây")
     for _ in range(3):
         size = [] if kbps >= 300 else ["-vf", "scale=720:1280"]
-        run_ffmpeg(["-i", path, *size, "-c:v", "libx264", "-preset", "fast", "-tune", "animation", "-b:v", f"{kbps}k",
-                    "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out])
+        run_ffmpeg_timed(["-i", path, *size, "-c:v", "libx264", "-preset", "fast", "-tune", "animation", "-b:v", f"{kbps}k",
+                          "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 8}k", "-pix_fmt", "yuv420p",
+                          "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out], tell)
         if os.path.getsize(out) <= TG_MAX_MB * 1024 * 1024:
             break
         kbps = int(kbps * 0.9)
@@ -4873,8 +4892,13 @@ def story_voices(story: dict, voice: str, workdir: str, tts=synth_voice) -> list
                     time.sleep(wait)
         return tts(sc["voice_text"], voice, audio, sc["emotion"]) or []
     # Edge trả lời mỗi câu 5-15 giây nhưng nhận 20 câu cùng lúc vẫn ổn (đo 22/12/2026); dịch vụ khác thì gửi ít hơn
+    out, n = [], len(story["shots"])
     with ThreadPoolExecutor(max_workers=16 if tts is synth_voice else 4) as ex:
-        return list(ex.map(one, range(len(story["shots"]))))
+        for marks in ex.map(one, range(n)):
+            out.append(marks)
+            if len(out) % 5 == 0 or len(out) == n:
+                print(f"Đã đọc {len(out)}/{n} câu", flush=True)  # tien_do.py đọc dòng này
+    return out
 
 
 STORY_TAIL, STORY_XFADE = 0.25, 0.06  # giây: phần đệm sau mỗi câu, độ dài chuyển cảnh
@@ -4958,6 +4982,7 @@ def render_story(story: dict, voice: str, workdir: str, images: dict, tts=synth_
              for job in jobs for i in job[:1]]
     # máy nhiều nhân: mỗi câu một tiến trình, vì các luồng Python phải thay nhau vẽ. VPS ít RAM nên vẫn dùng luồng.
     pool = ProcessPoolExecutor if os.environ.get("SONG_SONG") and parallel() > 4 else ThreadPoolExecutor
+    progress(f"đang dựng hình 0/{len(shots)} câu")
     with pool(max_workers=max(3, parallel())) as ex:  # dựng nhiều câu cùng lúc
         for (i, *_), (clip, sfx_, kind, dur) in zip(jobs, ex.map(build_shot, tasks)):
             clips.append(clip)

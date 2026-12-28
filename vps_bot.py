@@ -35,6 +35,7 @@ import may_phu
 import nen_nau_an
 import video_nen
 import stories
+import tien_do
 import tiktok_post
 import tim_video
 import vps_web
@@ -267,6 +268,7 @@ class Bot:
     """
 
     def __init__(self):
+        self.writing = None  # (mục, file log, lúc bắt đầu) của truyện audio đang viết, để hiện viết được mấy phần
         self.quiet = ThreadPoolExecutor(1)  # sửa thẻ, gỡ nút trong chat: làm ngầm lần lượt, nút trong app khỏi chờ Telegram
         self.keys = read_json(KEYS_FILE, {})
         self.token, self.chat = self.keys["TELEGRAM_BOT_TOKEN"], str(self.keys["TELEGRAM_CHAT_ID"]).strip()
@@ -761,6 +763,7 @@ class Bot:
                 if self.running():
                     s = "\n".join(f"Đang làm video ({int((time.time() - x['started']) / 60)} phút"
                                   + (f", {x['where']}" if self.helper.paired else "") + f"): {x['job']['script']['title']}"
+                                  + f"\nĐược {x['pct']}%, " + (f"còn {tien_do.spoken(max(30, x['left'] - (time.time() - x['at'])))}" if x["left"] else "chưa đủ số đo để tính còn bao lâu")
                                   + (f"\nBước hiện tại: {x['step']}" if x["step"] else "") for x in self.running())
                     s += f"\nHàng chờ: {len(self.queue)}"
                 elif writing:
@@ -1123,26 +1126,26 @@ class Bot:
     @staticmethod
     def last_step() -> str:
         """Dòng tiến độ mới nhất trong log của video đang làm."""
-        try:
-            lines = LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
-        except OSError:
-            return ""
-        return next((x[7:] for x in reversed(lines) if x.startswith("TIENDO ")), "")
+        return tien_do.last(tien_do.tail(LOG_FILE))
 
     def child_env(self) -> dict:
         return {**os.environ, **{k: v for k, v in self.keys.items() if v}, "ASSETS": str(ASSETS),
                 "PYTHONUNBUFFERED": "1"}
 
-    def run_task(self, task: dict, current=None) -> dict:
-        """Chạy story_task.py. current: hàm kiểm tra việc còn cần làm không (đã /huy thì thôi)."""
+    def run_task(self, task: dict, current=None, n: str = "") -> dict:
+        """Chạy story_task.py. current: hàm kiểm tra việc còn cần làm không (đã /huy thì thôi). n: mục đang viết, để theo dõi tiến độ."""
         with tempfile.TemporaryDirectory() as d:
             src, out = Path(d, "in.json"), Path(d, "out.json")
             src.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
             with self.cv:
                 if current and not current():
                     return {"ok": False, "error": "đã dừng"}
-                proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
-                                        env=self.child_env(), start_new_session=True)
+                log = Path(d, "log.txt")
+                with open(log, "w", encoding="utf-8") as f:
+                    proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
+                                            env=self.child_env(), start_new_session=True, **({"stdout": f} if n else {}))
+                if n:
+                    self.writing = (n, log, time.time())
                 if current:
                     self.task_proc = proc
             try:
@@ -1151,6 +1154,10 @@ class Bot:
                 self.kill(proc)
                 proc.wait()
                 return {"ok": False, "error": "AI trả lời quá lâu"}
+            finally:
+                if n:
+                    self.writing = None
+                    print(log.read_text(encoding="utf-8", errors="replace").strip(), flush=True)
             return read_json(out, {"ok": False, "error": "chương trình dừng đột ngột"})
 
     def read_source(self, d: dict, still) -> dict:
@@ -1219,7 +1226,7 @@ class Bot:
                             "setting": d["opts"].get("setting", "auto"), "style": d["opts"].get("style", "2d"),
                             "script": d.get("script"), "avoid": d.get("seen", []), "source": d.get("source"),
                             "series": self.series_of(d)}
-                res = res or self.run_task(task, still)
+                res = res or self.run_task(task, still, n if busy["task"] == "write" and task["length"] in AUDIO_LENGTHS else "")
             except Exception as e:
                 res = {"ok": False, "error": type(e).__name__}
             try:
@@ -1373,8 +1380,8 @@ class Bot:
 
     def running(self) -> list:
         """Mọi video đang làm, trên cả hai máy."""
-        mine = [{"job": self.current, "started": self.started, "step": self.last_step(), "where": "VPS", "vid": ""}] if self.current else []
-        return mine + [{"job": x["job"], "started": x["started"], "step": x["step"], "where": "máy Windows", "vid": k}
+        mine = [{"job": self.current, "started": self.started, **tien_do.parse(self.last_step()), "where": "VPS", "vid": ""}] if self.current else []
+        return mine + [{"job": x["job"], "started": x["started"], **tien_do.parse(x["step"]), "at": int(x.get("step_at") or 0), "where": "máy Windows", "vid": k}
                        for k, x in self.remote.items()]
 
     def next_job(self, helper: bool = False):
@@ -1481,7 +1488,7 @@ class Bot:
         script_file = TMP / "script.json"
         script_file.write_text(json.dumps(job["script"], ensure_ascii=False), encoding="utf-8")
         env = {**self.child_env(), **self.job_env(job), "SCRIPT_FILE": str(script_file), "TMPDIR": str(TMP),
-               "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4")}
+               "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"), "NHAT_KY": str(LOG_FILE)}
         with open(LOG_FILE, "w", encoding="utf-8") as log:
             with self.cv:
                 if self.cancelled:
@@ -1513,7 +1520,7 @@ class Bot:
             with self.cv:
                 cancelled, self.current = self.cancelled, None
                 self.save()
-            self.after_job(job, vid, self.started, rc, cancelled)
+            self.after_job(job, vid, self.started, rc, cancelled, {**tien_do.times(tien_do.tail(LOG_FILE)), "where": "VPS"})
 
     def ask_clip(self, f: dict):
         """Video gửi vào chat: hỏi có lưu làm nền truyện audio không."""
@@ -1570,10 +1577,11 @@ class Bot:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def after_job(self, job: dict, vid: str, started: float, rc: int, cancelled: bool = False):
+    def after_job(self, job: dict, vid: str, started: float, rc: int, cancelled: bool = False, times: dict | None = None):
         """Việc sau khi một video dừng hoặc xong, dù làm ở VPS hay ở máy phụ."""
         info = {"title": job["script"]["title"], "created": int(started), "script": job["script"],
-                "opts": job["opts"], "text": job["text"], "sid": job.get("sid", "")}
+                "opts": job["opts"], "text": job["text"], "sid": job.get("sid", ""),
+                **({"times": times} if times and times.get("tong") else {})}
         print(f"Video xong, mã {rc}, {time.time() - started:.0f}s", flush=True)
         with self.cv:
             plan = self.plan_of(job)

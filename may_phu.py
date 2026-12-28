@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 import doi_thu
+import tien_do
 from kho import FileDict
 
 HERE = Path(__file__).resolve().parent
@@ -265,7 +266,7 @@ class Helper:
                     vid, started = b.new_vid()
                     now = time.time()
                     b.remote[vid] = {"job": job, "started": started, "given": now, "beat": now, "limit": b.time_limit(job["script"]),
-                                     "step": "", "said": 0}
+                                     "step": "", "step_at": now, "said": 0}
                     self.free -= 1
                     b.save()
                     b.cv.notify_all()
@@ -307,7 +308,10 @@ class Helper:
             slot = b.remote.get(vid)
             if not slot:
                 return {"go": False}
-            slot["beat"], slot["step"] = time.time(), str(q.get("step") or "")[:200]
+            step = str(q.get("step") or "")[:200]
+            if step != slot["step"]:
+                slot["step_at"] = time.time()  # đồng hồ máy phụ có thể lệch, nên tính theo lúc VPS nhận
+            slot["beat"], slot["step"] = time.time(), step
             msgs = [str(m) for m in q.get("msgs") or []]
             fresh, slot["said"] = msgs[slot["said"]:], max(slot["said"], len(msgs))
             if fresh:
@@ -339,7 +343,7 @@ class Helper:
                     os.replace(full, self.videos / f"{vid}.mp4")
                     b.send_video(self.videos / f"{vid}.mp4" if chat.get("same") else clip, str(chat.get("caption") or ""),
                                  chat.get("size") or [1080, 1920])
-            b.after_job(slot["job"], vid, slot["started"], rc)
+            b.after_job(slot["job"], vid, slot["started"], rc, times={**tien_do.clean_times((chat or {}).get("times")), "where": "máy Windows"})
         except Exception as e:
             print("Lỗi nhận video từ máy phụ:", type(e).__name__, str(e)[:200], flush=True)
         self.clean(vid)
