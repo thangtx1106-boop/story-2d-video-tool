@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -51,6 +52,7 @@ TMP = DATA / "tmp"
 VIDEOS = DATA / "videos"     # video đã làm, để xem lại trong giao diện web
 MAX_VIDEOS, MAX_VIDEO_BYTES = 30, 3 * 1024 ** 3
 TG_API = os.environ.get("TG_API") or "https://api.telegram.org"
+NICE = ["nice", "-n", "10"]  # viết truyện, làm video nhường CPU cho bot và app, để bấm nút không phải chờ
 JOB_TIMEOUT = 90 * 60
 TASK_TIMEOUT = 15 * 60
 LONG_JOB_TIMEOUT = 5 * 3600   # video 10-20 phút
@@ -263,6 +265,7 @@ class Bot:
     """
 
     def __init__(self):
+        self.quiet = ThreadPoolExecutor(1)  # sửa thẻ, gỡ nút trong chat: làm ngầm lần lượt, nút trong app khỏi chờ Telegram
         self.keys = read_json(KEYS_FILE, {})
         self.token, self.chat = self.keys["TELEGRAM_BOT_TOKEN"], str(self.keys["TELEGRAM_CHAT_ID"]).strip()
         st = read_json(STATE_FILE, {})
@@ -563,8 +566,8 @@ class Bot:
             old = d.get("msg")
         markup = {"inline_keyboard": rows}
         if old and not new:
-            tg_call(self.token, "editMessageText", chat_id=self.chat, message_id=old, text=text[:4000],
-                    reply_markup=markup)
+            self.quiet.submit(tg_call, self.token, "editMessageText", chat_id=self.chat, message_id=old, text=text[:4000],
+                              reply_markup=markup)
             return
         if old:
             self.strip(old)
@@ -575,8 +578,8 @@ class Bot:
 
     def strip(self, message_id):
         """Gỡ nút khỏi một tin nhắn để không bấm nhầm lần hai."""
-        tg_call(self.token, "editMessageReplyMarkup", chat_id=self.chat, message_id=message_id,
-                reply_markup={"inline_keyboard": []})
+        self.quiet.submit(tg_call, self.token, "editMessageReplyMarkup", chat_id=self.chat, message_id=message_id,
+                          reply_markup={"inline_keyboard": []})
 
     def new_draft(self, **fields) -> str:
         with self.cv:
@@ -1078,7 +1081,7 @@ class Bot:
             with self.cv:
                 if current and not current():
                     return {"ok": False, "error": "đã dừng"}
-                proc = subprocess.Popen([sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
+                proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "story_task.py"), str(src), str(out)], cwd=HERE,
                                         env=self.child_env(), start_new_session=True)
                 if current:
                     self.task_proc = proc
@@ -1421,7 +1424,7 @@ class Bot:
             with self.cv:
                 if self.cancelled:
                     return -1
-                self.proc = subprocess.Popen([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
+                self.proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
                                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
                 return self.proc.wait(timeout=self.time_limit(job["script"]))
