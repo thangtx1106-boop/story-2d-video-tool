@@ -325,7 +325,7 @@ def check_long(job, length: str):
     only_write, length = length.endswith("v"), length.rstrip("v")
     t0 = time.time()
     r = story_task.write({"topic": os.environ.get("IDEA") or "nhân viên mới phát hiện công ty xoá sạch dấu vết một người",
-                          "length": length, "series": {"past": []}})
+                          "length": length, "series": None if only_write else {"past": []}})
     story = r["script"]
     print(f"Viết: {time.time() - t0:.0f}s, {len(story['shots'])} câu, {len(app.chapter_starts(story['shots']))} phần, "
           f"vẽ mới {r['new_images']} ảnh, {len({s.get('place') for s in story['shots'] if s.get('place')})} nơi chốn")

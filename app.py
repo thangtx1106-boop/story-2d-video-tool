@@ -238,8 +238,9 @@ def _join_json(head: str, tail: str, done: bool = True):
     return None
 
 
-def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, temperature: float = 0.9) -> dict:
-    """Hỏi AI viết, trả về một object JSON.
+def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, temperature: float = 0.9,
+             think: bool = False) -> dict:
+    """Hỏi AI viết, trả về một object JSON. think: cho AI nghĩ kỹ trước khi trả lời, chậm hơn, dùng để dựng cốt truyện.
 
     Nhận chữ dần (stream): câu trả lời dài mà chờ trọn gói thì nơi bán key hay cắt ngang rồi trả về rỗng.
     Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì nghỉ rồi thử lại, lần lượt đổi
@@ -249,7 +250,8 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
 
     client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "disabled"}}}
+    full = {"response_format": {"type": "json_object"}, "extra_body": {"thinking": {"type": "enabled" if think else "disabled"}}}
+    deadline = LLM_DEADLINE * (2 if think else 1)
     why, options, models, head = "", full, [model], ""
     for attempt, wait in enumerate(LLM_WAITS):
         time.sleep(wait)
@@ -270,7 +272,7 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
             with client.chat.completions.create(model=use, messages=ask, temperature=temperature, stream=True,
                                                 **opts) as chunks:
                 for ch in chunks:
-                    if time.time() - t0 > LLM_DEADLINE:
+                    if time.time() - t0 > deadline:
                         raise TimeoutError
                     for c in ch.choices or []:
                         text += (c.delta and c.delta.content) or ""
