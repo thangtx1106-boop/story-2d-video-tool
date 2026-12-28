@@ -26,12 +26,12 @@ on:
         required: false
         default: ""
       thu_viet_lai:
-        description: "Thử viết lại từ video YouTube: link video, hoặc mau (lời mẫu). Chỉ in kịch bản, không làm video"
+        description: "Thử viết lại từ video YouTube: link video, hoặc lời mẫu: mau, mau_gia_dinh, mau_hai (nhiều cái thì cách nhau dấu cách). Chỉ in kịch bản, không làm video"
         required: false
         default: ""
 
 concurrency:
-  group: make-video
+  group: make-video${{ inputs.thu_viet_lai && '-viet-lai' || '' }}  # chỉ in chữ nên không phải chờ video
   cancel-in-progress: false
 
 jobs:
