@@ -26,6 +26,7 @@ import requests
 
 import doi_thu
 import may_phu
+import tien_do
 from kho import FileDict
 
 HERE = Path(__file__).resolve().parent
@@ -261,10 +262,11 @@ class Job:
         lines = [x.rstrip("\r\n") for x in lines if x.endswith("\n")]  # dòng cuối có thể mới ghi được một nửa
         self.msgs = [json.loads(x[8:]) for x in lines if x.startswith("TINNHAN ")]
         if not self.sending:
-            step = next((x[7:] for x in reversed(lines) if x.startswith("TIENDO ")), self.step)
-            if step != self.step:
-                self.step = step
-                say(f"{self.title}: {step}")
+            step = tien_do.last("\n".join([*lines, ""])) or self.step
+            old, new = tien_do.parse(self.step), tien_do.parse(step)
+            self.step = step
+            if (old["pct"], old["step"]) != (new["pct"], new["step"]):
+                say(f"{self.title}: {new['pct']}%, {new['step']}" + (f", còn {tien_do.spoken(new['left'])}" if new["left"] else ""))
 
     def make(self) -> int:
         out = self.dir / "ra"
@@ -274,7 +276,7 @@ class Job:
         (self.dir / "script.json").write_text(json.dumps(self.script, ensure_ascii=False), encoding="utf-8")
         env = {**os.environ, **self.env, "ASSETS": str(ASSETS), "SCRIPT_FILE": str(self.dir / "script.json"),
                "TMPDIR": str(self.dir / "tmp"), "TEMP": str(self.dir / "tmp"), "TMP": str(self.dir / "tmp"),
-               "VIDEO_OUT": str(out / "full.mp4"), "MAY_OUT": str(out), **share(self.alone),
+               "VIDEO_OUT": str(out / "full.mp4"), "NHAT_KY": str(self.dir / "log.txt"), "MAY_OUT": str(out), **share(self.alone),
                "TELEGRAM_BOT_TOKEN": "vps", "TELEGRAM_CHAT_ID": "vps", "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
                "HF_HOME": str(ROOT / "giong")}
         with open(self.dir / "log.txt", "w", encoding="utf-8") as log:
@@ -300,7 +302,8 @@ class Job:
                 raise Gone
             chat = read(self.dir / "ra" / "tg.json", None)
             if rc == 0 and chat:
-                self.step, self.sending = "đang gửi video về VPS", True
+                chat["times"] = tien_do.times(tien_do.tail(self.dir / "log.txt"))
+                self.step, self.sending = "99|||đang gửi video về VPS", True
                 self.vps.send("full", self.vid, self.dir / "ra" / "full.mp4")
                 if not chat["same"]:
                     self.vps.send("tg", self.vid, self.dir / "ra" / "tg.mp4")

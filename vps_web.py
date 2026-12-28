@@ -33,6 +33,7 @@ import khung_vien
 import nen_nau_an
 import video_nen
 import stories
+import tien_do
 import tim_video
 import vps_tunnel
 import facebook_post
@@ -126,6 +127,17 @@ class Web:
         return sorted(((k, m) for k, m in shots.items() if isinstance(m, dict) and m.get("own")),
                       key=lambda x: -x[1].get("created", 0))
 
+    @staticmethod
+    def spent(times) -> str:
+        """Làm video mất bao lâu, bước lâu nhất đứng trước."""
+        t = tien_do.clean_times(times)
+        if not t.get("tong"):
+            return ""
+        say = lambda s: f"{s} giây" if s < 60 else f"{round(s / 60)} phút" if s < 3600 else f"{s // 3600} giờ {s % 3600 // 60} phút"  # noqa: E731
+        steps = sorted(((v, k) for k, v in t.items() if k != "tong" and v >= max(1, .02 * t["tong"])), reverse=True)
+        where = "máy Windows" if times.get("where") == "máy Windows" else "VPS"
+        return f"Làm mất {say(t['tong'])} trên {where}" + (": " + ", ".join(f"{tien_do.NAMES[k]} {say(v)}" for v, k in steps) if steps else "") + "."
+
     def video_info(self, f: Path) -> dict | None:
         """Phần trang cần trong file thông tin của một video. Chỉ đọc lại khi file đổi."""
         try:
@@ -142,7 +154,8 @@ class Web:
         if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
             post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
         out = {"title": info.get("title") or "Video", "created": info.get("created", 0), "post": post, "sid": info.get("sid"),
-               "script": bool(script), "audio": bool(script.get("audio")), "plan": bool(info.get("plan"))}
+               "script": bool(script), "audio": bool(script.get("audio")), "plan": bool(info.get("plan")),
+               "times": self.spent(info.get("times"))}
         self.infos[f.stem] = mark, out
         return out
 
@@ -174,6 +187,9 @@ class Web:
     def draft(self, n: str, d: dict) -> dict:
         out = {"n": n, "stage": d["stage"], "text": d["text"], "opts": d["opts"], "sid": d.get("sid", ""), "note": d.get("note", ""),
                "busy": (d.get("busy") or {}).get("task", ""), "plan": self.plan(d)}
+        now = self.b.writing
+        if now and now[0] == n and out["busy"] == "write":
+            out["bar"] = {**tien_do.writing(now[1], now[2]), "started": int(now[2])}
         if d.get("source"):
             s = d["source"]
             out["source"] = {"title": s["title"], "channel": s["channel"], "vid": s["vid"], "ready": bool(s["text"])}
@@ -251,7 +267,7 @@ class Web:
             st = {"opts": b.opts, "drafts": [self.draft(n, d) for n, d in reversed(list(b.drafts.items()))
                                                if d["stage"] != "next" or d.get("busy")],  # lời mời viết tập sau nằm ở mục Truyện
                   "stories": [self.story(k, x) for k, x in sorted(b.stories.items(), key=lambda x: -x[1]["updated"])],
-                  "jobs": [{"id": str(x["job"].get("id", "")), "plan": self.plan(x["job"]), "length": x["job"]["opts"]["length"], "title": x["job"]["script"]["title"], "started": int(x["started"]), "step": x["step"],
+                  "jobs": [{"id": str(x["job"].get("id", "")), "plan": self.plan(x["job"]), "length": x["job"]["opts"]["length"], "title": x["job"]["script"]["title"], "started": int(x["started"]), **{k: x[k] for k in ("step", "pct", "left", "at")},
                             "where": x["where"] if b.helper.paired else ""} for x in b.running()],
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j), "plan": self.plan(j), "length": j["opts"]["length"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá

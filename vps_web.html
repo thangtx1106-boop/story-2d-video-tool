@@ -46,6 +46,8 @@ li.ch{font-weight:700;color:#ffb3c5}.who{color:#ffb3c5}
 @keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){button:active{transform:none}.busy::before,button.wait::after{animation-duration:4s}}
 video{width:100%;aspect-ratio:9/16;max-height:62vh;background:#000;border-radius:12px;display:block;margin:8px 0}
 video.wide{aspect-ratio:16/9}
+.bar{margin-top:10px}.bar p{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 6px;color:var(--mut);font-size:14px}.bar b{color:var(--txt);font-size:24px;font-variant-numeric:tabular-nums}
+.bar div{height:10px;border-radius:99px;background:var(--in);overflow:hidden}.bar i{display:block;height:100%;border-radius:99px;background:var(--acc);transition:width .6s}.bar small{display:block;margin-top:6px;color:var(--mut);font-size:14px}
 .empty{text-align:center;color:var(--mut);padding:36px 12px}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:2}
 nav button{flex:1 1 auto;padding:11px 2px;border:0;border-radius:0;background:none;color:var(--mut);min-height:58px;font-size:15px}nav button[aria-selected=true]{color:#fff;font-weight:700;box-shadow:inset 0 3px var(--acc)}
@@ -440,6 +442,7 @@ function draftCard(d){
   if(d.note)c.append(h("p",{class:"warn"},d.note));
   if(d.busy){
     c.append(h("div",{class:"busy"},d.source&&!d.source.ready?"Đang đọc lời kể của video, khoảng 1 phút...":BUSY[d.busy]||(d.opts.length in S.audio?"Đang viết truyện audio từng phần, khoảng 10-25 phút...":+d.opts.length?"Đang viết kịch bản dài, khoảng 2-5 phút...":"Đang viết kịch bản, khoảng 1-2 phút...")),
+      d.bar&&bar(()=>(S.drafts.find(x=>x.n===d.n)||{}).bar),
       h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn."),h("button",{class:"link",onclick:()=>go("stop")},"Dừng"),plan()||"");
     return c}
   const more=(parts,auto)=>{const b=h("div");swap(b,optsUI(d.opts,setOpts,parts,auto));return b};
@@ -680,6 +683,7 @@ function player(v){
 function videoCard(v){
   const p=v.post,when=new Date(v.created*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});
   return h("div",{class:"card"},h("h2",{},v.title),h("p",{class:"hint",style:"margin:0"},`${when}, ${String(v.mb).replace(".",",")} MB`),
+    v.times&&h("p",{class:"hint",style:"margin:4px 0 0"},v.times),
     v.plan&&h("div",{class:"busy"},"Đang chuẩn bị nội dung rồi tự hẹn đăng theo giờ bạn đã chọn"),
     player(v),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
@@ -687,22 +691,34 @@ function videoCard(v){
     h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
+// Thanh %: chữ và độ dài đổi tại chỗ, không dựng lại thẻ. get(): số liệu mới nhất, null nếu việc đã xong.
+const BARS=new Set();
+function span(s){const m=s/60;if(m<1)return "chưa tới 1 phút";if(m<10)return `khoảng ${Math.round(m)} phút`;const r=Math.round(m/5)*5;return r<60?`khoảng ${r} phút`:`khoảng ${Math.floor(r/60)} giờ${r%60?` ${r%60} phút`:""}`}
+function bar(get){
+  const pct=h("b"),left=h("span"),fill=h("i"),step=h("small"),box=h("div",{role:"progressbar","aria-valuemin":"0","aria-valuemax":"100"},fill);
+  const tick=()=>{
+    const x=get();if(!x)return;const now=Date.now()/1000,ran=Math.max(0,Math.floor((now-x.started)/60));
+    pct.textContent=x.pct+"%";fill.style.width=x.pct+"%";box.setAttribute("aria-valuenow",x.pct);
+    left.textContent=x.left?"Còn "+span(Math.max(30,x.left-Math.max(0,now-x.at))):x.pct>96?"Sắp xong":"Đang tính còn bao lâu";
+    const s=x.step||"đang chuẩn bị";step.textContent=`${s[0].toUpperCase()+s.slice(1)}. Đã chạy ${ran} phút.`};
+  const el=h("div",{class:"bar"},h("p",{},pct,left),box,step);el._tick=tick;BARS.add(el);tick();return el;
+}
+function tickBars(){for(const e of BARS)if(e.isConnected)e._tick();else BARS.delete(e)}
+setInterval(tickBars,15000);
 const jobPlan=j=>j.id&&planFold("j"+j.id,j.plan,{length:j.length},(p,ok)=>act("api/job",{action:"plan",id:j.id,plan:p},ok));
 function jobCard(j){
-  const t=h("span");const tick=()=>{t.textContent=`${j.step||"Đang chuẩn bị"} (${Math.max(0,Math.floor((Date.now()/1000-j.started)/60))} phút)`};
-  tick();const c=h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Đang làm"+(j.where?" trên "+j.where:"")+": "+j.title),
+  return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Đang làm"+(j.where?" trên "+j.where:"")+": "+j.title),
     h("button",{class:"link",onclick:async()=>{if(await ask("Dừng video đang làm? Kịch bản vẫn được giữ lại."))act("api/job",{action:"stop",started:j.started})}},"Dừng")),
-    h("div",{class:"busy"},t),jobPlan(j));
-  const id=setInterval(()=>c.isConnected?tick():clearInterval(id),15000);
-  return c;
+    bar(()=>S.jobs.find(x=>x.started===j.started)),jobPlan(j));
 }
+const still=({step,pct,left,at,...j})=>j;  // phần của thẻ không đổi theo tiến độ
 function draw(){
   drawOnce();
-  list($("job"),[...S.jobs.map(j=>["job"+j.started,{...j,on:online()}]),...S.queue.map((q,i)=>["q"+q.id,{...q,i,on:online()}])],x=>x.started?jobCard(x):
+  list($("job"),[...S.jobs.map(j=>["job"+j.started,{...still(j),on:online()}]),...S.queue.map((q,i)=>["q"+q.id,{...q,i,on:online()}])],x=>x.started?jobCard(x):
     h("div",{class:"card"},h("div",{class:"top"},h("span",{},`Chờ tới lượt ${x.i+1}: ${x.title}${x.note?". "+x.note:""}`),h("button",{class:"link",onclick:()=>act("api/job",{action:"unqueue",id:x.id})},"Bỏ ra")),jobPlan(x)));
   const n=document.querySelectorAll("nav b");
   [S.drafts.length,S.videos.length].forEach((k,i)=>{n[i].textContent=k;n[i].hidden=!k});
-  TABS[tab]();
+  TABS[tab]();tickBars();
 }
 const TABS={new(){
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
@@ -710,7 +726,7 @@ const TABS={new(){
 },stories(){
   list($("stories"),S.stories.map(s=>[s.id,{...s,on:online()}]),storyCard,"Chưa có truyện nào. Bấm \"Truyện mới\", hoặc vào mục Video bấm \"Làm tập tiếp theo\".");
 },drafts(){
-  list($("drafts"),S.drafts.map(d=>[d.n,{...d,on:online(),hello:d.mins&&S.chao.on?S.chao.text:""}]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
+  list($("drafts"),S.drafts.map(d=>[d.n,{...d,bar:d.bar&&{started:d.bar.started},on:online(),hello:d.mins&&S.chao.on?S.chao.text:""}]),draftCard,"Chưa có kịch bản nào. Bạn nhập ý tưởng ở mục Tạo mới nhé.");
 },videos(){
   list($("yt"),[["yt",S.youtube]],ytCard);
   list($("fb"),[["fb",S.facebook]],fbCard);
