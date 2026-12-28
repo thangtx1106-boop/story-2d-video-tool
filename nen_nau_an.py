@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import threading
@@ -77,18 +78,25 @@ def count_frames(path: str) -> int:
     return int(out) if out.isdecimal() else 0
 
 
-def probe(path: str) -> tuple:
-    """(rộng, cao, số giây), đã tính cả việc điện thoại ghi hướng xoay riêng."""
-    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", path], capture_output=True, text=True, timeout=60)
+def reason(said: str) -> str:
+    """Dòng cuối FFmpeg báo, bỏ đường dẫn, để ghi vào câu báo lỗi."""
+    lines = [re.sub(r"(\[[^\]]*\]|/\S+)\s*:?\s*", "", x).strip() for x in said.splitlines()]
+    return next((x[:120] for x in reversed(lines) if x), "không rõ lý do")
+
+
+def seconds(path: str) -> float:
+    """Video dài bao nhiêu giây. VPS dùng FFmpeg 4.4: bản này không biết vài tên mục của bản mới, nên chỉ hỏi những thứ cơ bản."""
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type:format=duration", "-of", "json", path],
+                       capture_output=True, text=True, timeout=60)
+    if p.returncode:
+        raise KitchenError(f"máy không đọc được video này ({reason(p.stderr)})")
+    d = json.loads(p.stdout)
+    if not d.get("streams"):
+        raise KitchenError("file này không có hình")
     try:
-        d = json.loads(p.stdout)
-        s = d["streams"][0]
-        turn = any(abs(int(x.get("rotation") or 0)) % 180 == 90 for x in s.get("side_data_list") or [])
-        w, h = (s["height"], s["width"]) if turn else (s["width"], s["height"])
-        return w, h, float(d["format"]["duration"])
-    except (ValueError, KeyError, IndexError, TypeError):
-        raise KitchenError("mình không đọc được video này") from None
+        return float(d["format"]["duration"])
+    except (KeyError, ValueError):
+        raise KitchenError("file này không ghi video dài bao nhiêu nên máy không cắt được") from None
 
 
 def usable(v: dict) -> str:

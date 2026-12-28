@@ -30,10 +30,11 @@ class OwnVideos:
     def __init__(self, data: Path, kitchen, read_json, write_json, on_done=None, on_fail=None):
         """on_done(tên các video vừa cắt xong, lần đầu đủ để làm video). on_fail(tên, lý do): một video không dùng được."""
         self.file, self.raw, self.write, self.kitchen, self.on_done, self.on_fail = data / "video_nen.json", data / "video_nen", write_json, kitchen, on_done, on_fail
-        self.conf = read_json(self.file, {})   # videos: {mã: {name, added, sec, total, state: load|wait|ok|error, error, url}}; shown: đã gửi xem thử
+        self.conf = read_json(self.file, {})   # videos: {mã: {name, added, sec, total, state: load|wait|ok|error, error, url, final}}; final: thử lại cũng vô ích; shown: đã gửi xem thử
         self.videos = self.conf.setdefault("videos", {})
         self.lock, self.up_lock, self.busy = threading.RLock(), threading.Lock(), False
         self.loading, self.progress = False, {}   # progress: {mã: (byte đã tải từ link, tổng)}
+        self.link_of = lambda code: ""            # tim_video.py cho biết link của video chọn từ kết quả tìm
         self.border_lock = threading.Lock()
 
     # --- kho ---
@@ -58,7 +59,7 @@ class OwnVideos:
         clips = self.clips()
         with self.lock:
             rows = [{"id": k, "name": v["name"], "sec": round(v.get("sec") or 0), "clips": len(clips.get(k, ())), "total": v.get("total", 0),
-                     "state": v["state"], "load": self.progress.get(k, (0, 0)), "error": v.get("error", ""), "thumb": (self.raw / f"{k}.jpg").exists()}
+                     "state": v["state"], "load": self.progress.get(k, (0, 0)), "error": v.get("error", ""), "retry": self.can_retry(k, v), "thumb": (self.raw / f"{k}.jpg").exists()}
                     for k, v in sorted(self.videos.items(), key=lambda x: -x[1]["added"])]
             busy = self.busy or self.loading
         sec = sum(map(sum, clips.values())) / kho.FPS
@@ -92,10 +93,32 @@ class OwnVideos:
                 if v["state"] == "wait" and not (self.raw / f"{k}.goc").exists():
                     v.update(state="error", error="file tải lên bị mất, bạn thêm lại nhé")
             self.save()
+            old = [k for k, v in self.videos.items() if v.get("error") == "mình không đọc được video này" and self.can_retry(k, v)]
+        for k in old:  # bản 28/12/2026 báo nhầm lỗi này cho mọi video trên VPS: tự làm lại
+            self.retry(k)
+        self.cut_all()
+        self.load_all()
+
+    def can_retry(self, code: str, v: dict) -> bool:
+        return v["state"] == "error" and not v.get("final") and bool(v.get("url") or self.link_of(code) or (self.raw / f"{code}.goc").exists())
+
+    def retry(self, code: str):
+        with self.lock:
+            v = self.videos.get(code)
+            if not v or not self.can_retry(code, v):
+                raise KitchenError("video này không thử lại được, bạn thêm lại từ đầu nhé")
+            if (self.raw / f"{code}.goc").exists():
+                v.update(state="wait", error="")
+            else:
+                v.update(state="load", error="", url=v.get("url") or self.link_of(code))
+            self.save()
         self.cut_all()
         self.load_all()
 
     def clean(self):
+        for f in self.raw.glob("*.goc"):  # giữ lại để thử lại, nhưng không giữ mãi
+            if self.videos.get(f.stem, {}).get("state") != "wait" and time.time() - f.stat().st_mtime > STALE:
+                f.unlink(missing_ok=True)
         for f in self.raw.glob("*.part"):
             if self.videos.get(f.stem, {}).get("state") != "load" and time.time() - f.stat().st_mtime > STALE:
                 f.unlink(missing_ok=True)
@@ -205,7 +228,6 @@ class OwnVideos:
                     if not error:
                         part.replace(self.raw / f"{code}.goc")
                     v.update(state="error" if error else "wait", error=error)
-                    v.pop("url")
                     self.save()
             if gone:  # vừa bị xoá trong lúc tải
                 if code not in self.videos:
@@ -268,18 +290,21 @@ class OwnVideos:
                 error = str(e)
             except (OSError, RuntimeError, subprocess.SubprocessError) as e:
                 print("Không cắt được video nền:", type(e).__name__, str(e)[:200], flush=True)
-                error = "máy không cắt được video này"
+                error = f"máy không cắt được video này ({kho.reason(str(e))})"
             with self.lock:
                 gone = self.videos.get(code) is not v
                 if not gone:
                     v.update(state="error" if error else "ok", error=error)
+                    if not error:
+                        v.pop("url", None)
                     self.save()
             if gone:  # vừa bị xoá trong lúc cắt
                 if code not in self.videos:
                     self.drop(code)
                     (self.raw / f"{code}.jpg").unlink(missing_ok=True)
                 continue
-            (self.raw / f"{code}.goc").unlink(missing_ok=True)
+            if not error or v.get("url") or v.get("final"):
+                (self.raw / f"{code}.goc").unlink(missing_ok=True)
             if error:
                 self.drop(code)
                 self.failed(v["name"], error)
@@ -295,8 +320,9 @@ class OwnVideos:
 
     def cut(self, code: str, v: dict):
         raw = self.raw / f"{code}.goc"
-        _, _, sec = kho.probe(str(raw))
+        sec = kho.seconds(str(raw))
         if sec < kho.CLIP_MIN:
+            v["final"] = True
             raise KitchenError(f"video ngắn quá, cần ít nhất {kho.CLIP_MIN} giây")
         starts = [t for t in range(0, int(sec), kho.CLIP_MAX) if sec - t >= kho.CLIP_MIN]
         own = self.clips()
@@ -321,4 +347,4 @@ class OwnVideos:
                 raise KitchenError("ổ đĩa của VPS sắp đầy")
             got += self.kitchen.store(raw, f"{code}-{t}", t, sec - t, "own", khung_vien.BOX_SIZE, v.get("by", ""))
         if not got:
-            raise KitchenError("mình không đọc được video này")
+            raise KitchenError("máy không lấy được đoạn hình nào từ video này")

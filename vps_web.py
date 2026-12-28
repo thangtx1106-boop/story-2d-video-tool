@@ -442,6 +442,12 @@ class Web:
             except nen_nau_an.KitchenError as e:
                 raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
             return
+        if what == "retry":
+            try:
+                self.b.own.retry(str(q.get("id") or ""))
+            except nen_nau_an.KitchenError as e:
+                raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
+            return
         if what == "name":
             khung_vien.save_name(assets, q.get("name"))
             return
