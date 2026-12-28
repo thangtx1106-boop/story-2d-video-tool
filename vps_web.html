@@ -27,7 +27,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .link{background:none;border:0;color:var(--mut);min-height:44px;padding:8px}
 .g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
 .seg button{font-size:14px}.seg small{display:block;color:var(--mut);font-weight:400;font-size:12px}
-.vo{display:grid;grid-template-columns:1fr 46px;gap:4px}.vo button{padding-inline:4px}
+.vos>:first-child{grid-column:1/3}.vo{display:grid;grid-template-columns:1fr 46px;gap:4px}.vo button{padding-inline:4px}
 .act{margin-top:14px}
 .chs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin:0 -14px;padding-inline:14px}
 .chs button{flex:none;width:92px;padding:6px 4px;font-size:13px;position:relative;overflow-wrap:anywhere}
@@ -276,7 +276,7 @@ function seg(list,value,pick,cls){
 }
 // Giọng kể của mục Audio: chạm tên để chọn, chạm ▶ để nghe thử
 const PLAYER=new Audio();let playing="";
-function playMark(v){playing=v;document.querySelectorAll("[data-hear]").forEach(b=>{const on=b.dataset.hear===v;b.textContent=on?"■":"▶";b.setAttribute("aria-label",(on?"Dừng ":"Nghe thử ")+b.dataset.name)})}
+function playMark(v){playing=v;document.querySelectorAll("[data-hear]").forEach(b=>{const on=b.dataset.hear===v;b.textContent=on?"■":"▶\uFE0E";b.setAttribute("aria-label",(on?"Dừng ":"Nghe thử ")+b.dataset.name)})}
 PLAYER.onended=()=>playMark("");
 function hear(v){
   if(playing===v){PLAYER.pause();return playMark("")}
@@ -284,10 +284,10 @@ function hear(v){
   PLAYER.play().catch(e=>{if(e.name!=="AbortError"){playMark("");toast("Chưa phát được giọng mẫu, bạn thử lại nhé.")}});
 }
 function voicesUI(value,pick){
-  return h("div",{class:"g g2 seg"},Object.entries(S.audio_voices).map(([v,name])=>{
+  return h("div",{class:"g g2 seg vos"},Object.entries(S.audio_voices).map(([v,name])=>{
     const b=seg([[v,name]],value,pick,"").firstChild;if(!S.samples[v])return b;
     const on=playing===v;
-    return h("div",{class:"vo"},b,h("button",{type:"button",class:"sec","data-hear":v,"data-name":name,"aria-label":(on?"Dừng ":"Nghe thử ")+name,onclick:()=>hear(v)},on?"■":"▶"))}));
+    return h("div",{class:"vo"},b,h("button",{type:"button",class:"sec","data-hear":v,"data-name":name,"aria-label":(on?"Dừng ":"Nghe thử ")+name,onclick:()=>hear(v)},on?"■":"▶\uFE0E"))}));
 }
 function optsUI(o,change,parts,auto){
   const out=[],lb=t=>out.push(h("span",{class:"lb"},t)),set=x=>change(Object.assign({},o,x));
