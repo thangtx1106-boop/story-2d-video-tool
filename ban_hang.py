@@ -20,6 +20,7 @@ KIEU = {"vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhà
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP = 3, 30
 TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
+BAN_TACH = 2   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
 ANH_AI = 3   # số vật tối đa AI được vẽ thêm cho một video
 
 
@@ -29,6 +30,30 @@ class LoiBanHang(Exception):
 
 def hien(cau: str) -> str:
     return " ".join(re.sub(r"\s*\{[^{}]*\}", "", cau).split())
+
+
+def cat_man_hinh(im):
+    """Ảnh chụp màn hình điện thoại (dài gấp 1,95 đến 2,3 lần bề ngang): cắt lấy phần ảnh sản phẩm. Ảnh khác giữ nguyên.
+    Nền tối (chế độ tối, hoặc bấm vào ảnh để xem toàn màn hình) thì ảnh là dải sáng dài nhất; nền sáng thì ảnh là ô vuông trên cùng."""
+    import numpy as np
+
+    w, h = im.size
+    if not 1.95 <= h / w <= 2.3:
+        return im
+    g = np.asarray(im.convert("L")).astype(int)
+    if np.median(g[int(h * .8):]) < 60:
+        sang = (g > 45).mean(1) > .55
+        dau, tot, tu, ho = None, (0, 0), 0, max(4, h // 150)
+        for y, s in enumerate([*sang, *[False] * (ho + 1)]):
+            if s:
+                dau = y if dau is None else dau
+                tu = y
+            elif dau is not None and y - tu > ho:
+                tot, dau = max(tot, (dau, tu + 1), key=lambda q: q[1] - q[0]), None
+        if .5 * w <= tot[1] - tot[0] <= 1.8 * w:
+            return im.crop((0, tot[0], w, tot[1]))
+    d = np.median(np.abs(np.diff(g, axis=0)), 1)[int(.9 * w):int(1.4 * w)]   # mép dưới của ảnh
+    return im.crop((0, 0, w, int(.9 * w) + int(d.argmax()) + 1 if len(d) and d.max() > 6 else w))
 
 
 class BanHang:
@@ -69,7 +94,7 @@ class BanHang:
             out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "tieu_de", "da_soat", "note", "ban", "vid", "link")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
-                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}"} for k, a in enumerate(x["anh"])]})
+                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
         return out
 
     @staticmethod
@@ -86,13 +111,16 @@ class BanHang:
         if not x or not k.isdecimal() or int(k) >= len(x["anh"]):
             raise FileNotFoundError
         a = x["anh"][int(k)]
-        src = self.nha / i / (a["tach"] if a.get("tach") and not a.get("khung") else a["goc"])
+        tach = a.get("tach") and not a.get("khung")
+        src = self.nha / i / (a["tach"] if tach else a["goc"])
         out = src.with_name(src.stem + "-nho.png")
         if not out.exists():
             from PIL import Image
 
             im = Image.open(src)
             im = im.convert("RGBA")
+            if not tach:   # ảnh gốc hiện trên nền trắng như trên trang shop
+                im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
             im.thumbnail((360, 360))
             im.save(out)
         return out
@@ -225,6 +253,10 @@ class BanHang:
                 raise ValueError
             trong = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
             im = im.convert("RGBA" if trong else "RGB")
+            if trong and im.getchannel("A").getextrema()[0] > 250:   # điện thoại gửi PNG luôn kèm lớp trong suốt, kể cả ảnh chụp màn hình
+                trong, im = False, im.convert("RGB")
+            if not trong:
+                im = cat_man_hinh(im)
         except Exception:
             raise LoiBanHang(f"Không đọc được ảnh thứ {k + 1}, bạn chọn ảnh khác nhé.")
         if min(im.size) < 200:
@@ -248,8 +280,27 @@ class BanHang:
                 ok = False
             with self.khoa:
                 a.pop("ban", None)
+                if not ok:
+                    a.pop("tach", None)
                 a.update({"tach": ra.name} if ok else {"khung": True})
+                a["ban_tach"] = BAN_TACH
+                for n in (ra, self.nha / i / a["goc"]):
+                    n.with_name(n.stem + "-nho.png").unlink(missing_ok=True)
                 self.luu(i)
+
+    def tach_lai(self):
+        """Lúc khởi động: tách lại những ảnh tách bằng bản cũ, và những ảnh đang tách dở lúc máy tắt."""
+        lam = []
+        with self.khoa:
+            for i, x in self.sp.items():
+                if self.dang_lam(i):
+                    continue
+                for a in x["anh"]:
+                    if a.get("ban") or a.get("tach") and a.get("ban_tach") != BAN_TACH:
+                        a["ban"] = True
+                        lam.append(i)
+        if lam:
+            threading.Thread(target=lambda: [self.tach(i) for i in dict.fromkeys(lam)], daemon=True).start()
 
     def doi_anh(self, q: dict):
         """Đổi qua lại giữa ảnh đã tách nền và ảnh gốc."""

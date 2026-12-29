@@ -330,6 +330,53 @@ def tai_isnet() -> str:
     return str(f)
 
 
+def nen_trang(im):
+    from PIL import Image
+
+    im = im.convert("RGBA")
+    return Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
+
+
+def tach_hong(al) -> bool:
+    """Mặt nạ rời rạc: hàng trắng trên nền trắng bị xoá mất, chỉ còn hoa văn và chữ nằm rải rác."""
+    import cv2
+    import numpy as np
+
+    b = (al > 128).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(b)
+    if n < 2:
+        return True
+    bao = cv2.contourArea(cv2.convexHull(cv2.findNonZero(b)))
+    return b.sum() < .6 * bao and st[1:, 4].max() < .75 * b.sum()
+
+
+def tach_trang(im):
+    """Hàng trắng trên nền trắng: tô loang nền từ mép ảnh vào, dừng ở viền và bóng mờ của sản phẩm. None nếu viền không kín."""
+    import cv2
+    import numpy as np
+
+    g = cv2.GaussianBlur(np.asarray(im.convert("RGB")), (0, 0), 1.2).min(2)
+    h, w = g.shape
+    mep = np.concatenate([g[0], g[-1], g[:, 0], g[:, -1]])
+    if (mep >= 250).mean() < .7:
+        return None
+    nen = (g >= 251).astype(np.uint8)
+    n, lab = cv2.connectedComponents(nen, connectivity=4)
+    ngoai = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    hang = (~np.isin(lab, ngoai[ngoai > 0]) | (nen == 0) & (lab == 0)).astype(np.uint8)
+    r = max(3, round(min(h, w) / 90))
+    mo = cv2.morphologyEx(hang, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2))   # cắt nét mảnh nối với chữ quảng cáo
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mo)
+    if n < 2:
+        return None
+    k = 1 + int(st[1:, 4].argmax())
+    khoi = (lab == k).astype(np.uint8)
+    dac = st[k, 4] / max(1, cv2.contourArea(cv2.convexHull(cv2.findNonZero(khoi))))
+    if dac < .8 or not .12 < khoi.mean() < .9:
+        return None
+    return (np.clip(cv2.GaussianBlur(khoi * 255., (0, 0), 1.2), 0, 255)).astype(np.uint8)
+
+
 def tach_nen(vao: str, ra: str) -> bool:
     """Tách nền ảnh sản phẩm, giữ nguyên từng điểm ảnh của sản phẩm. False nếu không tách được cho ra hồn (nên dùng ảnh gốc)."""
     import cv2
@@ -339,9 +386,11 @@ def tach_nen(vao: str, ra: str) -> bool:
     im = ImageOps.exif_transpose(Image.open(vao)).convert("RGBA")
     im.thumbnail((1600, 1600), Image.LANCZOS)
     a = np.asarray(im)
-    if (a[..., 3] < 250).mean() > .02:   # shop đã tách nền sẵn
+    if (a[..., 3] < 250).mean() > .02 and not tach_hong(a[..., 3]):   # shop đã tách nền sẵn
         al = a[..., 3]
     else:
+        im = nen_trang(im)   # lớp trong suốt của shop bị thủng thì nhìn như trên nền trắng của TikTok
+        a = np.asarray(im)
         import onnxruntime as ort
 
         o = ort.SessionOptions()
@@ -353,12 +402,16 @@ def tach_nen(vao: str, ra: str) -> bool:
         m = (m - m.min()) / max(1e-6, m.max() - m.min())
         m = cv2.resize(m, im.size, interpolation=cv2.INTER_CUBIC)
         al = (np.clip((m - .25) / .5, 0, 1) * 255).astype(np.uint8)
-    # chỉ giữ khối lớn nhất và những khối đáng kể, bỏ vụn; lấp lỗ thủng nhỏ bên trong nhãn
+        if tach_hong(al):
+            al = tach_trang(im)
+            if al is None:
+                return False
+    # chỉ giữ khối lớn nhất và những khối cỡ gần bằng, bỏ chữ quảng cáo xung quanh và vụn; lấp lỗ thủng nhỏ bên trong nhãn
     n, lab, st, _ = cv2.connectedComponentsWithStats((al > 60).astype(np.uint8))
     if n < 2:
         return False
     to = st[1:, 4].max()
-    giu = np.isin(lab, [k for k in range(1, n) if st[k, 4] > .06 * to])
+    giu = np.isin(lab, [k for k in range(1, n) if st[k, 4] > .5 * to])
     al = np.where(giu, al, 0).astype(np.uint8)
     vien, _ = cv2.findContours((al > 60).astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[-2:]
     dac = np.zeros_like(al)

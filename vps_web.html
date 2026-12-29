@@ -523,7 +523,7 @@ const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {ph
 async function shrinkPic(file){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ
   const im=new Image(),url=URL.createObjectURL(file);
   try{im.src=url;await im.decode()}catch(e){throw new Error("Không đọc được ảnh này, bạn thử ảnh khác nhé.")}
-  const png=/png|webp/.test(file.type),k=Math.min(1,1500/Math.max(im.width,im.height)),c=document.createElement("canvas"),x=c.getContext("2d");
+  const png=/png|webp/.test(file.type),k=Math.min(1,(im.height>1.9*im.width?2600:1500)/Math.max(im.width,im.height)),c=document.createElement("canvas"),x=c.getContext("2d");
   c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);x.drawImage(im,0,0,c.width,c.height);
   const clear=png&&[[0,0],[c.width-1,0],[0,c.height-1],[c.width-1,c.height-1]].some(p=>x.getImageData(p[0],p[1],1,1).data[3]<200);
   const url2=clear?c.toDataURL("image/png"):c.toDataURL("image/jpeg",.9),data=url2.split(",")[1];
@@ -562,8 +562,9 @@ function saleCard(x){
   const go=(action,more,done,patch)=>act("api/banhang",{action,id:x.id,...more},done,patch);
   const lock=x.ban||x.viec;
   c.append(h("div",{class:"top"},h("h2",{},x.ten),!lock&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",{},()=>{delete BH[x.id]})}},"Xoá")),
-    h("div",{class:"chs"},x.anh.map((a,k)=>h("button",{type:"button","aria-label":`Ảnh ${k+1}`,onclick:async()=>a.ban?toast("Đang tách nền ảnh này."):!x.dong.length&&!lock?await ask("Bỏ ảnh này?")&&go("bo_anh",{k}):!a.tach?toast("Ảnh này không tách nền được nên video dùng ảnh gốc trong khung."):lock?toast("Chờ xong việc đang làm rồi đổi nhé."):go("anh",{k})},h("img",{src:a.img,alt:""}),a.ban?"Đang tách nền":!x.dong.length&&!lock?"Bỏ":a.khung?"Ảnh gốc":"Đã tách nền"))));
-  if(x.anh.some(a=>a.tach)&&x.dong.length)c.append(h("p",{class:"hint"},"Chạm vào ảnh để đổi giữa ảnh đã tách nền và ảnh gốc."));
+    h("div",{class:"chs"},x.anh.map((a,k)=>h("div",{style:"flex:none;display:flex;flex-direction:column;align-items:center"},h("button",{type:"button","aria-label":`Ảnh ${k+1}`,onclick:()=>a.ban?toast("Đang tách nền ảnh này."):!a.tach?toast("Ảnh này không tách nền được nên video dùng ảnh gốc trong khung."):lock?toast("Chờ xong việc đang làm rồi đổi nhé."):go("anh",{k})},h("img",{src:a.img,alt:""}),a.ban?"Đang tách nền":a.khung?"Ảnh gốc":"Đã tách nền"),
+      !lock&&!a.ban&&h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Bỏ ảnh này?"))go("bo_anh",{k})}},"Bỏ")))));
+  if(x.anh.some(a=>a.tach)&&!lock)c.append(h("p",{class:"hint"},"Ảnh sẽ hiện ở cuối video. Tách nền bị mất hình thì chạm vào ảnh để dùng ảnh gốc."));
   if(x.note)c.append(h("p",{class:"warn"},x.note));
   if(x.ban)return c.append(h("div",{class:"busy"},SBUSY[x.ban]||"Đang làm..."),h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn.")),c;
   if(x.viec)return c.append(h("div",{class:"busy"},x.viec==="lam"?"Đang làm video, xem tiến độ ở đầu trang.":"Đang chờ tới lượt làm video.")),c;
@@ -589,7 +590,8 @@ function saleCard(x){
     const pick=(label,action,max,more,done)=>{const f=h("input",{type:"file",accept:"image/*",multiple:true,hidden:true,onchange:async e=>{const fs=[...e.target.files].slice(0,max);e.target.value="";
         try{const anh=[];for(const p of fs)anh.push((await shrinkPic(p)).data);if(anh.length)go(action,{anh,...more()},done)}catch(q){toast(q.message)}}});
       return h("div",{},f,h("button",{class:"sec",style:"width:100%",onclick:()=>f.click()},label))};
-    c.append(h("div",{class:"g act"},pick("Thêm ảnh chụp mô tả (tối đa 3)","chup",3,()=>it,()=>{t.tin={}}),x.anh.length<3&&pick("Thêm ảnh sản phẩm","them_anh",3-x.anh.length,()=>({}))),
+    c.append(h("div",{class:"g act"},pick("Thêm ảnh chụp mô tả (tối đa 3)","chup",3,()=>it,()=>{t.tin={}}),x.anh.length<3&&pick("Thêm ảnh sản phẩm: mặt trước, mặt sau (tối đa 3)","them_anh",3-x.anh.length,()=>({})),
+        x.anh.length<3&&h("p",{class:"hint",style:"margin:0"},"Chụp bằng máy ảnh, hoặc trong TikTok bấm vào ảnh cho hiện to rồi chụp màn hình. Máy tự cắt và xoá nền.")),
       ...inp("ten","Tên sản phẩm","input"),...inp("thong_tin","Thông tin, công dụng, cách dùng","textarea"),...inp("dan","Dặn thêm về lời (không bắt buộc)","textarea"),
       h("p",{class:"hint"},"Dán nguyên phần mô tả của shop vào ô thông tin cũng được. Bạn đọc lại giúp máy: AI chỉ nói những gì ghi ở đây."),
       h("button",{class:"pri act",onclick:()=>go("viet",it,()=>{t.tin={}})},"Đúng rồi, viết lời thoại"));
