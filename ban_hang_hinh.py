@@ -193,6 +193,10 @@ def _tay(side: int, hand, ao: str, da: str, t: float) -> str:
 
 def nguoi(kieu="nu", mood="vui", t=0.0, talk=0.0, tay="buong", ao=None, cam="", nghieng=0.0) -> str:
     """Bán thân, gốc ở giữa mặt, đầu cao khoảng 420, thân kéo dài hết khung."""
+    if But.mem:
+        import ban_hang_nguoi
+
+        return ban_hang_nguoi.nguoi(kieu, mood, t, talk, tay, ao, cam, nghieng)
     da, toc, ao0 = NGUOI.get(kieu, NGUOI["nu"])
     ao, nu, gia = ao or ao0, kieu in ("nu", "ba", "ban_nu"), kieu in ("ba", "ong")
     tho, lac = sin(t * 2.2) * 4, sin(t * 1.5) * 1.5 + nghieng
