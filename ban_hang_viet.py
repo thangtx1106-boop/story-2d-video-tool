@@ -579,6 +579,9 @@ def xep_san_pham(canh: list, doan: list, so_anh: int, mem: bool = False):
         c["anh"] = 0 if c["sp"] == "keu_goi" or not k else k % so_anh
         if c["sp"] == "keu_goi":
             c["nhan"] = []
+        # cạnh ảnh thật của sản phẩm thì không để khói mùi hôi hay nhãn dấu sai
+        c["hieu_ung"] = [v for v in c.get("hieu_ung") or [] if v != "mui_hoi"]
+        c["nhan"] = [v for v in c.get("nhan") or [] if v.get("kieu") != "do"]
         if c.get("nen") not in ("tia_sang", "cham_bi", "lan_song"):
             c["nen"] = "tia_sang"
         c["mau"] = c.get("mau") or ("ngoc", "vang", "tim", "xanh_duong")[k % 4]
@@ -650,7 +653,7 @@ def lam(viec: dict) -> dict:
             c["den_giay"] = canh[i + 1]["tu_giay"] if i + 1 < len(canh) else dai
         D.hoan_thien(canh)
         plan = {"canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
-                "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS}
+                "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
         moc = [c["den_giay"] * D.FPS for c in canh]
         print(f"TIENDO đang dựng hình 0/{len(canh)}", flush=True)
         noi = [0]

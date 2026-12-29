@@ -44,7 +44,7 @@ def thuoc_la(mau="#ffffff", mood="", t=0.0, talk=0.0):
 
 def tuyp_kem(mau="#dfe6ee", mood="", t=0.0, talk=0.0):
     return _nghieng(khoi("M-92 -220H92L74 150H-74Z", mau) + hop(-100, -246, 200, 40, 6, dam(mau, .12)) + hop(-44, 146, 88, 70, 12, nhat(mau, .5)) + khoi("M-84 -120H84L76 60H-76Z", "#e5484d")
-                    + ("" if mood else chu("KEM", 0, -46, 52, "#ffffff") + chu("THƯỜNG", 0, 10, 40, "#ffffff")), mood, t, talk, -30, .66)
+                    + ("" if mood else chu("KEM", 0, -46, 52, "#ffffff") + chu("THƯỜNG", 0, 8, 31, "#ffffff")), mood, t, talk, -30, .66)
 
 
 def ghe_nha_khoa(mau="#35b39a", mood="", t=0.0, talk=0.0):

@@ -97,7 +97,7 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "tieu_de", "da_soat", "note", "ban", "vid", "link")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
@@ -137,8 +137,9 @@ class BanHang:
         for k, cho in (("giong", vb.AUDIO_VOICES), ("kieu", KIEU), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
             if isinstance(q.get(k), str) and q[k] in cho:
                 x[k] = q[k]
-        if isinstance(q.get("ve_ai"), bool):
-            x["ve_ai"] = q["ve_ai"]
+        for k in ("ve_ai", "logo"):
+            if isinstance(q.get(k), bool):
+                x[k] = q[k]
 
     # - thao tác từ trang
     def lam(self, q: dict):
@@ -437,7 +438,7 @@ class BanHang:
         x["note"] = ""
         vb = sys.modules[type(b).__module__]
         tieu_de = x.get("tieu_de") or x["ten"]
-        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "suc_khoe": bool(x.get("suc_khoe")),
+        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "logo": bool(x.get("logo")), "suc_khoe": bool(x.get("suc_khoe")),
                 "anh": [{"file": str(self.nha / i / (a["goc"] if a.get("khung") or not a.get("tach") else a["tach"])), "khung": bool(a.get("khung") or not a.get("tach"))} for a in x["anh"]], **({"sua": sua} if sua else {}), **({"giu_canh": True} if giu else {})}
         with b.cv:
             b.seq += 1

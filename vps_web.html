@@ -520,7 +520,7 @@ function draftCard(d){
 }
 
 // --- mục Bán hàng: ảnh và thông tin sản phẩm -> lời đọc -> video hoạt hình, cuối clip là ảnh thật
-const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"auto",nguoi:"nu",ve_ai:false};
+const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"auto",nguoi:"nu",ve_ai:false,logo:false};
 let saleSeen=false;
 const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {phần: chữ}, sua, hinh, tin}}
 async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ
@@ -539,7 +539,8 @@ function saleOpts(o,set){
   return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
-    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 49 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
+    lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),
+    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 58 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
 }
 function drawNewSale(){
   $("h-dpics").replaceChildren(...NEWSP.mt.map((a,i)=>h("button",{type:"button","aria-label":`Bỏ ảnh mô tả ${i+1}`,onclick:()=>{NEWSP.mt.splice(i,1);drawNewSale()}},h("img",{src:a.url,alt:""}),"Bỏ")));
@@ -549,7 +550,7 @@ function drawNewSale(){
   $("h-opts").replaceChildren(fold("hnew","Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(NEWSP,x=>{Object.assign(NEWSP,x);drawNewSale()}))));
 }
 $("h-read").onclick=()=>{const l=$("h-link").value.trim();if(l?!l.includes("."):!NEWSP.mt.length&&!$("h-desc").value.trim()){toast(l?"Link này chưa đúng, bạn chép lại nhé.":"Bạn dán link, dán mô tả hoặc thêm ảnh mô tả trước nhé.");return $("h-link").focus()}
-  const {giong,kieu,nhac,nguoi,ve_ai}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,anh_mo_ta:NEWSP.mt.map(a=>a.data),anh:NEWSP.anh.map(a=>a.data),giong,kieu,nhac,nguoi,ve_ai},()=>{$("h-link").value=$("h-desc").value="";NEWSP.mt=[];NEWSP.anh=[];drawNewSale();$("h-new").open=false;toast("Đã nhận, máy đang đọc.")})};
+  const {giong,kieu,nhac,nguoi,ve_ai,logo}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,anh_mo_ta:NEWSP.mt.map(a=>a.data),anh:NEWSP.anh.map(a=>a.data),giong,kieu,nhac,nguoi,ve_ai,logo},()=>{$("h-link").value=$("h-desc").value="";NEWSP.mt=[];NEWSP.anh=[];drawNewSale();$("h-new").open=false;toast("Đã nhận, máy đang đọc.")})};
 $("h-dadd").onclick=()=>$("h-dfile").click();
 $("h-dfile").onchange=async e=>{const fs=[...e.target.files];e.target.value="";
   for(const f of fs){if(NEWSP.mt.length>=10){toast("Tối đa 10 ảnh mô tả.");break}try{NEWSP.mt.push(await shrinkPic(f,true))}catch(x){toast(x.message)}}drawNewSale()};

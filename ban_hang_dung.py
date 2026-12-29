@@ -24,6 +24,7 @@ sin, pi = math.sin, math.pi
 CU_DONG = {"": "", "lac": "lắc lư", "nhay": "nhảy tưng tưng", "rung": "rung bần bật", "bay_vao": "bay từ ngoài vào", "roi": "rơi từ trên xuống", "phong_to": "to dần lên", "xoay": "xoay tròn", "troi": "trôi lơ lửng", "tan_cong": "lao vào hình chính"}
 CHUYEN = ("cat", "truot", "tron", "quet")
 BAN = {"o_dan": "bẩn, ố dần trong lúc đọc", "sach_dan": "đang bẩn rồi sạch bóng khi đọc tới cụm chữ doi", "ban_san": "bẩn, ố sẵn suốt cảnh"}
+XAU = {"vet_ban", "vi_khuan", "bui", "con_gian", "con_muoi"}   # tự nó là thứ bẩn: "sạch dần" nghĩa là biến mất
 SP = ("ra_mat", "can_canh", "nhieu", "canh_vat", "dien")
 BO_PHAN = {"mieng": (0, 92, 118), "mui": (0, 46, 96), "mat": (0, 14, 170), "tran": (0, -84, 130), "toc": (0, -176, 170), "co": (0, 214, 130), "bung": (0, 560, 190), "nach": (190, 420, 130)}
 
@@ -334,10 +335,13 @@ class Canh:
         return 1 if k else 0
 
     def _mot(self, d, t, talk):
-        B.But.ban = self._ban(d, t)
+        xau = d["v"]["loai"] in XAU
+        B.But.ban = 0 if xau else self._ban(d, t)
         B.But.nhan = em((t - d["doi"]) / .7) if d["v"]["loai"] == "banh_mau" else 0
         out = self._mot0(d, t, talk)
         B.But.ban = B.But.nhan = 0
+        if out and xau and d["v"].get("ban") == "sach_dan":
+            out = B.g(B.g(out, -d["x"], -d["y"]), d["x"], d["y"], max(.001, 1 - em((t - d["doi"]) / .8)))
         if out and d["v"].get("vong_do"):
             to = d["v"]["loai"] == "nu_cuoi"
             k = em((t - max(d["vao"], self.dau) - .35) / .55)
@@ -503,8 +507,8 @@ class Canh:
         for t0, t1, q in self.nhan:
             if t0 <= t < t1:
                 s = nay((t - t0) / .28)
-                nh = (M.nhan(q["chu"], 78, q["kieu"], 940) if B.But.mem else B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900))[0]
-                out += B.g(nh, 540, 1500 if B.But.mem else 1425, s * (1 + .012 * sin(t * 6)), 0 if B.But.mem else -3 if self.i % 2 else 2.5)
+                nh = (M.nhan(q["chu"], 78, q["kieu"], 660 if c.get("sp") == "dien" else 940) if B.But.mem else B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900))[0]
+                out += B.g(nh, 395 if B.But.mem and c.get("sp") == "dien" else 540, 1500 if B.But.mem else 1425, s * (1 + .012 * sin(t * 6)), 0 if B.But.mem else -3 if self.i % 2 else 2.5)
         return out
 
     def _thoai(self, d, t):
@@ -622,7 +626,7 @@ class Phim:
         self.cum = cat_phu_de(plan["words"], 1240, M.CO_CHU, 9) if B.But.mem else cat_phu_de(plan["words"])
         self.cum0 = [c[0]["start"] for c in self.cum]
         self.logo = None
-        if plan.get("assets"):
+        if plan.get("assets") and plan.get("logo"):   # logo là của kênh truyện, còn video bán hàng đăng kênh riêng nên mặc định không gắn
             import logo
             if m := logo.mark(plan["assets"]):
                 import io
@@ -661,7 +665,7 @@ class Phim:
         if self.logo:
             import logo
             m, u = self.logo
-            x, y = logo.place(m, round(t * 30), area=(36, 930, 400, 1250))  # chừa phụ đề ở trên và cột nút bên phải
+            x, y = logo.place(m, round(t * 30), area=(60, 760, 1570, 1800) if B.But.mem else (36, 930, 400, 1250))  # chừa phụ đề, cột nút bên phải; kiểu mềm thì ở dưới hình để không che mặt nhân vật
             dau = anh(u, m[0].width, m[0].height, x, y)
         than = c.ve(t, talk, dau, trong)
         k = (t - c.dau) / XT
