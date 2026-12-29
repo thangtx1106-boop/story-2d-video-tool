@@ -977,11 +977,14 @@ class Handler(BaseHTTPRequestHandler):
         w.seen = time.time()
         get = lambda k: q.get(k, [""])[0]  # noqa: E731
         try:
-            self.json(w.b.own.receive(get("id"), get("name"), int(get("size")), int(get("at")), data))
+            if get("ban"):   # video đối thủ của mục Bán hàng
+                self.json(w.b.ban_hang.nhan_video(get("ban"), int(get("size")), int(get("at")), data))
+            else:
+                self.json(w.b.own.receive(get("id"), get("name"), int(get("size")), int(get("at")), data))
+        except (nen_nau_an.KitchenError, ban_hang.LoiBanHang) as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
         except ValueError:
             raise Bad("Yêu cầu không đúng.")
-        except nen_nau_an.KitchenError as e:
-            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 
     def do_POST(self):
         w = self.web
