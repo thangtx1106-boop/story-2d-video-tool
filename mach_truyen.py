@@ -10,6 +10,7 @@ import re
 from collections import Counter, defaultdict
 
 SAME = .5         # hai câu chung từ ngần này số cụm 3 tiếng trở lên là kể lại
+ECHO, NEAR = 6, 12  # trong 12 câu gần nhất không lặp nguyên văn 6 chữ liền nhau
 RETOLD = .7       # câu giống câu đã kể tới mức này (tính cả khi viết bằng chữ khác) thì là kể lại, bỏ hẳn
 DOUBT = .55       # giống tới mức này thì đưa biên tập xem
 OFTEN = 3         # cụm từ đã dùng ngần này lần thì cấm dùng nữa
@@ -133,7 +134,15 @@ class Told:
         return best
 
     def again(self, text: str) -> bool:
-        return self.alike(text)[0] >= RETOLD
+        return self.echo(text) or self.alike(text)[0] >= RETOLD
+
+    def echo(self, text: str) -> bool:
+        """Một vế vừa nói xong lại nói nguyên văn lần nữa, dù phần còn lại của câu là mới."""
+        def runs(t):
+            return set(zip(*(t[i:] for i in range(ECHO))))
+
+        mine = runs(tokens(text))
+        return any(mine & runs(tokens(x)) for x in self.texts[-NEAR:])
 
     def add(self, text: str):
         g, t = self.grams(text), tokens(text)
@@ -182,10 +191,13 @@ def speech(text: str, who: str) -> str:
 MOVES = re.compile(r"(cô|anh|chị|ông|bà|cậu|hắn|nó) (quay (sang|lại|đi|lưng|đầu)|cúi (xuống|đầu)|gật đầu|lắc đầu|nhìn (sang|xuống|theo|lên)|bước (tới|lại|ra|vào|lên|xuống)|ngẩng (lên|đầu))\b", re.I)
 
 
+REPORT = re.compile(r"(Ông|Bà|Anh|Chị|Cô|Chú|Bác|Dì|Cậu) [^\W\d_a-z]\w* [^,]{2,25}, (nói|bảo|hỏi|đáp|kể)\b")
+
+
 def telling(text: str, who: str) -> bool:
     """Câu kể bị AI ghi nhầm là lời thoại của who: "Mai lội tới, ngồi xuống", "Cô quay sang ông, giọng gấp." """
-    own = text.lower().startswith(who.lower() + " ") and not text.endswith(("?", "!"))
-    return own or bool(MOVES.match(text)) and "giọng" in text.lower()
+    own = re.match(rf"((ông|bà|anh|chị|cô|chú|bác|dì|cậu) )?{re.escape(who)} (?!đây|nè|nghe|ơi)\w", text, re.I) and not text.endswith(("?", "!"))
+    return bool(own or REPORT.match(text) or MOVES.match(text) and "giọng" in text.lower())
 
 
 def clean(raw, names: list) -> list:

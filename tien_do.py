@@ -23,6 +23,7 @@ ORDER = ["hinh", "tieng", "xuat", "gui"]  # sau khi có giọng và ảnh thì l
 GUESS = {"giong": .25, "giong:vieneu": .3, "giong:edge": .06, "anh": 75, "hinh": .2, "hinh:que": .15, "hinh:audio-que": .13, "hinh:2d": .4, "tieng": .03, "xuat": .02, "gui": .01, "gui:nen": .12}
 # Kiểu người que và truyện audio trộn tiếng ngay trong lúc dựng hình (stick_story.render), nên hai bước sau chỉ vài giây
 GUESS |= {f"{k}:{x}": v for x in ("b1", "b4", "que", "audio-que", "audio-nau_an", "audio-cua_toi") for k, v in (("tieng", .001), ("xuat", .002))}
+GUESS |= {"hinh:ban-hang": 1.8, "tieng:ban-hang": .001, "xuat:ban-hang": .001}
 GUESS |= {"hinh:audio-nau_an": .12, "hinh:audio-cua_toi": .12}
 COUNTED = [(re.compile(r"Đã đọc (\d+)/(\d+) câu"), "giong"),
            (re.compile(r"TIENDO đang dựng hình (\d+)/(\d+)"), "hinh"),
@@ -83,6 +84,7 @@ class Meter:
         self.keys = {"giong": f"giong:{voice}", "anh": "anh", **{k: f"{k}:{kind}" for k in ORDER}}
         self.keys["gui"] = "gui:nen" if self.long else "gui"
         self.tail = f"@{os.environ['SONG_SONG']}" if os.environ.get("SONG_SONG") else ""  # máy phụ chạy ít luồng hơn khi làm hai video
+        self.units = {**UNITS, "hinh": "cảnh"} if kind == "ban-hang" else UNITS
         self.old = self.read()
         self.steps = {k: self.step(k) for k in ("giong", *ORDER)}
         self.base = {k: self.size(k) * (GUESS.get(self.keys[k]) or GUESS[k]) for k in self.steps}
@@ -127,7 +129,7 @@ class Meter:
                 self.begin(k, now)
                 s = self.steps[k]
                 part = m[1] == "phần"  # "đang ghép phần 2/5": phần 2 mới bắt đầu, xong 1
-                s.unit = "phần" if part else UNITS[k]
+                s.unit = "phần" if part else self.units[k]
                 s.count(int(m[2]) - 1 if part else int(m[1]), int(m[m.lastindex]), now)
                 if s.a >= s.b > 0:
                     s.end = s.end or now

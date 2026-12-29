@@ -36,11 +36,11 @@ def fit(title: str, limit: int = TITLE_MAX) -> str:
     return body + tail
 
 
-def youtube_line(title: str, tags: list) -> str:
+def youtube_line(title: str, tags: list, fill=None) -> str:
     """Tiêu đề + hashtag, dài sát 100 ký tự nhất có thể và không bao giờ vượt. Hashtag đầu (sát nội dung nhất) được giữ."""
     title = fit(title)
     pool = []
-    for i, t in enumerate(list(tags) + FILL_TAGS):
+    for i, t in enumerate(list(tags) + (FILL_TAGS if fill is None else fill)):
         t = unicodedata.normalize("NFC", str(t))
         if len(t) > 1 and t.lower() not in [x.lower() for _, x in pool]:
             pool.append((i, t))

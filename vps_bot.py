@@ -38,6 +38,7 @@ import stories
 import tien_do
 import tiktok_post
 import tim_video
+import ban_hang
 import vps_web
 import facebook_post
 import giong_that
@@ -311,6 +312,7 @@ class Bot:
         self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done,
                                        lambda name, why: self.say(f"Chưa thêm được video nền \"{name}\": {why}."))
         self.finder = tim_video.Finder(DATA, self.kitchen, self.own, self.run_task, read_json, write_json)
+        self.ban_hang = ban_hang.BanHang(self, DATA, ASSETS, read_json, write_json)
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -1313,16 +1315,16 @@ class Bot:
         caption = (res["description"] + (f"\n{credit}" if credit else "") + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
-        if vid and self.youtube.connected and "yt" not in to and (plan or not self.youtube.conf["auto"]):
+        if vid and self.youtube.connected and "yt" not in to and (plan or script.get("ban_hang") or not self.youtube.conf["auto"]):
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.tiktok.connected and "tk" not in to and (plan or not self.tiktok.conf["auto"]) and not script.get("audio"):
+        if vid and self.tiktok.connected and "tk" not in to and (plan or script.get("ban_hang") or not self.tiktok.conf["auto"]) and not script.get("audio"):
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and self.facebook.connected and "fb" not in to:
             copy.append([{"text": "Đăng Facebook ngay", "callback_data": f"fb:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
+        if vid and not script.get("ban_hang") and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
             copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
                  f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n"
@@ -1347,6 +1349,9 @@ class Bot:
 
     def retry(self, job: dict, note: str):
         """Video dừng giữa chừng: đưa lại thẻ kịch bản để bấm làm lại, khỏi viết lại."""
+        if job.get("ban_hang"):  # video bán hàng có thẻ riêng ở mục Bán hàng
+            self.say(f"Video bán hàng \"{job['script']['title']}\": " + self.ban_hang.sau(job, "", note.replace("Kịch bản vẫn còn", "Lời và ảnh vẫn còn ở mục Bán hàng"), tien_do.tail(LOG_FILE)))
+            return
         job = {k: v for k, v in job.items() if k not in ("at", "lost")}
         self.show(self.new_draft(**{**job, "stage": "script", "note": note}), new=True)
 
@@ -1397,10 +1402,10 @@ class Bot:
         Máy phụ khoẻ hơn nên được nhận trước, và nhận truyện audio trước; VPS lo phần còn lại."""
         audio = lambda j: bool(j["script"].get("audio"))  # noqa: E731
         if helper:
-            can = sorted((j for j in self.queue if j.get("lost", 0) < 2), key=lambda j: not audio(j))
+            can = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not j.get("ban_hang")), key=lambda j: not audio(j))
         else:
             room, now = self.helper.room(), time.time()
-            theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2), key=lambda j: not audio(j))[:room]
+            theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not j.get("ban_hang")), key=lambda j: not audio(j))[:room]
             can = [j for j in self.queue if now - j.get("at", 0) >= (AUDIO_WAIT if audio(j) and self.helper.ready else HELPER_FIRST)
                    or not (any(j is x for x in theirs) or (audio(j) and self.helper.ready))]
         if not can:
@@ -1495,13 +1500,17 @@ class Bot:
         TMP.mkdir(parents=True, exist_ok=True)
         script_file = TMP / "script.json"
         script_file.write_text(json.dumps(job["script"], ensure_ascii=False), encoding="utf-8")
-        env = {**self.child_env(), **self.job_env(job), "SCRIPT_FILE": str(script_file), "TMPDIR": str(TMP),
+        env = {**self.child_env(), **({} if job.get("ban_hang") else self.job_env(job)), "SCRIPT_FILE": str(script_file), "TMPDIR": str(TMP),
                "VIDEO_OUT": str(VIDEOS / f"{vid}.mp4"), "NHAT_KY": str(LOG_FILE)}
+        VIDEOS.mkdir(parents=True, exist_ok=True)
+        cmd = self.ban_hang.lenh(job, vid, TMP, VIDEOS) if job.get("ban_hang") else [sys.executable, str(HERE / "local_run.py")]
+        if self.ban_hang.may.acquire(timeout=300):  # đang đọc thử giọng thì chờ xong, hai bộ đọc cùng chạy là hết RAM
+            self.ban_hang.may.release()
         with open(LOG_FILE, "w", encoding="utf-8") as log:
             with self.cv:
                 if self.cancelled:
                     return -1
-                self.proc = subprocess.Popen([*NICE, sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env,
+                self.proc = subprocess.Popen([*NICE, *cmd], cwd=HERE, env=env,
                                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
                 return self.proc.wait(timeout=self.time_limit(job["script"]))
@@ -1607,12 +1616,16 @@ class Bot:
                 self.kitchen.grow()
             elif job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
                 credit = self.own.credit()
+            if job.get("ban_hang"):
+                self.ban_hang.sau(job, vid)
             self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
             try:
                 self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit, plan),
                                 **({"plan": plan} if plan else {}))
                 if plan:  # đã chọn nơi đăng cho riêng video này nên không theo lựa chọn tự đăng chung
                     self.run_plan(vid)
+                if job.get("ban_hang"):  # video bán hàng phải gắn giỏ hàng bằng tay nên không tự đăng theo lựa chọn chung
+                    return
                 if not plan and self.youtube.connected and self.youtube.conf["auto"]:
                     try:
                         self.post_youtube(vid)
