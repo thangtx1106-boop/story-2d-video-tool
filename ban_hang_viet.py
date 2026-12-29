@@ -491,7 +491,7 @@ def nghe(t: dict) -> dict:
     nha, dong = Path(t["thu_muc"]), [dict(x) for x in t["dong"]]
     wav = nha / "nghe.wav"
     _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav))
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), "-b:a", "96k", str(nha / "nghe.mp3")], check=True)
+    D.ghep_ff("lưu bản nghe thử", "-i", str(wav), "-b:a", "96k", str(nha / "nghe.mp3"))
     wav.unlink()
     return {"ok": True, "dai": round(dai, 1)}
 
@@ -668,7 +668,8 @@ def main() -> int:
         return 0 if r["ok"] else 1
     except Exception as e:
         traceback.print_exc()
-        print("LOI", str(e)[:300], flush=True)
+        gon = " ".join(str(e).split())
+        print("LOI", gon[:200] if type(e) in (RuntimeError, ValueError) and "/" not in gon and gon else f"máy gặp lỗi ngoài dự kiến ({type(e).__name__}), chi tiết nằm trong nhật ký của máy chủ", flush=True)
         return 1
 
 

@@ -677,17 +677,27 @@ def tieng_dong(su_kien: list, dai: float, out: str, sr: int = 44100):
         f.writeframes(pcm.tobytes())
 
 
+def ghep_ff(buoc: str, *lenh: str):
+    """Chạy ffmpeg. Lỗi thì in nguyên văn vào log, còn người dùng chỉ thấy tên bước hỏng."""
+    r = subprocess.run(["ffmpeg", "-y", "-nostdin", "-loglevel", "error", *lenh], capture_output=True, text=True, errors="replace", timeout=900)
+    if r.returncode:
+        print(f"ffmpeg hỏng ở bước {buoc} (mã {r.returncode}): {' '.join(lenh)}\n{r.stderr[-3000:]}", flush=True)
+        raise RuntimeError(f"bước {buoc} bị lỗi")
+
+
 def tron_tieng(giong: str, nhac: str, dong: str, dai: float, out: str):
+    # Máy chủ dùng ffmpeg 4.4: sau aresample phải nói rõ kiểu kênh, nếu không nó báo "Cannot select channel layout". Mọi luồng đều có điểm dừng, để không bản nào chạy mãi.
     st = "aformat=sample_rates=44100:channel_layouts=stereo"
-    vao, fc = ["-i", giong, "-i", dong], f"[0:a]aresample=44100,{st},apad,asplit=2[g][k];[1:a]volume=0.4,{st}[d];"
+    du = f"apad,atrim=duration={dai:.3f}"
+    vao, fc = ["-i", giong, "-i", dong], f"[1:a]aresample=44100,volume=0.4,{st},{du}[d];[0:a]aresample=44100,{st},{du}"
     if nhac:
         vao += ["-stream_loop", "-1", "-i", nhac]
         vol = .17 if nhac.endswith(".mp3") else .5
-        fc += f"[2:a]aresample=44100,volume={vol:.2f},{st}[n0];[n0][k]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=500[n];[g][d][n]amix=inputs=3:duration=first:dropout_transition=0:normalize=0"
+        fc += f",asplit=2[g][k];[2:a]aresample=44100,volume={vol:.2f},{st},atrim=duration={dai:.3f}[n0];[n0][k]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=500[n];[g][d][n]amix=inputs=3"
     else:
-        fc += "[k]anullsink;[g][d]amix=inputs=2:duration=first:dropout_transition=0:normalize=0"
-    fc += f",loudnorm=I=-15:TP=-1.5:LRA=9,aresample=44100,afade=t=out:st={dai - .5:.2f}:d=0.5[a]"
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *vao, "-filter_complex", fc, "-map", "[a]", "-t", f"{dai:.3f}", "-c:a", "aac", "-b:a", "160k", out], check=True)
+        fc += "[g];[g][d]amix=inputs=2"
+    fc += f":duration=first:dropout_transition=0:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=9,aresample=44100,{st},afade=t=out:st={dai - .5:.2f}:d=0.5[a]"
+    ghep_ff("trộn tiếng", *vao, "-filter_complex", fc, "-map", "[a]", "-t", f"{dai:.3f}", "-c:a", "aac", "-b:a", "160k", out)
 
 
 def dung(plan: dict, giong: str, nhac: str, out: str, workdir: str, tell=print):
@@ -714,7 +724,8 @@ def dung(plan: dict, giong: str, nhac: str, out: str, workdir: str, tell=print):
             tell(xong, tong, time.time() - t0)
         for q, f in lam:
             if q.poll():
-                raise RuntimeError("Vẽ hình bị lỗi: " + Path(f.name).read_text(encoding="utf-8")[-600:])
+                print("Vẽ hình bị lỗi:", Path(f.name).read_text(encoding="utf-8")[-3000:], flush=True)
+                raise RuntimeError("bước vẽ hình bị lỗi")
     finally:
         for q, f in lam:
             if q.poll() is None:
@@ -723,7 +734,7 @@ def dung(plan: dict, giong: str, nhac: str, out: str, workdir: str, tell=print):
             f.close()
     ds = os.path.join(workdir, "ds.txt")
     Path(ds).write_text("".join(f"file 'doan{k}.mp4'\n" for k in range(so)), encoding="utf-8")
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", ds, "-i", os.path.join(workdir, "tieng.m4a"), "-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", out], check=True)
+    ghep_ff("ghép video", "-f", "concat", "-safe", "0", "-i", ds, "-i", os.path.join(workdir, "tieng.m4a"), "-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", out)
 
 
 if __name__ == "__main__":

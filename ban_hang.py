@@ -497,7 +497,7 @@ class BanHang:
         with self.khoa:
             x = self.sp.get(i)
             if note and (m := re.findall(r"^LOI (.+)$", log, re.M)):
-                note += " Lý do: " + m[-1].strip()[:200]
+                note = f"Video chưa làm được: {m[-1].strip()[:200]}. Lời và ảnh vẫn còn, bạn bấm Làm video để thử lại nhé."
             if x:
                 x["note"] = note
                 if not note:
