@@ -40,7 +40,8 @@ def _mau(x):
 
 def _chu(x, n: int) -> str:
     """Chữ hiện trên hình: bỏ emoji và ký tự phông không có."""
-    s = " ".join(re.sub(r"[^\w\s.,:;!?/()&+%'\"-]", "", unicodedata.normalize("NFC", str(x or ""))).split())
+    s = re.sub(r"\s*[\u2010-\u2015\u2212~]\s*(?=\d)", "-", unicodedata.normalize("NFC", str(x or "")))   # "5–7 cm" mà mất gạch là thành "57 cm"
+    s = " ".join(re.sub(r"[^\w\s.,:;!?/()&+%'\"°-]", " ", s).split())
     return s if len(s) <= n else s[:n].rsplit(" ", 1)[0]
 
 
@@ -390,7 +391,7 @@ class Canh:
             nut = B.nhan("BẤM GIỎ HÀNG", 84, "do", 760)[0] + B.g(B.gio_hang("#ffd23f"), 0, -150, .5, sin(t * 6) * 5)
             return out + B.g(nut, 500, 1440, k)
         to = n == "can_canh"
-        s = min((760 if to else 640) / w, (980 if to else 800) / h) * (1 + .05 * em(qua / 3))
+        s = min((760 if to else 640) / w, (880 if to else 800) / h) * (1 + .05 * em(qua / 3))
         buc = "" if to else B.el(540, 1318, 370, 74, "#ffffff") + B.hop(170, 1318, 740, 64, 0, "#ffffff", 0) + B.el(540, 1382, 370, 74, B.nhat("#e9e2f5", .1)) + B.el(540, 1318, 370, 74, "#ffffff")
         cy = y + 20 if to else 1322 - h * s / 2
         rot = (1 - em(qua / .5)) * -700 if n == "ra_mat" else 0
@@ -479,6 +480,9 @@ def _hai_dong(s: str, rong: float, size: float) -> tuple:
 
 # --- phụ đề -----------------------------------------------------------------------
 
+TU_GHEP = set("""vi khuan|san pham|gio hang|soi vai|mo hoi|dau mo|kho chiu|thu pham|sinh soi|may giat|nuoc xa|nuoc giat|bot giat|da day|tieu hoa|mat ong|thuc an|mui hoi|da mat|da dau|kem chong|chong nang|cham soc|nguyen nhan|bong bong|dien thoai|suc khoe|qua dem|ve sinh|nam moc|am uot|hien tuong|buoi sang|buoi toi|xuong khop|mat ngu|giac ngu|ban chai|kem danh|danh rang|rua chen|nha bep|bon cau|con nit|tre em|tu nhien|thanh phan|cong dung|huong dan|bao quan|huong thom|diu nhe|don gian|thoai mai|kho thoang|thong thoang|binh thuong|xem ky|mang bam|ke rang|thoi quen|con lai|bui ban|bui min""".split("|"))
+
+
 def cat_phu_de(words: list, rong: float = 900, size: float = 78) -> list:
     """Từng cụm vừa một dòng; ngắt ở dấu câu, không để cụm cuối còn một chữ lẻ."""
     cau, cur = [], []
@@ -496,6 +500,8 @@ def cat_phu_de(words: list, rong: float = 900, size: float = 78) -> list:
         i = 0
         for k in range(so):
             n = math.ceil((len(c) - i) / (so - k))
+            if 1 < n < len(c) - i and bot_dau(c[i + n - 1]["text"] + " " + c[i + n]["text"]) in TU_GHEP:
+                n -= 1   # "vi | khuẩn": đẩy cả từ sang dòng sau
             if n:
                 out.append(c[i:i + n])
             i += n

@@ -529,7 +529,7 @@ function saleOpts(o,set){
   return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
-    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 48 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
+    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 49 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
 }
 function drawNewSale(){
   $("h-pics").replaceChildren(...NEWSP.anh.map((a,i)=>h("button",{type:"button","aria-label":`Bỏ ảnh ${i+1}`,onclick:()=>{NEWSP.anh.splice(i,1);drawNewSale()}},h("img",{src:a.url,alt:""}),"Bỏ")));

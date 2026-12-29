@@ -377,8 +377,8 @@ def tach_nen(vao: str, ra: str) -> bool:
     return True
 
 
-VE = ("flat 2D cartoon sticker illustration of {x}, single object, centered, front view, clean thick dark purple outline, bright flat colors, soft cel shading, no face, no text, no logo, no brand, no shadow, "
-      "plain solid magenta #FF00FF background")
+VE = ("flat 2D cartoon sticker illustration of {x}, single object, centered, front view, clean thick dark purple outline, bright flat colors, soft cel shading, no text, no logo, no brand, no shadow, "
+      "an animal has a complete simple cute face with two round black eyes, nose and mouth; an object has no face, plain solid magenta #FF00FF background")
 
 
 def ve_them(can: dict, kho: Path) -> dict:
@@ -544,7 +544,7 @@ def lam(viec: dict) -> dict:
     dong = [dict(x) for x in viec["dong"]]
     do = None
     if log := os.environ.get("NHAT_KY"):
-        do = tien_do.Follow(log, tien_do.Meter({"shots": [{"text": hien(x["cau"])} for x in dong]}, "ban-hang", "zero", Path(local_run.ASSETS, tien_do.RATES)))
+        do = tien_do.Follow(log, tien_do.Meter({"shots": [{"text": hien(x["cau"])} for x in dong]}, "ban-hang", "ban-hang", Path(local_run.ASSETS, tien_do.RATES)))
     ok = False
     try:
         print("TIENDO đang đọc giọng", flush=True)
@@ -561,7 +561,7 @@ def lam(viec: dict) -> dict:
             canh, ve = cu["canh"], cu.get("ve") or {}
         else:
             canh, can = len_canh(viec, doan, words)
-            ve = ve_them(can, Path(local_run.ASSETS, "ban_hang_ve"))
+            ve = ve_them(can, Path(local_run.ASSETS, "ban_hang_vat"))
         ve = {k: v for k, v in ve.items() if Path(v).exists()}
         for c in canh:  # vật vẽ không được thì bỏ khỏi cảnh
             c["hinh"] = [v for v in c.get("hinh") or [] if v["loai"] != "ve" or v["ten"] in ve]
