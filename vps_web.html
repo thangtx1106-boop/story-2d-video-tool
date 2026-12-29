@@ -623,6 +623,7 @@ function saleLearn(x,t,go,tin){
   return h("div",{},x.hoc&&h("p",{class:"hint"},`Lời hiện tại học cách làm của ${x.hoc.nguon}: ${x.hoc.cach.join("; ")}`),li,
     h("div",{class:"g act"},h("button",{class:"sec",onclick:async()=>{if(!li.value.trim())return li.focus();if(await sure())go("hoc",{link:li.value,...tin()},done)}},"Viết theo link này"),
       f,h("button",{class:"sec",onclick:()=>t.gui?toast("Đang gửi video, chờ chút nhé."):f.click()},"Chọn video trong máy")),up,
+    h("p",{class:"hint"},"Dùng link video, không phải link sản phẩm. Video không có nút Lưu video trong TikTok là chủ của nó đã tắt cho tải về, bạn chọn video khác nhé."),
     h("p",{class:"hint"},"Máy nghe lời của video đó để học cách mở đầu, thứ tự các ý và cách kết, rồi viết lời mới cho sản phẩm của bạn. Máy không chép câu chữ, hình hay tiếng của họ, và chỉ nói những gì có trong thông tin sản phẩm bạn đưa."));
 }
 const SVID=new Map();  // thẻ được dựng lại thì video không phải tải lại

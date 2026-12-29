@@ -395,7 +395,7 @@ class BanHang:
                 if res.get("ok"):
                     xong(x, res)
                 else:
-                    x["note"] = f"Chưa làm được: {str(res.get('error') or 'không rõ lý do')[:200]}. Bạn bấm lại nhé."
+                    x["note"] = f"Chưa làm được: {str(res.get('error') or 'không rõ lý do')[:200]}." + ("" if ten == "hoc" and res.get("error") else " Bạn bấm lại nhé.")
                 self.luu(i)
             if not self.b.web.watching():
                 self.b.say(f"{nhan} \"{x['ten']}\". Mở app, mục Bán hàng để xem." if res.get("ok") else f"Bán hàng \"{x['ten']}\": {x['note']}")

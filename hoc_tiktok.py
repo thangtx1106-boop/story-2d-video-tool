@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import ban_hang_viet as V
 import doi_thu
@@ -27,7 +27,8 @@ FILE = {"encoder": ("exp/encoder-epoch-12-avg-8.int8.onnx", "b3abdef7a660fea7faf
         "decoder": ("exp/decoder-epoch-12-avg-8.onnx", "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"),
         "joiner": ("exp/joiner-epoch-12-avg-8.int8.onnx", "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"),
         "tokens": ("data/Vietnam_bpe_2000_new/tokens.txt", "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15")}
-GUI_FILE = "Bạn bấm Chia sẻ trong TikTok, chọn Lưu video, rồi gửi file đó bằng nút Chọn video trong máy"
+GUI_FILE = "Bạn chọn video khác, hoặc lưu video này về máy rồi bấm Chọn video trong máy"
+MA_VIDEO = re.compile(r"^/(?:@([\w.-]*)|share|v|embed)?(?:/(video|photo))?/(\d{15,21})(?:\.html)?/?$")
 
 
 class LoiHoc(ValueError):
@@ -116,27 +117,86 @@ def tim_link(chu: str) -> str:
     return u if la_link(u) else ""
 
 
+def link_day_du(link: str) -> str:
+    """Link chia sẻ ngắn (vt.tiktok.com) thành địa chỉ đầy đủ của video. Chỉ đọc nơi nó chuyển tới, không mở trang."""
+    s = tai_link.session()
+    for _ in range(6):
+        tai_link.check(link, mang_xa_hoi=True)
+        if not la_link(link):
+            break
+        duong = urlsplit(link).path
+        if m := MA_VIDEO.match(duong):
+            if m[2] == "photo":
+                raise LoiHoc("Đây là bài đăng ảnh, không phải video có lời đọc. Bạn chọn một video có người nói nhé")
+            return f"https://www.tiktok.com/@{m[1] or '_'}/video/{m[3]}"
+        if "/product/" in duong or (urlsplit(link).hostname or "").startswith("shop."):
+            raise LoiHoc("Đây là link sản phẩm, không phải link video. Bạn mở video của đối thủ, bấm Chia sẻ rồi Sao chép liên kết nhé")
+        with s.get(link, stream=True, timeout=(15, 30), allow_redirects=False) as t:
+            if not t.is_redirect:
+                break
+            link = urljoin(link, t.headers["Location"])
+    if urlsplit(link).path in ("", "/"):
+        raise LoiHoc("Link này đã hết hạn hoặc video đã bị xoá. Bạn mở lại video, bấm Chia sẻ rồi Sao chép liên kết nhé")
+    raise LoiHoc("Đây không phải link một video TikTok. Bạn mở video, bấm Chia sẻ rồi Sao chép liên kết nhé")
+
+
+def _xem_quyen(ie) -> None:
+    """Chủ video tắt cho tải về thì dừng, không lấy tiếng của video đó."""
+    goc = getattr(ie, "_extract_web_data_and_status", None)
+    if not goc:
+        return
+
+    def doc(*a, **k):
+        v, ma = goc(*a, **k)
+        cai = ((v or {}).get("author") or {}).get("downloadSetting")
+        print("TikTok: mã", ma, "quyền tải", cai, flush=True)
+        if cai:
+            raise LoiHoc("Chủ video này đã tắt cho tải về nên máy không lấy lời của nó. Bạn chọn một video khác có nút Lưu video nhé")
+        return v, ma
+    ie._extract_web_data_and_status = doc
+
+
+def vi_sao(chu: str) -> str:
+    """Câu báo cho từng lỗi của yt-dlp."""
+    chu = chu.lower()
+    if "unsupported url" in chu or "no suitable extractor" in chu:
+        return "Đây không phải link một video TikTok. Bạn mở video, bấm Chia sẻ rồi Sao chép liên kết nhé"
+    if "private" in chu or "log in" in chu or "log into" in chu:
+        return "Video này để riêng tư hoặc phải đăng nhập mới xem được, nên máy không đọc được. Bạn chọn video khác nhé"
+    if "ip address is blocked" in chu:
+        return f"TikTok không mở video này cho máy chủ (mã 10204: bị chặn, giới hạn vùng hoặc đã xoá). {GUI_FILE}"
+    if "status code" in chu:
+        return "Video này không còn xem được trên TikTok. Bạn chọn video khác nhé"
+    if "timed out" in chu or "connection" in chu or "resolve" in chu or "transporterror" in chu:
+        return "Mạng tới TikTok bị chậm hoặc đứt giữa chừng. Bạn chờ một phút rồi bấm Viết theo link này lần nữa nhé"
+    if "403" in chu or "429" in chu or "challenge" in chu or "rehydration" in chu or "webpage request" in chu:
+        return f"TikTok đang chặn máy chủ đọc video. {GUI_FILE}"
+    return f"Máy không đọc được link này. {GUI_FILE}"
+
+
 def doc_link(link: str) -> dict:
     """{ten, kenh, loi} của một video TikTok. Chỉ lấy tiếng, không lấy hình."""
+    import requests
     import yt_dlp
 
     with tempfile.TemporaryDirectory() as d:
         opts = {"quiet": True, "no_warnings": True, "logger": doi_thu.Notes(), "noplaylist": True, "cachedir": False, "socket_timeout": 20, "retries": 2, "extractor_retries": 1,
                 "format": "bestaudio/worst[acodec!=none]/worst", "outtmpl": f"{d}/v.%(ext)s", "max_filesize": MAX_TAI,
-                "allowed_extractors": ["TikTok", "vm.tiktok"]}
+                "allowed_extractors": ["TikTok"]}
         try:
+            link = link_day_du(link)
             with yt_dlp.YoutubeDL(opts) as y:
+                _xem_quyen(y.get_info_extractor("TikTok"))
                 info = y.extract_info(link, download=True)
-        except Exception as e:
-            chu = str(e).lower()
+        except LoiHoc as e:
+            print("TikTok:", e, flush=True)
+            raise
+        except (yt_dlp.utils.YoutubeDLError, requests.RequestException, tai_link.LinkError, OSError) as e:
             print("TikTok:", type(e).__name__, str(e)[:300], flush=True)
-            if "unsupported url" in chu or "no suitable extractor" in chu:
-                raise LoiHoc("Đây không phải link một video TikTok (có thể là link sản phẩm). Bạn mở video, bấm Chia sẻ rồi Sao chép liên kết nhé") from None
-            if "private" in chu or "log in" in chu:
-                raise LoiHoc("Video này để riêng tư nên không đọc được") from None
-            raise LoiHoc(f"TikTok không cho máy đọc link này. {GUI_FILE}") from None
+            raise LoiHoc(vi_sao(str(e))) from None
         f = next(iter(sorted(Path(d).glob("v.*"))), None)
         if not f:
+            print("TikTok: không có file tiếng", opts["logger"].said[-2:], flush=True)
             raise LoiHoc(f"Không tải được tiếng của video này. {GUI_FILE}")
         return {"ten": str(info.get("title") or "")[:120], "kenh": str(info.get("uploader") or info.get("channel") or "")[:60], "loi": nghe(str(f))}
 
