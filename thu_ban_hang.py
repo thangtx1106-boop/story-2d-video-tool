@@ -74,6 +74,16 @@ def anh_thiet_ke() -> list:
 
 
 def main(kieu: str) -> int:
+    if kieu.startswith("nghe|"):   # chỉ thử đọc link TikTok và nghe tiếng, không cần khoá AI
+        import hoc_tiktok
+
+        t0, link = time.time(), hoc_tiktok.tim_link(kieu[5:])
+        try:
+            v = hoc_tiktok.doc_link(link)
+            print(f"NGHE {time.time() - t0:.0f} giây, {len(v['loi'].split())} chữ, kênh {v['kenh']}", flush=True)
+        except hoc_tiktok.LoiHoc as e:
+            print("NGHE lỗi:", e, flush=True)
+        return 0
     job = local_run.build_job()
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"], TOPAPI_KEY=job["topapi_key"])
     local_run.use_store()
