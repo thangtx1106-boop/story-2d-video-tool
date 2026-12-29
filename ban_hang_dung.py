@@ -410,9 +410,11 @@ class Canh:
         nen = B.g(B.NEN[c["nen"]][0](t, m), 540 * (1 - (1 + (z - 1) * .5)), 960 * (1 - (1 + (z - 1) * .5)), 1 + (z - 1) * .5)
         sau = truoc = ""
         for q in c.get("hieu_ung") or []:
+            if c.get("sp") and q == "lap_lanh":
+                continue   # cảnh sản phẩm đã có sẵn
             s = B.HIEU_UNG[q][0](t)
             s = B.g(s, 540, 860)
-            if q in ("lap_lanh", "gio", "tim_bay", "phao_giay"):
+            if q in ("lap_lanh", "gio", "tim_bay", "phao_giay") and not c.get("sp"):   # không che nhãn sản phẩm
                 truoc += s
             else:
                 sau += s
@@ -430,7 +432,7 @@ class Canh:
             if t0 <= t < t1:
                 s = nay((t - t0) / .28)
                 nh = B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900)[0]
-                out += B.g(nh, 540, 1300 if c.get("so_sanh") else 1425, s * (1 + .012 * sin(t * 6)), -3 if self.i % 2 else 2.5)
+                out += B.g(nh, 540, 1425, s * (1 + .012 * sin(t * 6)), -3 if self.i % 2 else 2.5)
         return out
 
     def _thoai(self, d, t):

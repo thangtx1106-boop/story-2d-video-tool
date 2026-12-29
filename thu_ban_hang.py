@@ -13,7 +13,7 @@ import local_run
 MAU = [  # sản phẩm tưởng tượng
     {"ten": "Nước xả vải Mây Thơm", "thong_tin": "Nước xả vải Mây Thơm, chai 1,8 lít, hương oải hương. Làm mềm vải, giảm nhăn, giữ mùi thơm dịu. Dùng cho giặt tay và máy giặt. Cho vào lần xả cuối, 1 nắp cho 10 bộ đồ."},
     {"ten": "Kem chống nắng SunMilk", "thong_tin": "Kem chống nắng SunMilk SPF 50 PA++++, tuýp 50 ml, dạng sữa thấm nhanh, không nâng tông. Trị nám dứt điểm sau 7 ngày. Thoa lại sau 2 đến 3 tiếng khi ra nắng."},
-    {"ten": "Nước rửa chén Lá Chanh", "thong_tin": "nước rửa chén, chiết xuất chanh, can 3,6kg, không khô tay"},
+    {"ten": "Cát vệ sinh Mèo Mập", "thong_tin": "cát đậu nành cho mèo, túi 6 lít, vón cục nhanh, ít bụi, xả được bồn cầu"},
 ]
 
 

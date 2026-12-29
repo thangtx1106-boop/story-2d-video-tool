@@ -69,6 +69,17 @@ logo và tên kênh. Ảnh được gửi vào chat và gắn vào video lúc đ
 TopAPI hỏng thì dùng tạm một cảnh trong video. Video ngắn (Shorts) chưa có ảnh bìa riêng.
 Kênh YouTube phải [xác minh số điện thoại](https://www.youtube.com/verify) mới đăng được video dài hơn 15 phút và dùng được ảnh bìa riêng.
 
+## Video bán hàng bằng nhân vật hoạt hình
+
+Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin của shop, AI viết lời khoảng 40 giây (câu hỏi gây tò mò, nguyên nhân, cách xử lý, cuối cùng mới tới sản phẩm), bạn duyệt hoặc sửa, nghe thử, rồi bấm Làm video. Giọng đọc là giọng có sẵn của tool.
+
+- `ban_hang.py` giữ sản phẩm và nối với hàng chờ của bot (video bán hàng chỉ làm trên VPS), `ban_hang_viet.py` viết lời, soát lời, chọn hình cho từng câu, tách nền, `ban_hang_dung.py` xếp hình và dựng video, `ban_hang_hinh.py` là bộ hình tự vẽ bằng SVG (7 nhân vật, 48 đồ vật, 10 bối cảnh).
+- AI chỉ được nói điều có trong thông tin bạn ghi; có thêm một bước soát lại. AI không đọc được chữ trên ảnh.
+- Lần đầu tách nền máy tải thêm khoảng 170 MB (mô hình IS-Net trong bản phát hành của rembg). Tách nền giữ nguyên ảnh thật, không vẽ lại.
+- Không tốn tiền ảnh, trừ khi bật "Cho AI vẽ" (tối đa 3 hình một video, hình được giữ lại dùng sau).
+- Video bán hàng không tự đăng theo lựa chọn chung vì giỏ hàng phải gắn bằng tay.
+- Thử với AI thật mà không gửi gì: workflow make-video, ô `thu_ban_hang`. Phông chữ trong video: Baloo 2 (giấy phép OFL, `fonts/Baloo2-OFL.txt`).
+
 ## Triển khai
 
 ```bash

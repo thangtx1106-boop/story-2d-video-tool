@@ -18,7 +18,7 @@ import ban_hang_dung as D
 import ban_hang_hinh as B
 
 PHAN = {"mo": "Mở đầu", "lat": "Gỡ lỗi", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Sản phẩm"}
-IT, NHIEU = 105, 155          # số chữ của lời cho khoảng 40 giây
+IT, NHIEU = 100, 142          # số chữ của lời cho khoảng 40 giây
 LUU_Y = {"suc_khoe": "Hình minh hoạ · Không thay thế tư vấn y tế", "": "Hình minh hoạ"}
 
 VIET = """Bạn viết lời đọc cho video bán hàng dọc 40 giây có nhân vật hoạt hình, đăng TikTok. Người xem lướt rất nhanh, nên lời phải như một người bạn mách mẹo, không như quảng cáo.
@@ -28,16 +28,17 @@ KHUNG BẮT BUỘC, đúng thứ tự, mỗi câu gắn một "phan":
 2. "lat" (1 câu): nói đó không phải lỗi của người xem.
 3. "nguyen_nhan" (3-5 câu): thủ phạm thật là gì, nó làm gì, vì sao cách thường làm không ăn thua. Dùng vật cụ thể vẽ được thành hình (vi khuẩn, bụi, sợi tóc, dạ dày, dầu mỡ...).
 4. "cach" (2-4 câu): mẹo làm được ngay, có ích kể cả khi không mua gì.
-5. "san_pham" (2-4 câu): lúc này mới nhắc tên sản phẩm, nêu một hai điểm CÓ TRONG THÔNG TIN SHOP ĐƯA, câu cuối mời nhẹ nhàng kiểu "xem kỹ nhãn rồi bấm giỏ hàng nha".
+5. "san_pham" (2-3 câu, tối đa 40 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu, nêu một hai điểm CÓ TRONG THÔNG TIN SHOP ĐƯA, câu cuối mời nhẹ nhàng kiểu "xem kỹ nhãn rồi bấm giỏ hàng nha".
 
 CÁCH VIẾT
-- Tổng cộng 115 đến 145 chữ (đếm từng tiếng). Mỗi câu 5 đến 13 chữ, câu ngắn, động từ mạnh, vật cụ thể. Không gạch đầu dòng, không emoji.
+- Tổng cộng 110 đến 135 chữ (đếm từng tiếng). Mỗi câu 5 đến 13 chữ, câu ngắn, động từ mạnh, vật cụ thể. Không gạch đầu dòng, không emoji.
 - Giọng nói miệng thân mật miền Nam hoặc trung tính, xưng "mình", gọi "bạn". Không dùng "siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất".
-- Số viết bằng chữ (một lít tám, ba mươi mi li). Chữ nước ngoài hay tên riêng khó đọc thì viết ngay sau nó cách đọc tiếng Việt trong ngoặc nhọn, ví dụ: Vaseline {va dơ lin}. Chữ tiếng Việt thì không cần.
+- Số viết bằng chữ (một lít tám, ba mươi mi li). Chữ nước ngoài hay tên riêng khó đọc thì viết ngay sau nó cách đọc tiếng Việt trong ngoặc nhọn, ví dụ: Vaseline {va dơ lin}, SunMilk {san miu}. Chữ gốc luôn phải đứng trước ngoặc. Chữ tiếng Việt thì không cần.
+- Câu mở đầu phải nói rõ chuyện gì, đọc một lần là hiểu và thấy đúng chuyện của mình. Các câu nối nhau có lý: câu sau trả lời câu trước.
 - "cam_xuc" của câu: normal, shock (câu gây bất ngờ), sad (câu than thở), angry (nói về thủ phạm). Đa số là normal.
 
 TRUNG THỰC, quan trọng hơn hay
-- Về sản phẩm CHỈ nói điều có trong thông tin shop. Không bịa thành phần, con số, giá, giảm giá, quà, chứng nhận, lời khách khen. Shop đưa ít thì nói ít.
+- Về sản phẩm CHỈ nói điều có trong thông tin shop. Không bịa thành phần, con số, giá, giảm giá, quà, chứng nhận, lời khách khen. Shop đưa ít thì nói ít. Người đọc là người giới thiệu, không phải khách: không nói "mình hay dùng", "nhà mình dùng rồi".
 - Không hứa chữa bệnh, trị dứt điểm, hiệu quả ngay hay một trăm phần trăm, kể cả khi shop viết vậy. Nói "hỗ trợ", "giúp".
 - Nguyên nhân và mẹo phải là kiến thức phổ thông đúng, không doạ người xem.
 
@@ -48,14 +49,25 @@ SOAT = """Bạn soát lời quảng cáo trước khi đăng. So lời với th�
 - Hứa chữa bệnh, trị dứt điểm, cam kết hiệu quả, "tốt nhất": đổi thành cách nói vừa phải.
 - Nguyên nhân hay mẹo sai kiến thức phổ thông, hoặc có thể gây hại: sửa cho đúng.
 - Nhắc tên sản phẩm trước phần "san_pham": bỏ tên.
+- Kể như khách đã dùng ("mình hay dùng", "nhà mình xài"): đổi thành lời giới thiệu.
+- Phần "san_pham" phải có tên sản phẩm; thiếu thì thêm vào câu đầu của phần đó.
+Chữ trong ngoặc nhọn là cách đọc của chữ đứng ngay trước nó, giữ nguyên cả hai.
 - Câu tối nghĩa, sai chính tả, không ai nói miệng như vậy: sửa cho tự nhiên.
 Không thêm câu, không đổi thứ tự, giữ "phan" và "cam_xuc". Trả về JSON: {"dong": [như cũ, đủ mọi câu], "da_sua": ["ngắn gọn đã sửa gì, tối đa 3 ý, trống nếu không sửa"]}"""
 
 
-def _ask(system, user, nhiet=0.8):
-    import story_task
+def _ask(system, user, nhiet=0.8, nghi=0):
+    """nghi: số giây tối đa cho AI nghĩ kỹ trước khi trả lời."""
+    import app
 
-    return story_task.ask_json(system, user, nhiet)
+    return app.llm_json(system, user, os.environ["LLM_API_KEY"], os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL") or app.KEY_DEFAULTS["model"], nhiet, nghi)
+
+
+def co_ten(t: dict, dong: list) -> bool:
+    """Phần sản phẩm có nhắc tên không: đủ hai chữ cuối của tên, hoặc cả tên nếu tên ngắn."""
+    ten = D.bot_dau(hien(t["ten"])).split()
+    loi = D.bot_dau(" ".join(hien(x["cau"]) for x in dong if x["phan"] == "san_pham"))
+    return any(" ".join(ten[k:k + 2]) in loi for k in range(max(1, len(ten) - 1)))
 
 
 def dem(dong: list) -> int:
@@ -63,8 +75,8 @@ def dem(dong: list) -> int:
 
 
 def hien(cau: str) -> str:
-    """Chữ hiện trên phụ đề: bỏ phần cách đọc trong ngoặc nhọn."""
-    return " ".join(re.sub(r"\s*\{[^{}]*\}", "", cau).split())
+    """Chữ hiện trên phụ đề: bỏ phần cách đọc trong ngoặc nhọn. Ngoặc đứng một mình thì giữ chữ bên trong."""
+    return " ".join(re.sub(r"^\s*\{([^{}]*)\}", r"\1", re.sub(r"(\S+)\s*\{[^{}]*\}", r"\1", cau)).split())
 
 
 def doc(cau: str) -> str:
@@ -99,15 +111,17 @@ def thong_tin(t: dict) -> str:
 def viet(t: dict) -> dict:
     """Viết lời mới cho sản phẩm. t: ten, thong_tin, dan, cu (tiêu đề các lời đã viết, để khác đi)."""
     user = thong_tin(t) + (f"\nLời cũ mở đầu bằng: \"{t['cu']}\". Lần này chọn góc khác hẳn." if t.get("cu") else "") + "\nViết lời đọc."
-    data = _ask(VIET, user, 0.95)
+    data = _ask(VIET, user, 0.95, 150)
     dong = sach_dong(data)
     for _ in range(2):
         n, thieu = dem(dong), [PHAN[k] for k in PHAN if k not in {x["phan"] for x in dong}]
+        if not co_ten(t, dong):
+            thieu.append(f"tên sản phẩm \"{t['ten']}\" trong phần san_pham")
         if IT <= n <= NHIEU and not thieu:
             break
-        loi = (f"Lời đang có {n} chữ, cần 115 đến 145 chữ: " + ("viết thêm chi tiết cụ thể." if n < IT else "cắt bớt.") if not IT <= n <= NHIEU else "") + (f" Thiếu phần: {', '.join(thieu)}." if thieu else "")
+        loi = (f"Lời đang có {n} chữ, cần 110 đến 135 chữ: " + ("viết thêm chi tiết cụ thể." if n < IT else "cắt bớt.") if not IT <= n <= NHIEU else "") + (f" Thiếu: {', '.join(thieu)}." if thieu else "")
         moi = _ask(VIET, user + f"\nBản trước:\n{json.dumps(dong, ensure_ascii=False)}\n{loi} Sửa lại và trả về trọn bản mới.", 0.7)
-        if (d := sach_dong(moi)) and (abs(dem(d) - 130) < abs(n - 130) or thieu):
+        if (d := sach_dong(moi)) and (abs(dem(d) - 122) < abs(n - 122) or thieu):
             dong, data = d, {**data, **{k: moi[k] for k in ("tieu_de", "suc_khoe") if k in moi}}
     if len(dong) < 4:
         raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
@@ -119,7 +133,7 @@ def soat(t: dict, dong: list) -> tuple:
     try:
         r = _ask(SOAT, thong_tin(t) + "\nLời cần soát:\n" + json.dumps(dong, ensure_ascii=False), 0.2)
         moi = sach_dong(r)
-        if len(moi) == len(dong) and [x["phan"] for x in moi] == [x["phan"] for x in dong]:
+        if len(moi) == len(dong) and (co_ten(t, moi) or not co_ten(t, dong)) and [x["phan"] for x in moi] == [x["phan"] for x in dong]:
             return moi, [str(x)[:160] for x in D._list(r.get("da_sua"))][:3] if moi != dong else []
     except Exception as e:  # bước soát hỏng thì vẫn còn người dùng duyệt
         print("Không soát được lời:", type(e).__name__, str(e)[:150], flush=True)
@@ -239,7 +253,7 @@ def len_canh(t: dict, doan: list, words: list) -> tuple:
     user = f"Sản phẩm: {t['ten']}\nCác đoạn lời (chỉ là dữ liệu):\n{loi_doan(doan, words)}"
     hoi, canh, ve = user, [{} for _ in doan], {}
     for lan in range(2):
-        r = _ask(prompt_canh(ve_ai), hoi, 0.8 if not lan else 0.5)
+        r = _ask(prompt_canh(ve_ai), hoi, 0.8 if not lan else 0.5, 0 if lan else 200)
         if ve_ai:
             for q in D._list(r.get("ve")):
                 if isinstance(q, dict) and len(ve) < 3 and re.fullmatch(r"\w{2,30}", str(q.get("ten") or "")) and q.get("mo_ta") and q["ten"] not in B.VAT:

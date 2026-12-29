@@ -249,6 +249,13 @@ def soi_toc(mau="#5a3b2e", mood="", t=0.0, talk=0.0):
     return _co_mat(khoi(f"M-58 230C-74 60 {n(-66 + k)} -110 {n(k * 2)} -290C{n(66 + k)} -110 74 60 58 230Q0 268 -58 230Z", mau) + el(0, 244, 82, 40, "#ffc7a3"), mood, t, talk, 96, .72, gap=42)
 
 
+def soi_vai(mau="#8ec5f0", mood="", t=0.0, talk=0.0):
+    soc = "".join(hop(-190, y, 380, 44, 14, mau, 6) for y in range(-168, 150, 74))
+    doc = "".join(hop(x, -190, 44, 380, 14, nhat(mau, .35), 6) for x in range(-168, 150, 74))
+    de = "".join(hop(-168 + i * 74 - 8, -168 + j * 74, 60, 44, 8, mau, 0) + day(f"M{-176 + i * 74} {-168 + j * 74}h60m-60 44h60", MUC if But.vien else dam(mau, .2), 5) for i in range(5) for j in range(5) if (i + j) % 2)
+    return _co_mat(soc + doc + de + (el(0, 4, 128, 96, nhat(mau, .6), 7) if mood else ""), mood, t, talk, -4, .9)
+
+
 def da_day(mau="#ff9aa8", mood="", t=0.0, talk=0.0):
     return _co_mat(khoi("M-70 -210H-8Q-6 -128 40 -140C150 -170 216 -78 196 34C174 160 40 210 -70 178Q-150 152 -196 196L-222 132Q-170 70 -112 92C-40 118 -62 40 -78 -30Q-92 -110 -70 -210Z", mau), mood, t, talk, 10, .95, 66)
 
@@ -440,7 +447,7 @@ def bat_com(mau="#ffffff", mood="", t=0.0, talk=0.0):
 # tên AI được gọi: (hàm, bề ngang, bề cao, mô tả cho AI, có mặt được không)
 VAT = {
     "ao": (ao, 584, 440, "áo thun", 1), "giay": (giay, 450, 240, "giày", 1), "rang": (rang, 330, 420, "cái răng", 1), "vi_khuan": (vi_khuan, 310, 310, "vi khuẩn, mầm bệnh", 1),
-    "giot": (giot, 236, 340, "giọt nước, dầu, mồ hôi, tinh chất (đổi mau)", 1), "lan_da": (lan_da, 432, 270, "mảng da", 1), "soi_toc": (soi_toc, 170, 560, "sợi tóc", 1), "da_day": (da_day, 420, 410, "dạ dày, bụng", 1),
+    "giot": (giot, 236, 340, "giọt nước, dầu, mồ hôi, tinh chất (đổi mau)", 1), "lan_da": (lan_da, 432, 270, "mảng da", 1), "soi_toc": (soi_toc, 170, 560, "sợi tóc người (không phải sợi vải)", 1), "soi_vai": (soi_vai, 390, 390, "sợi vải dệt phóng to", 1), "da_day": (da_day, 420, 410, "dạ dày, bụng", 1),
     "nao": (nao, 420, 320, "bộ não", 1), "tim": (tim, 320, 320, "trái tim", 1), "mat_troi": (mat_troi, 400, 400, "mặt trời", 1), "dam_may": (dam_may, 420, 200, "đám mây", 1), "may_giat": (may_giat, 492, 660, "máy giặt đang quay", 1),
     "day_phoi": (day_phoi, 1000, 420, "dây phơi ba cái áo", 1), "chai": (chai, 236, 490, "chai lọ chung chung (KHÔNG dùng thay sản phẩm)", 1), "coc": (coc, 252, 360, "cốc nước", 1), "dia": (dia, 408, 408, "cái đĩa", 1),
     "chao": (chao, 600, 408, "cái chảo", 1), "noi": (noi, 520, 330, "cái nồi bốc hơi", 1), "bat_com": (bat_com, 392, 310, "bát cơm, đồ ăn", 1), "bon_cau": (bon_cau, 392, 490, "bồn cầu", 1), "goi": (goi, 420, 240, "gối, giấc ngủ", 1),
