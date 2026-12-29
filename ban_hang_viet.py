@@ -284,7 +284,7 @@ def dung_ten(canh: list, doan: list, words: list) -> None:
             them.append({"loai": vat, "mood": "vui", **({"mau": mau} if mau else {}), **({"luc": chu} if k or not d["sp"] and hinh else {}), **({"cam": True} if "không" in truoc else {})})
         if ten and d["sp"]:   # cạnh ảnh thật: chỉ những thứ được gọi tên
             goi = [q[0] for q in ten]
-            hinh = sorted([v for v in hinh if v["loai"] in goi] + them, key=lambda v: goi.index(v["loai"]))
+            hinh = sorted([v for v in hinh if v["loai"] in goi] + them, key=lambda v: goi.index(v["loai"]))[:3]
             c["sp_chon"], c["ten_goi"] = "canh_vat", True
         elif them and not c.get("so_sanh"):
             nguoi = [v for v in hinh if v["loai"] == "nguoi"]

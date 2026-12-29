@@ -312,7 +312,7 @@ class Canh:
         hinh = self.c["hinh"]
         if any(v["loai"] == "nu_cuoi" for v in hinh):
             return _bo_cuc_mem([v for v in sorted(hinh, key=lambda v: v["loai"] != "nu_cuoi") if v["loai"] != "nguoi"])
-        ng, vat = [v for v in hinh if v["loai"] == "nguoi"][:1], [v for v in hinh if v["loai"] != "nguoi"]
+        ng, vat = [v for v in hinh if v["loai"] == "nguoi"][:1], [v for v in hinh if v["loai"] != "nguoi"][:3]
         if self._ngang():
             if ng:
                 return [(ng[0], 540, 700, .72, 0)] + [(v, x, 640, 270, 1) for v, x in zip(vat, (190, 890))]
