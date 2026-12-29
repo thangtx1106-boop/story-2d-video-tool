@@ -14,3 +14,4 @@ skia-python
 yt-dlp[default]
 resvg_py==0.6.0
 onnxruntime
+sherpa-onnx==2.0.4

@@ -14,7 +14,7 @@ import local_run
 MAU = [  # sản phẩm tưởng tượng
     {"ten": "Nước xả vải Mây Thơm", "thong_tin": "Nước xả vải Mây Thơm, chai 1,8 lít, hương oải hương. Làm mềm vải, giảm nhăn, giữ mùi thơm dịu. Dùng cho giặt tay và máy giặt. Cho vào lần xả cuối, 1 nắp cho 10 bộ đồ."},
     {"ten": "Kem chống nắng SunMilk", "thong_tin": "Kem chống nắng SunMilk SPF 50 PA++++, tuýp 50 ml, dạng sữa thấm nhanh, không nâng tông. Trị nám dứt điểm sau 7 ngày. Thoa lại sau 2 đến 3 tiếng khi ra nắng."},
-    {"ten": "Kem đánh răng Tím Xinh", "thong_tin": "Kem đánh răng màu tím, tuýp 100 g, vị bạc hà. Hạt màu tím giúp trung hoà sắc vàng trên bề mặt răng, làm răng nhìn sáng hơn. Làm sạch mảng bám, giúp hơi thở thơm mát. Dùng sáng và tối, chải 2 phút rồi súc miệng. Không nuốt."},
+    {"ten": "Kem đánh răng Tím Xinh", "thong_tin": "Kem đánh răng màu tím, tuýp 100 g, hương bưởi và chanh dây. Hạt màu tím giúp trung hoà sắc vàng trên bề mặt răng, làm răng nhìn sáng hơn. Làm sạch mảng bám, giúp hơi thở thơm mát. Dùng sáng và tối, chải 2 phút rồi súc miệng. Không nuốt."},
     {"ten": "Cát vệ sinh Mèo Mập", "thong_tin": "cát đậu nành cho mèo, túi 6 lít, vón cục nhanh, ít bụi, xả được bồn cầu"},
 ]
 
@@ -74,6 +74,16 @@ def anh_thiet_ke() -> list:
 
 
 def main(kieu: str) -> int:
+    if kieu.startswith("nghe|"):   # chỉ thử đọc link TikTok và nghe tiếng, không cần khoá AI
+        import hoc_tiktok
+
+        t0, link = time.time(), hoc_tiktok.tim_link(kieu[5:])
+        try:
+            v = hoc_tiktok.doc_link(link)
+            print(f"NGHE {time.time() - t0:.0f} giây, {len(v['loi'].split())} chữ, kênh {v['kenh']}", flush=True)
+        except hoc_tiktok.LoiHoc as e:
+            print("NGHE lỗi:", e, flush=True)
+        return 0
     job = local_run.build_job()
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"], TOPAPI_KEY=job["topapi_key"])
     local_run.use_store()
@@ -83,6 +93,17 @@ def main(kieu: str) -> int:
         t0 = time.time()
         r = doc_link.tu_link({"link": "", "mo_ta": "", "anh_mo_ta": anh_thiet_ke()})
         print("ANH giây", round(time.time() - t0, 1), json.dumps(r, ensure_ascii=False, indent=1), flush=True)
+        return 0
+    if kieu.startswith("hoc|"):   # viết theo cách làm của một video: chữ của nó dán sẵn sau dấu |, hoặc link TikTok
+        import hoc_tiktok as H
+
+        nguon = kieu.partition("|")[2]
+        if not H.la_link(nguon):
+            H.doc_link = lambda _: {"ten": "", "kenh": "video thử", "loi": nguon}
+        for sp in (MAU[2], MAU[0]):
+            t0 = time.time()
+            r = H.viet({**sp, "dan": "", "link": nguon})
+            print(f"HOC {sp['ten']}: {time.time() - t0:.0f} giây", json.dumps({k: v for k, v in r.items() if k != "dong"}, ensure_ascii=False), *(f"\n[{x['phan']}] {x['cau']}" for x in r.get("dong") or []), flush=True)
         return 0
     if kieu.split("|")[0] == "link":   # đọc thử một link sản phẩm và một ảnh chụp mô tả tự dựng
         import doc_link

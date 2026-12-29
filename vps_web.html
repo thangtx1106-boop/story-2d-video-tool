@@ -520,7 +520,7 @@ function draftCard(d){
 }
 
 // --- mục Bán hàng: ảnh và thông tin sản phẩm -> lời đọc -> video hoạt hình, cuối clip là ảnh thật
-const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"auto",nguoi:"nu",ve_ai:false,logo:false};
+const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"off",nguoi:"nu",ve_ai:false,logo:false};
 let saleSeen=false;
 const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {phần: chữ}, sua, hinh, tin}}
 async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ
@@ -540,7 +540,7 @@ function saleOpts(o,set){
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
     lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),
-    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 58 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
+    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 97 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
 }
 function drawNewSale(){
   $("h-dpics").replaceChildren(...NEWSP.mt.map((a,i)=>h("button",{type:"button","aria-label":`Bỏ ảnh mô tả ${i+1}`,onclick:()=>{NEWSP.mt.splice(i,1);drawNewSale()}},h("img",{src:a.url,alt:""}),"Bỏ")));
@@ -564,7 +564,7 @@ $("h-go").onclick=()=>{
   if(NEWSP.thong_tin.trim().length<10){toast("Bạn ghi vài dòng công dụng, dung tích, ai dùng nhé. AI không đọc được chữ trên ảnh.");return $("h-info").focus()}
   act("api/banhang",{action:"tao",...NEWSP,anh:NEWSP.anh.map(a=>a.data)},()=>{Object.assign(NEWSP,{anh:[],ten:"",thong_tin:"",dan:""});for(const i of ["h-name","h-info","h-tone"])$(i).value="";$("h-new").open=false;drawNewSale();toast("Đã nhận, AI đang viết lời.")})};
 const saleWords=t=>t.replace(/\{[^{}]*\}/g," ").split(/\s+/).filter(Boolean).length;
-const SBUSY={link:"Đang đọc thông tin sản phẩm, thường dưới 1 phút...",chup:"Đang đọc chữ trong ảnh, khoảng 1 phút...",viet:"AI đang viết lời và soát lại, khoảng 1-2 phút...",sua:"AI đang sửa lời, khoảng 1 phút...",nghe:"Đang đọc thử, khoảng 1-2 phút..."};
+const SBUSY={link:"Đang đọc thông tin sản phẩm, thường dưới 1 phút...",chup:"Đang đọc chữ trong ảnh, khoảng 1 phút...",viet:"AI đang viết lời và soát lại, khoảng 1-2 phút...",hoc:"Đang nghe video đối thủ rồi viết lời mới, khoảng 2-3 phút...",sua:"AI đang sửa lời, khoảng 1 phút...",nghe:"Đang đọc thử, khoảng 1-2 phút..."};
 function saleCard(x){
   const t=BH[x.id]=BH[x.id]||{loi:{}},c=h("div",{class:"card"}),part=p=>p in t.loi?t.loi[p]:x.dong.filter(d=>d.phan===p).map(d=>d.cau).join("\n");
   const loi=()=>Object.fromEntries(Object.keys(S.ban_phan).map(p=>[p,part(p)]));
@@ -573,7 +573,8 @@ function saleCard(x){
   c.append(h("div",{class:"top"},h("h2",{},x.ten),!lock&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",{},()=>{delete BH[x.id]})}},"Xoá")),
     h("div",{class:"chs"},x.anh.map((a,k)=>h("div",{style:"flex:none;display:flex;flex-direction:column;align-items:center"},h("button",{type:"button","aria-label":`Ảnh ${k+1}`,onclick:()=>a.ban?toast("Đang tách nền ảnh này."):!a.tach?toast("Ảnh này không tách nền được nên video dùng ảnh gốc trong khung."):lock?toast("Chờ xong việc đang làm rồi đổi nhé."):go("anh",{k})},h("img",{src:a.img,alt:""}),a.ban?"Đang tách nền":a.khung?"Ảnh gốc":"Đã tách nền"),
       !lock&&!a.ban&&h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Bỏ ảnh này?"))go("bo_anh",{k})}},"Bỏ")))));
-  if(x.anh.some(a=>a.tach)&&!lock)c.append(h("p",{class:"hint"},"Ảnh sẽ hiện ở cuối video. Tách nền bị mất hình thì chạm vào ảnh để dùng ảnh gốc."));
+    if(x.anh.some(a=>a.cut&&!a.khung))c.append(h("p",{class:"hint"},"Ảnh có sẵn bị che mất phần đáy sản phẩm, nên trong video sản phẩm đứng sau một cái kệ. Bạn tự chụp nguyên cả sản phẩm rồi thêm vào thì video đẹp hơn."));
+  if(x.anh.some(a=>a.tach)&&!lock)c.append(h("p",{class:"hint"},"Ảnh hiện ở nửa sau video. Tách nền bị mất hình thì chạm vào ảnh để dùng ảnh gốc."));
   if(x.note)c.append(h("p",{class:"warn"},x.note));
   if(x.ban)return c.append(h("div",{class:"busy"},SBUSY[x.ban]||"Đang làm..."),h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn.")),c;
   if(x.viec)return c.append(h("div",{class:"busy"},x.viec==="lam"?"Đang làm video, xem tiến độ ở đầu trang.":"Đang chờ tới lượt làm video.")),c;
@@ -606,10 +607,23 @@ function saleCard(x){
       h("button",{class:"pri act",onclick:()=>go("viet",it,()=>{t.tin={}})},"Đúng rồi, viết lời thoại"));
     if(x.link&&!x.thong_tin)c.append(h("button",{class:"sec act",style:"width:100%",onclick:()=>go("link",{link:x.link})},"Đọc lại link"));
   }
+  c.append(fold("hk"+x.id,"Viết theo video TikTok của đối thủ",saleLearn(x,t,go,()=>it)));
   c.append(fold("ho"+x.id,"Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(x,o=>go("chon",o,null,s=>{const y=s.ban.find(y=>y.id===x.id);if(y)Object.assign(y,o)})))));
   if(x.dong.length)c.append(fold("hi"+x.id,"Thông tin sản phẩm",h("div",{},...inp("ten","Tên sản phẩm","input"),...inp("thong_tin","Thông tin, công dụng","textarea"),...inp("dan","Dặn thêm về lời","textarea"),
       h("button",{class:"sec act",style:"width:100%",onclick:()=>go("tin",it,()=>{t.tin={};toast("Đã lưu. Bấm Viết bản khác để AI viết theo thông tin mới.")})},"Lưu thông tin"))));
   return c;
+}
+function saleLearn(x,t,go,tin){
+  const li=h("input",{"aria-label":"Link video TikTok",inputmode:"url",maxlength:2000,placeholder:"Dán link video TikTok",oninput:e=>t.doi=e.target.value}),up=h("p",{class:"hint",hidden:true}),
+    f=h("input",{type:"file",accept:"video/*",hidden:true}),done=()=>{t.loi={};t.tin={};delete t.doi},sure=()=>!x.dong.length||ask("Viết lời mới theo video này? Lời hiện tại sẽ mất.");
+  li.value=t.doi||"";
+  f.onchange=async e=>{const file=e.target.files[0];e.target.value="";if(!file||t.gui||!await sure())return;
+    const u={file,at:0},say=()=>{up.hidden=false;up.textContent=u.note||`Đang gửi video: ${Math.floor(u.at/file.size*100)}%. Giữ app mở tới khi đủ 100%.`};t.gui=true;say();
+    try{await sendOne(u,{ban:x.id},say);up.textContent="Đã gửi xong.";go("hoc",{tu_file:true,...tin()},done)}catch(q){up.textContent=q.message}finally{t.gui=false}};
+  return h("div",{},x.hoc&&h("p",{class:"hint"},`Lời hiện tại học cách làm của ${x.hoc.nguon}: ${x.hoc.cach.join("; ")}`),li,
+    h("div",{class:"g act"},h("button",{class:"sec",onclick:async()=>{if(!li.value.trim())return li.focus();if(await sure())go("hoc",{link:li.value,...tin()},done)}},"Viết theo link này"),
+      f,h("button",{class:"sec",onclick:()=>t.gui?toast("Đang gửi video, chờ chút nhé."):f.click()},"Chọn video trong máy")),up,
+    h("p",{class:"hint"},"Máy nghe lời của video đó để học cách mở đầu, thứ tự các ý và cách kết, rồi viết lời mới cho sản phẩm của bạn. Máy không chép câu chữ, hình hay tiếng của họ, và chỉ nói những gì có trong thông tin sản phẩm bạn đưa."));
 }
 const SVID=new Map();  // thẻ được dựng lại thì video không phải tải lại
 function salePlayer(v){let e=SVID.get(v.id);if(!e){e=h("video",{"data-src":v.src+"#t=0.5",controls:true,playsinline:true,preload:"none"});near.observe(e);SVID.set(v.id,e)}return e}
@@ -969,7 +983,7 @@ function drawUp(){
     h("div",{class:"up"},h("span",{},u.file.name),h("span",{},u.note||(u.now?Math.floor(u.at/u.file.size*100)+"%":"Chờ")),h("progress",{max:u.file.size,value:u.at}))),
     ...(UPS.some(u=>!u.error)?[h("p",{class:"hint"},"Giữ app mở tới khi đủ 100%. Sau đó đóng app được, cắt xong bot sẽ nhắn.")]:[]));
 }
-async function sendOne(u){
+async function sendOne(u,more={},tell=drawUp){
   const f=u.file,sum=await crypto.subtle.digest("SHA-256",new TextEncoder().encode([f.name,f.size,f.lastModified].join("|")));
   const id=[...new Uint8Array(sum)].slice(0,6).map(x=>x.toString(16).padStart(2,"0")).join("");
   let bad=0;u.at=0;u.now=true;
@@ -977,14 +991,14 @@ async function sendOne(u){
     let r,j;
     try{
       const body=first?new Blob([]):f.slice(u.at,u.at+S.own.chunk);
-      r=await fetch(`api/upload?${new URLSearchParams({id,name:f.name.replace(/\.\w+$/,""),size:f.size,at:u.at})}`,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Session":TOKEN},body});
+      r=await fetch(`api/upload?${new URLSearchParams({id,name:f.name.replace(/\.\w+$/,""),size:f.size,at:u.at,...more})}`,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Session":TOKEN},body});
       j=await r.json();
     }catch(e){r=null}
     if(r&&r.status===401){await login().catch(()=>{});r=null}
-    if(r&&r.ok){bad=0;u.note="";if(j.done)return;u.at=j.at;drawUp();continue}
+    if(r&&r.ok){bad=0;u.note="";if(j.done)return;u.at=j.at;tell(u);continue}
     if(r&&r.status<500)throw new Error(j.error||"Có lỗi.");
     if(++bad>20)throw new Error("Mất kết nối quá lâu. Bấm Thử lại để gửi tiếp phần còn lại.");
-    u.note="Mất mạng, đang thử lại";drawUp();await nap(Math.min(15000,1000*bad));
+    u.note="Mất mạng, đang thử lại";tell(u);await nap(Math.min(15000,1000*bad));
   }
 }
 async function sendAll(){
