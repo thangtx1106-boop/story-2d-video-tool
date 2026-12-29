@@ -8,6 +8,7 @@ import base64
 import html
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -212,7 +213,8 @@ def doc_chu(data: bytes) -> str:
     im = ImageOps.autocontrast(im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS))
     buf = io.BytesIO()
     im.save(buf, "PNG")
-    r = subprocess.run(["tesseract", "-", "-", "-l", "vie", "--psm", "4"], input=buf.getvalue(), capture_output=True, timeout=120)
+    r = subprocess.run(["tesseract", "-", "-", "-l", "vie", "--psm", "4"], input=buf.getvalue(), capture_output=True, timeout=60,
+                       env={**os.environ, "OMP_THREAD_LIMIT": "1"})   # nhiều luồng mà máy đang dựng video thì chúng chờ nhau tới hơn 2 phút
     if r.returncode:
         raise ValueError("máy không đọc được chữ trong ảnh này")
     return "\n".join(q for q in (" ".join(d.split()) for d in r.stdout.decode("utf-8", "replace").split("\n")) if len(re.findall(r"\w", q)) > 2)
