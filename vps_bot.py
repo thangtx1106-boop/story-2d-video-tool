@@ -42,6 +42,7 @@ import ban_hang
 import vps_web
 import facebook_post
 import giong_that
+import giong_toi
 import youtube_post
 
 warnings.filterwarnings("ignore", message=".*Python 3.10.*")  # modal nhắc đổi bản Python, không ảnh hưởng
@@ -97,6 +98,14 @@ VOICES = {"auto": "Tự động", "kimoanh": "Nữ Kim Oanh", "quangminh": "Nam 
           "nu": "Nữ (giọng cũ)", "nam": "Nam (giọng cũ)"}
 AUDIO_VOICES = {"auto": "Tự động", **{k: f"{'Nữ' if g == 'female' else 'Nam'} {name}" for k, (name, g) in giong_that.VOICES.items()},
                 "nu": VOICES["nu"], "nam": VOICES["nam"]}  # mục Audio có đủ giọng ZeroTTS
+
+
+def voices_changed():
+    """Giọng của chủ máy vừa được nạp hoặc xoá."""
+    for x in (VOICES, AUDIO_VOICES):
+        giong_toi.them_vao(x)
+
+
 LENGTHS = {"ngan": "Ngắn (~35 giây)", "vua": "Vừa (~1 phút)", "dai": "Dài (~1 phút 45)",
            "10": "10 phút", "15": "15 phút", "20": "20 phút"}
 AUDIO_LENGTHS = {"30": "30 phút", "45": "45 phút", "60": "60 phút"}  # truyện audio (audio_story.py), chọn ở mục Audio trong app
@@ -314,6 +323,8 @@ class Bot:
                                        lambda name, why: self.say(f"Chưa thêm được video nền \"{name}\": {why}."))
         self.finder = tim_video.Finder(DATA, self.kitchen, self.own, self.run_task, read_json, write_json)
         self.ban_hang = ban_hang.BanHang(self, DATA, ASSETS, read_json, write_json)
+        giong_toi.nap(ASSETS)
+        voices_changed()
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -383,6 +394,22 @@ class Bot:
     def char_names(self, ids: list) -> str:
         have = self.chars()
         return ", ".join(have[c]["name"] for c in ids if c in have) or "AI tự chọn"
+
+    def add_voice(self, f: dict):
+        """File giọng của chủ máy (giong_toi.py)."""
+        try:
+            if (f.get("file_size") or 0) > giong_toi.MAX:
+                raise ValueError("file quá lớn")
+            r = tg_call(self.token, "getFile", file_id=f["file_id"])
+            data = requests.get(f"{TG_API}/file/bot{self.token}/{r['result']['file_path']}", timeout=120)
+            data.raise_for_status()
+            giong_toi.luu(ASSETS, data.content)
+        except Exception as e:  # không in nội dung lỗi: địa chỉ tải có chứa token
+            print("Không thêm được giọng:", type(e).__name__, flush=True)
+            self.say("Mình không dùng được file giọng này. Bot chỉ nhận file giọng đã được kiểm tra lời đồng ý của người nói. Nếu đúng file đó thì bạn cập nhật bot rồi gửi lại nhé.")
+            return
+        voices_changed()
+        self.say(f"Đã thêm \"{giong_toi.NHAN}\". Bạn chọn giọng này ở nút Giọng trong chat hoặc trong app. Muốn xoá khỏi máy thì nhắn /xoagiong.")
 
     def add_music(self, f: dict):
         if (f.get("file_size") or 0) > 20 * 1024 * 1024:
@@ -523,7 +550,7 @@ class Bot:
             text = ("Chọn tối đa 3 nhân vật, người chọn trước là nhân vật chính. Không chọn ai thì AI tự chọn."
                     if rows else "Chưa có nhân vật nào được lưu. Nhân vật mới sẽ tự được vẽ và lưu lại khi làm video.")
             return text, rows[:30] + ([[btn("Xem ảnh nhân vật", "anh")]] if rows else []) + [[btn("Xong", "back")]]
-        voice, music = btn(f"Giọng: {AUDIO_VOICES[o['voice']]}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
+        voice, music = btn(f"Giọng: {AUDIO_VOICES.get(o['voice'], 'Tự động')}", "vo"), btn(f"Nhạc: {self.music_name(o['music'])}", "mm")
         if d["stage"] == "script":
             sc = d["script"]
             if o["voice"] == "auto":
@@ -718,7 +745,7 @@ class Bot:
     def set_option(self, d: dict, act: str, arg: str):
         def after(options, value):
             keys = list(options)
-            return keys[(keys.index(value) + 1) % len(keys)]
+            return keys[(keys.index(value) + 1) % len(keys)] if value in keys else keys[0]
         with self.cv:
             o = d["opts"]
             if act == "vo":
@@ -804,6 +831,10 @@ class Bot:
             self.web.send_button()
         elif cmd == "/maytinh":
             self.send_helper()
+        elif cmd == "/xoagiong":
+            gone = giong_toi.xoa(ASSETS)
+            voices_changed()
+            self.say("Đã xoá giọng của bạn khỏi máy này." if gone else "Trong máy không có giọng của bạn.")
         elif cmd == "/logo":
             self.send_logo()
         elif cmd == "/youtube":
@@ -1378,6 +1409,8 @@ class Bot:
             self.on_text(msg["text"].strip(), (msg.get("reply_to_message") or {}).get("message_id"))
         elif msg and (msg.get("audio") or str((msg.get("document") or {}).get("mime_type")).startswith("audio/")):
             self.add_music(msg.get("audio") or msg["document"])
+        elif msg and str((msg.get("document") or {}).get("file_name")).lower().endswith(".json"):
+            self.add_voice(msg["document"])
         elif msg and (msg.get("photo") or str((msg.get("document") or {}).get("mime_type")).startswith("image/")):
             self.add_logo(msg["photo"][-1] if msg.get("photo") else msg["document"])  # ảnh cuối là bản to nhất
         elif msg and (msg.get("video") or str((msg.get("document") or {}).get("mime_type")).startswith("video/")):
@@ -1409,15 +1442,20 @@ class Bot:
         return mine + [{"job": x["job"], "started": x["started"], **tien_do.parse(x["step"]), "at": int(x.get("step_at") or 0), "where": "máy Windows", "vid": k}
                        for k, x in self.remote.items()]
 
+    @staticmethod
+    def here_only(job: dict) -> bool:
+        """Việc chỉ VPS được làm: video bán hàng, và video đọc bằng giọng của chủ máy (file giọng không rời VPS)."""
+        return bool(job.get("ban_hang")) or (job.get("opts") or {}).get("voice") == "toi"
+
     def next_job(self, helper: bool = False):
         """Lấy một video khỏi hàng chờ cho máy đang hỏi, None nếu chưa có việc hợp. Gọi khi đang giữ self.cv.
         Máy phụ khoẻ hơn nên được nhận trước, và nhận truyện audio trước; VPS lo phần còn lại."""
-        audio = lambda j: bool(j["script"].get("audio"))  # noqa: E731
+        audio = lambda j: bool(j["script"].get("audio")) and not self.here_only(j)  # noqa: E731
         if helper:
-            can = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not j.get("ban_hang")), key=lambda j: not audio(j))
+            can = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not self.here_only(j)), key=lambda j: not audio(j))
         else:
             room, now = self.helper.room(), time.time()
-            theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not j.get("ban_hang")), key=lambda j: not audio(j))[:room]
+            theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not self.here_only(j)), key=lambda j: not audio(j))[:room]
             can = [j for j in self.queue if now - j.get("at", 0) >= (AUDIO_WAIT if audio(j) and self.helper.ready else HELPER_FIRST)
                    or not (any(j is x for x in theirs) or (audio(j) and self.helper.ready))]
         if not can:
@@ -1428,7 +1466,7 @@ class Bot:
     def yielding(self, job: dict) -> str:
         """Câu giải thích khi VPS rảnh mà truyện audio vẫn chờ, rỗng nếu không phải đang nhường máy phụ."""
         left = AUDIO_WAIT - (time.time() - job.get("at", 0))
-        if self.current or not job["script"].get("audio") or not self.helper.ready or left <= 0:
+        if self.current or not job["script"].get("audio") or self.here_only(job) or not self.helper.ready or left <= 0:
             return ""
         return f"Đang nhường máy Windows làm vì máy đó khoẻ hơn. Khoảng {int(left // 60) + 1} phút nữa mà nó chưa nhận thì VPS tự làm."
 
@@ -1488,7 +1526,7 @@ class Bot:
     def job_env(self, job: dict, where: str = "") -> dict:
         """Lựa chọn của một video cho local_run.py. where: tên máy phụ nếu làm ở đó."""
         script, o = job["script"], {**DEFAULT_OPTS, **job["opts"]}
-        voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" else o["voice"]
+        voice = narrator(script, self.series_of(job))[0] if o["voice"] == "auto" or o["voice"] not in AUDIO_VOICES else o["voice"]
         two = self.helper.paired
         at = " trên " + (where or "VPS") if two else ""
         return {"VOICE": {"female": "nu", "male": "nam"}.get(giong_that.VOICES.get(voice, ("", ""))[1], voice),

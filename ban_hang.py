@@ -470,7 +470,7 @@ class BanHang:
         self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
 
     def giong(self, x: dict) -> str:
-        return "kimoanh" if x["giong"] == "auto" else x["giong"]
+        return "kimoanh" if x["giong"] not in sys.modules[type(self.b).__module__].AUDIO_VOICES or x["giong"] == "auto" else x["giong"]
 
     def nghe(self, q: dict):
         i = str(q.get("id"))

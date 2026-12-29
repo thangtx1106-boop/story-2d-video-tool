@@ -78,41 +78,9 @@ def chong_tien(mau="#ffc93c", mood="", t=0.0, talk=0.0):
 
 def nu_cuoi(mau="#e9b48c", mood="", t=0.0, talk=0.0):
     """Gương mặt cận cảnh phủ kín khung, miệng cười thấy rõ hàm răng. Răng ngả vàng theo B.But.ban."""
-    ban, da = B.But.ban, mau if mau else "#e9b48c"
-    chop = .1 if (t % 3.1) > 2.98 else 1
-    toc, moi = "#3a2320", "#c9566a"
-    out = (f'<radialGradient id="damat" cx=".5" cy=".42" r=".62"><stop offset="0" stop-color="{nhat(da, .22)}"/><stop offset=".7" stop-color="{da}"/><stop offset="1" stop-color="{dam(da, .2)}"/></radialGradient>'
-           f'<linearGradient id="datoc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{nhat(toc, .16)}"/><stop offset="1" stop-color="{toc}"/></linearGradient>'
-           f'<path d="M-700 -1100H700V1300H-700Z" fill="url(#datoc)"/><path d="M-230 480V1200H230V480Z" fill="{dam(da, .2)}"/><path d="M-700 960Q-300 800 -210 780Q0 900 210 780Q300 800 700 960V1400H-700Z" fill="#5a86c9"/>'
-           f'<path d="M-436 -180Q-520 -200 -500 -60Q-484 60 -412 60ZM436 -180Q520 -200 500 -60Q484 60 412 60Z" fill="{dam(da, .1)}"/>'
-           '<path d="M-436 -700Q-470 90 -318 400Q-160 620 0 620T318 400Q470 90 436 -700Q0 -1000 -436 -700Z" fill="url(#damat)"/>'
-           f'<path d="M-318 400Q-160 620 0 620T318 400Q160 560 0 560T-318 400Z" fill="{dam(da, .22)}" opacity=".35"/>'
-           '<path d="M-560 -1100H560V-120Q470 -300 420 -470Q250 -500 120 -700Q-40 -520 -400 -452Q-470 -300 -560 -120Z" fill="url(#datoc)"/>'
-           + "".join(day(d, nhat(toc, .3), 9) for d in ("M96 -690Q-60 -560 -380 -500", "M60 -730Q-120 -600 -430 -540", "M150 -690Q260 -560 410 -520", "M-520 -300Q-560 100 -590 500", "M520 -300Q560 100 590 500"))
-           + '<radialGradient id="ma"><stop offset="0" stop-color="#ff6f7c" stop-opacity=".42"/><stop offset="1" stop-color="#ff6f7c" stop-opacity="0"/></radialGradient>')
-    for k in (-1, 1):
-        out += (f'<g transform="translate({k * 215} -290) scale(1 {chop})">' + el(0, 0, 92, 58, "#ffffff", 0) + el(0, 2, 47, 47, "#6b4028", 0) + el(0, 2, 24, 24, "#1c1010", 0) + el(-14, -14, 12, 12, "#ffffff", 0) + "</g>"
-                + day(f"M{k * 112} -300Q{k * 210} -386 {k * 318} -282", "#2a1716", 15) + day(f"M{k * 100} -412Q{k * 220} -470 {k * 336} -400", toc, 30)
-                + day(f"M{k * 300} -300l{k * 34} -26M{k * 312} -276l{k * 38} -14", "#2a1716", 9) + f'<ellipse cx="{k * 278}" cy="40" rx="140" ry="112" fill="url(#ma)"/>')
-    out += f'<path d="M-22 -270Q-34 -90 -66 -20Q-60 20 0 24T66 -20Q34 -90 22 -270Z" fill="{dam(da, .1)}" opacity=".5"/>' + day("M-58 -14Q-40 22 0 18T58 -14", dam(da, .34), 9)
-    mo = 1 + .1 * sin(t * 1.7)
-    ho = f"M-262 150Q0 {n(196 * mo)} 262 150Q196 {n(352 * mo)} 0 {n(360 * mo)}T-262 150Z"
-    out += f'<path d="{ho}" fill="#5b1622"/><clipPath id="mieng"><path d="{ho}"/></clipPath><g clip-path="url(#mieng)">'
-    vang = mix("#fdfdfb", "#dba62c", min(1, ban) * .86)
-    for hang, (y, cao, so) in enumerate(((150, 118, 10), (286, 90, 10))):
-        for i in range(so):
-            u = (i + .5) / so * 2 - 1
-            w = 60 - 14 * abs(u)
-            x, y0 = u * 268 * (1 - .06 * abs(u)), y + (1 - u * u) * (22 if not hang else 24) - (20 if hang else 14)
-            c = mix(vang, "#b9811d", ban * .4 * rnd(i + hang * 13))
-            out += f'<rect x="{x - w / 2:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{cao}" rx="{15 if not hang else 13}" fill="{c}" stroke="{mix(c, "#5b1622", .38)}" stroke-width="5"/><rect x="{x - w * .28:.1f}" y="{y0 + 16:.1f}" width="{w * .2:.1f}" height="{cao * .5:.0f}" rx="6" fill="#ffffff" opacity="{.75 - .55 * ban:.2f}"/>'
-    if ban > .25:
-        out += "".join(el((rnd(i) - .5) * 440, 176 + rnd(i + 5) * 150, 7 + rnd(i + 2) * 9, 5 + rnd(i + 3) * 8, "#7c4a16", 0, f'opacity="{.55 * ban:.2f}"') for i in range(16))
-    out += "</g>" + f'<path d="{ho}" fill="none" stroke="{moi}" stroke-width="34" stroke-linejoin="round"/><path d="M-250 142Q0 {n(188 * mo)} 250 142" fill="none" stroke="{nhat(moi, .35)}" stroke-width="7" opacity=".7" stroke-linecap="round"/>'
-    out += day("M-316 118Q-296 150 -306 186M316 118Q296 150 306 186", dam(da, .25), 9)
-    if ban < .12:
-        out += "".join(g('<path d="M0 -60Q8 -8 60 0Q8 8 0 60Q-8 8 -60 0Q-8 -8 0 -60Z" fill="#ffffff"/>', x, y, .4 + .7 * abs(sin(t * 3 + i))) for i, (x, y) in enumerate(((150, 210), (-120, 240), (40, 190))))
-    return out
+    import ban_hang_nguoi
+
+    return ban_hang_nguoi.can_mat(mau or "#f6c9a6", B.But.ban, t)
 
 
 THEM = {
