@@ -27,7 +27,7 @@ FILE = {"encoder": ("exp/encoder-epoch-12-avg-8.int8.onnx", "b3abdef7a660fea7faf
         "decoder": ("exp/decoder-epoch-12-avg-8.onnx", "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"),
         "joiner": ("exp/joiner-epoch-12-avg-8.int8.onnx", "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"),
         "tokens": ("data/Vietnam_bpe_2000_new/tokens.txt", "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15")}
-GUI_FILE = "Bạn chọn video khác, hoặc lưu video này về máy rồi bấm Chọn video trong máy"
+GUI_FILE = "Bạn gửi file video đã lưu bằng nút Chọn video trong máy, hoặc tự ghi vài ý của video vào ô bên dưới nút đó"
 MA_VIDEO = re.compile(r"^/(?:@([\w.-]*)|share|v|embed)?(?:/(video|photo))?/(\d{15,21})(?:\.html)?/?$")
 
 
@@ -151,7 +151,7 @@ def _xem_quyen(ie) -> None:
         cai = ((v or {}).get("author") or {}).get("downloadSetting")
         print("TikTok: mã", ma, "quyền tải", cai, flush=True)
         if cai:
-            raise LoiHoc("Chủ video này đã tắt cho tải về nên máy không lấy lời của nó. Bạn chọn một video khác có nút Lưu video nhé")
+            raise LoiHoc("Chủ video này đã tắt cho tải về nên máy không lấy lời của nó. Bạn chọn video có nút Lưu video, hoặc tự ghi vài ý của video này vào ô bên dưới nhé")
         return v, ma
     ie._extract_web_data_and_status = doc
 
@@ -170,7 +170,7 @@ def vi_sao(chu: str) -> str:
     if "timed out" in chu or "connection" in chu or "resolve" in chu or "transporterror" in chu:
         return "Mạng tới TikTok bị chậm hoặc đứt giữa chừng. Bạn chờ một phút rồi bấm Viết theo link này lần nữa nhé"
     if "403" in chu or "429" in chu or "challenge" in chu or "rehydration" in chu or "webpage request" in chu:
-        return f"TikTok đang chặn máy chủ đọc video. {GUI_FILE}"
+        return f"TikTok đang chặn máy chủ của bạn đọc video. {GUI_FILE}"
     goc = re.sub(r"https?://\S+|^error:|\[[^\]]*\]|\s+", " ", chu).strip()[:70]   # lỗi lạ: cho hiện luôn trong app, khỏi phải tìm trong nhật ký
     return f"Máy không đọc được link này (lỗi: {goc}). {GUI_FILE}"
 
@@ -242,13 +242,15 @@ def chua_moi(dong: list, loi: str, tranh: list) -> list:
 
 
 def viet(t: dict) -> dict:
-    """t: link hoặc file (video người dùng gửi), và ten, thong_tin, dan của sản phẩm."""
+    """t: link, file (video người dùng gửi) hoặc ghi (các ý người dùng tự ghi khi xem), và ten, thong_tin, dan của sản phẩm."""
     try:
         if t.get("file"):
             try:
                 v = {"ten": "", "kenh": "", "loi": nghe(t["file"])}
             finally:
                 Path(t["file"]).unlink(missing_ok=True)
+        elif t.get("ghi"):   # người dùng tự xem rồi ghi lại các ý
+            v = {"ten": "", "kenh": "video bạn ghi lại", "loi": t["ghi"]}
         else:
             v = doc_link(t["link"])
         if len(v["loi"]) < doi_thu.TEXT_MIN:

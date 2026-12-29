@@ -421,16 +421,19 @@ class BanHang:
         return i, x
 
     def hoc(self, q: dict):
-        """Viết lời mới theo cách làm của một video TikTok bán hàng: từ link, hoặc từ file người dùng vừa gửi lên."""
+        """Viết lời mới theo cách làm của một video TikTok bán hàng: từ link, từ file người dùng vừa gửi lên, hoặc từ mấy ý họ tự ghi khi xem."""
         import hoc_tiktok
 
         link, f = hoc_tiktok.tim_link(str(q.get("link") or "")[:2000]), self.nha / str(q.get("id")) / "doi-thu.mp4"
-        if not q.get("tu_file") and not link:
+        ghi = str(q.get("ghi") or "").strip()[:6000]
+        if ghi and len(ghi) < 80:
+            raise LoiBanHang("Bạn ghi thêm vài ý nhé: video mở đầu nói gì, nói lần lượt những gì, kết thế nào.")
+        if not q.get("tu_file") and not ghi and not link:
             raise LoiBanHang("Đây không phải link TikTok. Bạn mở video, bấm Chia sẻ rồi Sao chép liên kết nhé.")
         i, x = self.viet_duoc(q)
         if q.get("tu_file") and not f.exists():
             raise LoiBanHang("Máy chưa nhận đủ video, bạn chọn lại video nhé.")
-        self.chay(i, "hoc", {"task": "ban_hang_hoc", **({"file": str(f)} if q.get("tu_file") else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
+        self.chay(i, "hoc", {"task": "ban_hang_hoc", **({"file": str(f)} if q.get("tu_file") else {"ghi": ghi} if ghi else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
 
     def nhan_video(self, i: str, size: int, at: int, data: bytes) -> dict:
         """Một mẩu video đối thủ người dùng gửi từ máy. Trả về đã nhận tới đâu, để mất mạng thì gửi tiếp."""
