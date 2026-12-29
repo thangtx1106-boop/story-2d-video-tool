@@ -5,6 +5,8 @@ TikTok không duyệt công cụ chỉ đăng lên kênh của chính mình, nê
 VPS đang tắt.
 
 - Khoá API Buffer chỉ nằm trên VPS (data/tiktok.json, chỉ tài khoản chạy tool đọc được).
+- Có hai kết nối riêng: kênh truyện và kênh bán hàng (mục Bán hàng). Một khoá Buffer nối được nhiều kênh TikTok, nhưng một kênh
+  không dùng được cho cả hai, để video bán hàng không bao giờ lên kênh truyện và ngược lại.
 - Lệnh tạo bài không bao giờ tự gửi lại khi không rõ kết quả, để khỏi đăng trùng.
 """
 import base64
@@ -69,10 +71,14 @@ def seconds(f: Path) -> float:
 
 
 class TikTok:
-    def __init__(self, bot, data: Path, videos: Path, read_json, write_json):
+    def __init__(self, bot, data: Path, videos: Path, read_json, write_json, ten: str = "tiktok", cho: str = "mục Video", kia=None, auto: bool = False):
+        """ten: tên file giữ kết nối. cho: chỗ trong app để kết nối. kia: kết nối còn lại, kênh của nó không được chọn ở đây."""
+        self.ten, self.cho, self.kia, self.tim = ten, cho, kia, {}   # tim: {key, kenh} khi khoá có nhiều kênh, chờ người dùng chọn
+        if kia:
+            kia.kia = self
         self.b, self.videos, self.write = bot, videos, write_json
-        self.file, self.posts_file = data / "tiktok.json", data / "tiktok_posts.json"
-        self.conf = {"auto": False, "times": [], "ai": False, **read_json(self.file, {})}
+        self.file, self.posts_file = data / f"{ten}.json", data / f"{ten}_posts.json"
+        self.conf = {"auto": auto, "times": [], "ai": False, **read_json(self.file, {})}
         self.posts = read_json(self.posts_file, {})  # {mã video: {state: wait|up|sched|done|error, ...}}
         self.cv = threading.Condition(threading.RLock())
 
@@ -128,9 +134,10 @@ class TikTok:
 
     # --- kết nối ---------------------------------------------------------
 
-    def connect(self, key: str) -> str:
-        """Kiểm tra khoá và tìm kênh TikTok đã nối trong Buffer. Trả về tên kênh."""
-        key = key.strip()
+    def connect(self, key: str, channel: str = "") -> str:
+        """Kiểm tra khoá và tìm kênh TikTok đã nối trong Buffer. Trả về tên kênh, rỗng nếu có nhiều kênh nên phải chọn.
+        Khoá để trống thì dùng khoá vừa dán hoặc khoá của kết nối kia."""
+        key = key.strip() or (channel and self.tim.get("key")) or (self.kia.conf.get("key", "") if self.kia else "")
         if not re.fullmatch(r"[\x21-\x7e]{10,500}", key):
             raise TikTokError("Khoá chưa đúng. Bạn chép lại cả khoá trong trang API của Buffer nhé.")
         try:
@@ -141,10 +148,26 @@ class TikTok:
             raise TikTokError(f"Chưa kết nối được: {e}. Bạn thử lại nhé.") from None
         if not found:
             raise TikTokError("Trong Buffer chưa có kênh TikTok. Bạn làm bước 1 rồi bấm Kết nối lại nhé.")
-        org, ch = min(found, key=lambda x: bool(x[1].get("isDisconnected")))
+        cua_kia = self.kia.conf.get("channel") if self.kia else None
+        con = [x for x in found if x[1]["id"] != cua_kia]
+        if not con:
+            raise TikTokError(f"Trong Buffer mới có kênh {found[0][1].get('name') or 'TikTok'}, kênh này đang dùng ở {self.kia.cho}. "
+                              "Bạn nối thêm tài khoản TikTok khác vào Buffer rồi bấm lại nhé.")
+        if channel:
+            con = [x for x in con if x[1]["id"] == channel]
+            if not con:
+                raise TikTokError("Kênh này không còn trong Buffer, bạn tìm lại nhé.")
+        elif len(con) > 1:
+            with self.cv:
+                self.tim = {"key": key, "kenh": [{"id": x[1]["id"], "name": x[1].get("name") or "TikTok"} for x in con]}
+            return ""
+        org, ch = con[0]
         if ch.get("isDisconnected"):
             raise TikTokError("Buffer báo kênh TikTok đã mất kết nối. Bạn vào trang kênh của Buffer nối lại nhé.")
         with self.cv:
+            if self.kia and self.kia.conf.get("channel") == ch["id"]:
+                raise TikTokError(f"Kênh này đang dùng ở {self.kia.cho}, bạn chọn kênh khác nhé.")
+            self.tim = {}
             self.conf.update(key=key, org=org, channel=ch["id"], name=ch.get("name") or "TikTok")
             self.save()
         return self.conf["name"]
@@ -206,7 +229,7 @@ class TikTok:
             if self.posts.get(vid, {}).get("state") in ("wait", "up", "sched", "done"):
                 return
             if not self.connected:
-                raise TikTokError("Chưa kết nối TikTok. Bạn mở app, vào mục Video để kết nối.")
+                raise TikTokError(f"Chưa kết nối TikTok. Bạn mở app, vào {self.cho} để kết nối.")
             f = self.videos / f"{vid}.mp4"
             if not f.exists():
                 raise TikTokError("Video này không còn trong máy.")

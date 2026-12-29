@@ -411,6 +411,28 @@ class BanHang:
         f.write_text(json.dumps({**job["viec"], "ra": str(videos / f"{vid}.mp4")}, ensure_ascii=False), encoding="utf-8")
         return [sys.executable, str(HERE / "ban_hang_viet.py"), str(f)]
 
+    def tu_dang(self, i: str, vid: str):
+        """Video bán hàng vừa xong: tự đăng lên kênh TikTok bán hàng nếu đã kết nối và đang bật. Mỗi sản phẩm chỉ tự đăng một lần,
+        bản sửa hình làm sau thì người dùng tự bấm, để kênh không có hai video gần giống nhau."""
+        import tiktok_post
+
+        t, x = self.b.tiktok_ban, self.sp.get(i)
+        if not (t.connected and t.conf["auto"]):
+            return
+        cu = (x or {}).get("da_dang")
+        if cu and t.status(cu).get("state") not in (None, "error"):
+            self.b.say(f"Video mới của \"{x['ten']}\" chưa tự đăng, vì sản phẩm này đã có một video đăng hoặc hẹn đăng trên TikTok {t.conf['name']}. Muốn đăng bản mới thì bấm Đăng TikTok ngay trong app.")
+            return
+        try:
+            self.b.post_tiktok(vid)
+        except tiktok_post.TikTokError as e:
+            self.b.say(f"Chưa đăng được video bán hàng lên TikTok: {e}")
+            return
+        if x:
+            with self.khoa:
+                x["da_dang"] = vid
+                self.luu(i)
+
     def sau(self, job: dict, vid: str, note: str = "", log: str = ""):
         """Video xong (note trống) hoặc dừng: ghi lên thẻ sản phẩm. Trả về câu để nhắn."""
         i = job["ban_hang"]

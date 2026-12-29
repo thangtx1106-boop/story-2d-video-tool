@@ -168,6 +168,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <p class="hint">Bạn duyệt lời xong máy mới làm video.</p>
     </details>
     <div id="sales"></div>
+    <div id="ttb"></div>
   </section>
   <section id="p-kho" hidden>
     <button class="link" id="o-back" style="padding-left:0">‹ Quay lại Audio</button>
@@ -603,9 +604,9 @@ const SVID=new Map();  // thẻ được dựng lại thì video không phải t
 function salePlayer(v){let e=SVID.get(v.id);if(!e){e=h("video",{"data-src":v.src+"#t=0.5",controls:true,playsinline:true,preload:"none"});near.observe(e);SVID.set(v.id,e)}return e}
 function saleFix(x,t,go){
   const v=S.videos.find(v=>v.id===x.vid),ta=h("textarea",{class:"s","aria-label":"Muốn sửa hình chỗ nào",maxlength:1000,placeholder:"VD: giây 12 đổi thành cái áo bị vi khuẩn bám",oninput:e=>t.hinh=e.target.value});ta.value=t.hinh||"";
-  return h("div",{style:"border-block:1px solid var(--line);margin:16px 0;padding:12px 0"},h("b",{},"Video đã xong"),v?salePlayer(v):h("p",{class:"hint"},"Video nằm ở mục Video."),
+  return h("div",{style:"border-block:1px solid var(--line);margin:16px 0;padding:12px 0"},h("b",{},"Video đã xong"),v?salePlayer(v):h("p",{class:"hint"},"Video nằm ở mục Video."),v&&ttButton(v),
     h("span",{class:"lb"},"Muốn sửa hình chỗ nào?"),ta,h("div",{class:"g act"},h("button",{class:"sec",onclick:()=>ta.value.trim()?go("hinh",{yeu_cau:ta.value},()=>{delete t.hinh;toast("Đã xếp hàng sửa hình.")}):toast("Bạn ghi giây thứ mấy và muốn đổi thành gì nhé.")},"Sửa hình theo ý trên"),
-      v&&h("button",{class:"sec",onclick:()=>show("videos")},"Tải và đăng ở mục Video")),
+      v&&h("button",{class:"sec",onclick:()=>show("videos")},"Tải video ở mục Video")),
     h("p",{class:"hint"},"Sửa hình giữ nguyên giọng đọc. Đổi ảnh, kiểu vẽ hoặc nhạc thì bấm Làm video mới."));
 }
 // --- mục Truyện
@@ -717,9 +718,9 @@ function ytButton(v){
 }
 // --- TikTok, đăng qua Buffer
 const TT={};
-function ttCard(t){
-  const go=(action,more,done)=>act("api/tiktok",{action,...more},done,action==="opts"&&(s=>Object.assign(s.tiktok,more))),p=x=>h("p",{class:"hint"},x);
-  if(t.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"TikTok: "+t.channel),
+function ttCard(t){  // t.ban: kênh riêng của mục Bán hàng
+  const go=(action,more,done)=>act("api/tiktok",{action,kenh:t.ban?"ban":"",...more},done,action==="opts"&&(s=>Object.assign(t.ban?s.tiktok_ban:s.tiktok,more))),p=x=>h("p",{class:"hint"},x);
+  if(t.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},(t.ban?"TikTok bán hàng: ":"TikTok: ")+t.channel),
       h("button",{class:"link",onclick:async()=>{if(await ask("Ngắt kết nối TikTok? Video đã hẹn giờ vẫn nằm trong Buffer và vẫn sẽ đăng."))go("disconnect")}},"Ngắt")),
     h("span",{class:"lb"},"Khi làm xong video"),seg([[false,"Mình tự chọn giờ"],[true,"Tự đăng"]],t.auto,v=>go("opts",{auto:v}),"g2"),
     t.auto&&[h("span",{class:"lb"},"Khung giờ (giờ Việt Nam), chạm để bỏ"),h("div",{class:"g g3"},t.times.map(x=>h("button",{type:"button","aria-label":"Bỏ khung "+x,onclick:()=>go("opts",{times:t.times.filter(y=>y!==x)})},x+" ✕"))),
@@ -727,23 +728,31 @@ function ttCard(t){
         h("button",{class:"sec",onclick:()=>TT.time?addTime(t,TT,go):toast("Bạn chọn giờ trước nhé.")},"Thêm giờ")),
       p(t.next?`Mỗi khung giờ đăng một video. Khung trống kế tiếp: ${vnTime(t.next)}.`:t.times.length?"Mỗi khung giờ đăng một video.":"Chưa đặt khung giờ nào thì video xong là đăng ngay.")],
     h("span",{class:"lb"},"Nhãn nội dung do AI tạo"),seg([[false,"Không gắn"],[true,"Gắn nhãn"]],t.ai,v=>go("opts",{ai:v}),"g2"),
-    p("Đăng công khai kèm mô tả và hashtag. Gói Buffer miễn phí giữ được 10 video chờ giờ cùng lúc."));
+    p("Đăng công khai kèm mô tả và hashtag. Gói Buffer miễn phí giữ được 10 video chờ giờ cùng lúc."),
+    t.ban&&p("Video bán hàng chỉ lên kênh này. Tự đăng thì không gắn được giỏ hàng, vì Buffer không làm được việc đó. Video nào cần giỏ hàng thì chọn Mình tự chọn giờ, tải video về rồi đăng trong TikTok, bấm Thêm liên kết để gắn sản phẩm."));
   const open=(x,url)=>h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(url)},x),h("button",{onclick:()=>copy(url)},"Chép link"));
   const step=(n,x,...kids)=>h("div",{style:"border-top:1px solid var(--line);margin-top:16px;padding-top:12px"},h("b",{},`Bước ${n}. ${x}`),kids);
   const key=h("input",{type:"password","aria-label":"Khoá API của Buffer",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>TT.key=e.target.value});key.value=TT.key||"";
-  return h("div",{class:"card"},fold("tt","Tự đăng lên TikTok (chưa kết nối)",h("div",{},
+  const link=key=>go("connect",{key},s=>{delete TT.key;toast((t.ban?S.tiktok_ban:S.tiktok).on?"Đã kết nối TikTok.":"Bạn chọn kênh ở dưới nhé.")});
+  if(t.tim.length)return h("div",{class:"card"},h("b",{},t.ban?"Chọn kênh TikTok để đăng video bán hàng":"Chọn kênh TikTok để đăng truyện"),
+    h("div",{class:"g act"},t.tim.map(c=>h("button",{class:"sec",onclick:()=>go("connect",{channel:c.id},()=>toast("Đã kết nối TikTok "+c.name+"."))},c.name))));
+  if(t.ban&&t.co_khoa)return h("div",{class:"card"},fold("ttb","Tự đăng lên kênh TikTok bán hàng (chưa kết nối)",h("div",{},
+    p(`Kênh này tách riêng với kênh truyện${t.kia?" "+t.kia:""}. Bạn đã có khoá Buffer nên chỉ cần nối thêm kênh.`),
+    step(1,"Nối tài khoản TikTok bán hàng vào Buffer",p("Trong trình duyệt, đăng xuất TikTok rồi đăng nhập tài khoản bán hàng trước, vì Buffer nối đúng tài khoản đang mở. Sau đó mở trang kênh Buffer và chọn TikTok. Gói miễn phí nối được 3 kênh."),open("Mở trang kênh Buffer",t.channels)),
+    step(2,"Tìm kênh vừa nối",h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>link("")},"Tìm kênh TikTok")))));
+  return h("div",{class:"card"},fold(t.ban?"ttb":"tt",t.ban?"Tự đăng lên kênh TikTok bán hàng (chưa kết nối)":"Tự đăng lên TikTok (chưa kết nối)",h("div",{},
     p("TikTok không cho bot cá nhân đăng thẳng, nên video đi qua Buffer, một dịch vụ được TikTok duyệt. Làm một lần, dùng gói miễn phí."),
     step(1,"Nối TikTok vào Buffer",p("Tạo tài khoản Buffer, chọn TikTok trong trang kênh, đăng nhập và cho phép."),open("Mở trang kênh Buffer",t.channels)),
     step(2,"Dán khoá API",p("Mở trang này, tạo khoá mới rồi chép. Khoá chỉ lưu trên máy của bạn."),open("Mở trang khoá API",t.keys),h("span",{class:"lb"},"Khoá API"),key,
-      h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>go("connect",{key:TT.key||""},()=>{delete TT.key;toast("Đã kết nối TikTok.")})},"Kết nối")))));
+      h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>TT.key?link(TT.key):toast("Bạn dán khoá API vào ô trước nhé.")},"Kết nối")))));
 }
 function ttButton(v){
-  const s=v.tk,t=S.tiktok,css="width:100%;margin-top:8px",k="w"+v.id;
+  const s=v.tk,t=v.ban?S.tiktok_ban:S.tiktok,css="width:100%;margin-top:8px",k="w"+v.id;
   if(s.state==="done")return s.url?h("button",{class:"sec",style:css,onclick:()=>outside(s.url)},"Xem trên TikTok"):h("p",{class:"hint"},s.unsure?"Đã gửi đăng TikTok, chưa rõ kết quả. Bạn xem trong TikTok hoặc Buffer.":"Đã đăng lên TikTok.");
   if(s.state==="up"||s.state==="wait")return h("div",{class:"busy"},"Đang gửi video để đăng TikTok");
   if(s.state==="sched")return s.at>Date.now()/1000?h("div",{class:"top"},h("p",{class:"hint"},`Đã hẹn đăng TikTok lúc ${vnTime(s.at)}.`),
     h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ hẹn đăng TikTok của video này?"))act("api/tiktok",{action:"cancel",id:v.id})}},"Bỏ hẹn")):h("div",{class:"busy"},"TikTok đang xử lý video");
-  if(!t.on)return null;
+  if(!t.on)return v.ban?h("p",{class:"hint"},"Muốn đăng từ đây thì kết nối kênh TikTok bán hàng ở mục Bán hàng."):null;
   TT[k]=TT[k]||evening();
   const post=async(when,how)=>{if(await ask(`Đăng video này lên TikTok ${t.channel}, công khai ${how}?`))act("api/tiktok",{action:"post",id:v.id,when},()=>{delete TT[k]})};
   return [s.error&&h("p",{class:"warn"},`Chưa đăng được lên TikTok: ${s.error}.`),
@@ -822,8 +831,8 @@ function videoCard(v){
     v.plan&&h("div",{class:"busy"},"Đang chuẩn bị nội dung rồi tự hẹn đăng theo giờ bạn đã chọn"),
     player(v),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
-    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),coverBox(v),longHint(v),ytButton(v),fbButton(v),!v.audio&&ttButton(v),
-    v.ban?h("p",{class:"hint"},"Đăng TikTok thì nhớ gắn giỏ hàng cho video này."):h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
+    p.title&&h("div",{class:"g g2",style:"margin-top:8px"},!v.ban&&h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),!v.ban&&coverBox(v),longHint(v),!v.ban&&ytButton(v),!v.ban&&fbButton(v),!v.audio&&ttButton(v),
+    v.ban?h("p",{class:"hint"},"Cần giỏ hàng thì tải video về rồi đăng trong TikTok, bấm Thêm liên kết để gắn sản phẩm."):h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
 // Thanh %: chữ và độ dài đổi tại chỗ, không dựng lại thẻ. get(): số liệu mới nhất, null nếu việc đã xong.
@@ -857,7 +866,8 @@ function draw(){
 }
 const TABS={sale(){
   if(!saleSeen){saleSeen=true;$("h-new").open=!S.ban.length}
-  list($("sales"),S.ban.map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid)}]),saleCard);
+  const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);
+  list($("sales"),S.ban.map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,tb:[tb.on,tb.channel]}]),saleCard);
 },new(){
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));
@@ -870,7 +880,7 @@ const TABS={sale(){
   list($("fb"),[["fb",S.facebook]],fbCard);
   list($("tt"),[["tt",S.tiktok]],ttCard);
   const y=S.youtube,f=S.facebook,t=S.tiktok;  // chỉ những gì thẻ video dùng tới
-  list($("videos"),S.videos.map(v=>[v.id,{...v,in:[y.on,y.channel,y.auto,y.privacy,y.next,f.on,f.name,t.on,t.channel]}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+  list($("videos"),S.videos.map(v=>[v.id,{...v,in:[y.on,y.channel,y.auto,y.privacy,y.next,f.on,f.name,t.on,t.channel,S.tiktok_ban.on,S.tiktok_ban.channel]}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
 },audio(){
   list($("kitchen"),[["k",S.kitchen]],kitchenCard);
   drawFind(S.find);

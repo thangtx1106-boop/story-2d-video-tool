@@ -77,7 +77,7 @@ Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin củ
 - AI chỉ được nói điều có trong thông tin bạn ghi; có thêm một bước soát lại. AI không đọc được chữ trên ảnh.
 - Lần đầu tách nền máy tải thêm khoảng 170 MB (mô hình IS-Net trong bản phát hành của rembg). Tách nền giữ nguyên ảnh thật, không vẽ lại.
 - Không tốn tiền ảnh, trừ khi bật "Cho AI vẽ" (tối đa 3 hình một video, hình được giữ lại dùng sau).
-- Video bán hàng không tự đăng theo lựa chọn chung vì giỏ hàng phải gắn bằng tay.
+- Video bán hàng chỉ đăng lên kênh TikTok bán hàng, kết nối riêng trong mục này qua Buffer (cùng khoá với kênh truyện cũng được, nhưng phải là kênh khác). Không lên YouTube, Facebook hay kênh truyện. Đăng qua Buffer không gắn được giỏ hàng: cần giỏ hàng thì tải video về rồi đăng trong TikTok.
 - Thử với AI thật mà không gửi gì: workflow make-video, ô `thu_ban_hang`. Phông chữ trong video: Baloo 2 (giấy phép OFL, `fonts/Baloo2-OFL.txt`).
 
 Có link TikTok Shop thì dán link (và dán nguyên phần mô tả nếu chép được): máy lấy tên, ảnh, lọc ra công dụng và cách dùng để bạn kiểm tra trước khi viết lời. TikTok thường chặn máy đọc phần mô tả; khi đó gửi ảnh chụp màn hình mô tả, máy đọc chữ bằng tesseract (`doc_link.py`).
