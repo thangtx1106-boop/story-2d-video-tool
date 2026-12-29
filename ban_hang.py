@@ -18,7 +18,8 @@ HERE = Path(__file__).resolve().parent
 PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm"}
 KIEU = {"vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
-MAX_ANH, MAX_SP = 3, 30
+MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
+TEN_TAM = ("Sản phẩm từ link", "Sản phẩm mới")   # tên tạm khi máy chưa đọc xong
 TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
 BAN_TACH = 2   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
 ANH_AI = 3   # số vật tối đa AI được vẽ thêm cho một video
@@ -174,9 +175,10 @@ class BanHang:
     # - sản phẩm từ link và ảnh chụp mô tả
     def link(self, q: dict):
         """Dán link: lập thẻ mới, máy tự điền tên, thông tin, ảnh; người dùng kiểm tra rồi mới viết lời. Có id thì đọc lại cho thẻ đó."""
-        link = str(q.get("link") or "").strip()[:4000]
-        if "." not in link:
-            raise LoiBanHang("Bạn dán link sản phẩm vào ô trước nhé.")
+        link, mo_ta = str(q.get("link") or "").strip()[:4000], str(q.get("mo_ta") or "").strip()[:TIN_MAX]
+        chup = [str(d) for d in q["anh_mo_ta"][:MAX_MO_TA]] if isinstance(q.get("anh_mo_ta"), list) else []
+        if "." not in link and (link or not mo_ta and not chup):
+            raise LoiBanHang("Bạn dán link sản phẩm, hoặc dán mô tả, hoặc thêm ảnh mô tả trước nhé.")
         i = str(q.get("id") or "")
         if i:
             self.ranh(i)
@@ -187,10 +189,10 @@ class BanHang:
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": "Sản phẩm từ link", "thong_tin": "", "dan": "", "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
-        mo_ta = str(q.get("mo_ta") or "").strip()[:TIN_MAX]
-        self.sp[i]["link"] = link
+        if link:
+            self.sp[i]["link"] = link
         if mo_ta:
             self.sp[i]["thong_tin"] = mo_ta      # link hỏng thì mô tả đã dán vẫn còn
 
@@ -198,7 +200,7 @@ class BanHang:
             x.update(ten=r["ten"] or x["ten"], thong_tin=r["thong_tin"][:TIN_MAX] or x["thong_tin"], note=r.get("note") or "")
             if not x["anh"]:
                 self.nhan_anh(i, r.get("anh") or [], bo_loi=True)
-        self.chay(i, "link", {"task": "ban_hang_link", "link": link, "mo_ta": mo_ta}, xong, "Đã đọc xong link sản phẩm")
+        self.chay(i, "link", {"task": "ban_hang_link", "link": link, "mo_ta": mo_ta, "anh_mo_ta": chup}, xong, "Đã đọc xong thông tin sản phẩm")
 
     def chup(self, q: dict):
         """Ảnh chụp màn hình phần mô tả: máy đọc chữ rồi điền vào thông tin sản phẩm."""
@@ -208,7 +210,7 @@ class BanHang:
             raise LoiBanHang("Bạn chọn ảnh chụp phần mô tả trước nhé.")
         self.tin(q)
         x = self.lay(i)
-        self.chay(i, "chup", {"task": "ban_hang_chup", "anh": [str(d) for d in anh[:MAX_ANH]], "ten": "" if x["ten"] == "Sản phẩm từ link" else x["ten"], "thong_tin": x["thong_tin"]},
+        self.chay(i, "chup", {"task": "ban_hang_chup", "anh": [str(d) for d in anh[:MAX_MO_TA]], "ten": "" if x["ten"] in TEN_TAM else x["ten"], "thong_tin": x["thong_tin"]},
                   lambda x, r: x.update(ten=r["ten"][:TEN_MAX] or x["ten"], thong_tin=r["thong_tin"][:TIN_MAX], note=r.get("note") or ""), "Đã đọc xong ảnh chụp mô tả của")
 
     def nhan_anh(self, i: str, anh: list, bo_loi: bool = False):
@@ -289,7 +291,8 @@ class BanHang:
                 self.luu(i)
 
     def tach_lai(self):
-        """Lúc khởi động: tách lại những ảnh tách bằng bản cũ, và những ảnh đang tách dở lúc máy tắt."""
+        """Lúc khởi động: tải sẵn bộ đọc chữ trong ảnh, tách lại những ảnh tách bằng bản cũ, và những ảnh đang tách dở lúc máy tắt."""
+        threading.Thread(target=lambda: subprocess.run([sys.executable, str(HERE / "doc_anh.py"), "--tai"], env=self.b.child_env(), timeout=3600), daemon=True).start()
         lam = []
         with self.khoa:
             for i, x in self.sp.items():
@@ -390,8 +393,10 @@ class BanHang:
         x = self.lay(i)
         if not x["anh"]:
             raise LoiBanHang("Bạn thêm ít nhất một ảnh chụp rõ sản phẩm nhé.")
+        if x["ten"] in TEN_TAM:
+            raise LoiBanHang("Bạn ghi tên sản phẩm nhé.")
         if len(x["thong_tin"]) < 10:
-            raise LoiBanHang("Chưa có thông tin sản phẩm. Bạn thêm ảnh chụp mô tả hoặc gõ vài dòng công dụng nhé.")
+            raise LoiBanHang("Chưa có thông tin sản phẩm. Bạn thêm ảnh mô tả hoặc gõ vài dòng công dụng nhé.")
         self.chay(i, "viet", {"task": "ban_hang_viet", "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
 
     def sua(self, q: dict):

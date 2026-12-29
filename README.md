@@ -80,7 +80,7 @@ Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin củ
 - Video bán hàng chỉ đăng lên kênh TikTok bán hàng, kết nối riêng trong mục này qua Buffer (cùng khoá với kênh truyện cũng được, nhưng phải là kênh khác). Không lên YouTube, Facebook hay kênh truyện. Đăng qua Buffer không gắn được giỏ hàng: cần giỏ hàng thì tải video về rồi đăng trong TikTok.
 - Thử với AI thật mà không gửi gì: workflow make-video, ô `thu_ban_hang`. Phông chữ trong video: Baloo 2 (giấy phép OFL, `fonts/Baloo2-OFL.txt`).
 
-Có link TikTok Shop thì dán link (và dán nguyên phần mô tả nếu chép được): máy lấy tên, ảnh, lọc ra công dụng và cách dùng để bạn kiểm tra trước khi viết lời. TikTok thường chặn máy đọc phần mô tả; khi đó gửi ảnh chụp màn hình mô tả, máy đọc chữ bằng tesseract (`doc_link.py`).
+Có link TikTok Shop thì dán link (và dán nguyên phần mô tả nếu chép được): máy lấy tên, ảnh, lọc ra công dụng và cách dùng để bạn kiểm tra trước khi viết lời. TikTok thường chặn máy đọc phần mô tả; khi đó thêm ảnh mô tả ngay dưới ô mô tả (tối đa 10 ảnh, ảnh chụp màn hình hoặc ảnh shop thiết kế), máy tự đọc chữ trong ảnh (`doc_anh.py`: PP-OCRv6 dò dòng chữ, VietOCR đọc, chạy trên máy, lần đầu tải khoảng 155 MB; chưa tải được thì tạm dùng tesseract).
 
 ## Triển khai
 

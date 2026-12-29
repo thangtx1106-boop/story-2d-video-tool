@@ -20,9 +20,9 @@ import ban_hang_dung as D
 import tai_link
 
 HOPS, TRANG_MAX, ANH_MAX, SO_ANH = 6, 4_000_000, 8_000_000, 2
-CHU_MAX = 9000
+CHU_MAX = 14000
 TIKTOK = ("tiktok.com",)
-CHUP = "Bạn mở sản phẩm trên điện thoại, chụp màn hình phần mô tả rồi bấm \"Thêm ảnh chụp mô tả\", máy sẽ tự đọc chữ. Hoặc chép mô tả dán vào ô bên dưới."
+CHUP = "Bạn mở sản phẩm trên điện thoại, chụp màn hình phần mô tả rồi bấm \"Thêm ảnh mô tả\", máy sẽ tự đọc chữ. Hoặc chép mô tả dán vào ô bên dưới."
 
 XEP = """Bạn xếp lại thông tin sản phẩm cho người bán hàng. Chỉ trả về MỘT object JSON:
 {"ten": "tên gọn của sản phẩm: loại hàng và nhãn hiệu, tối đa 60 ký tự, bỏ các từ quảng cáo", "la_gi": ["..."], "cong_dung": ["..."], "cach_dung": ["..."], "luu_y": ["..."]}
@@ -201,6 +201,30 @@ def mo_link(link: str) -> dict:
 
 # --- đọc chữ trong ảnh chụp màn hình -------------------------------------------------
 
+def doc_nhieu(anh: list) -> list:
+    """Chữ của từng ảnh base64, đọc song song. "" nếu ảnh không có chữ, None nếu ảnh hỏng."""
+    from concurrent.futures import ThreadPoolExecutor
+    from PIL import Image, ImageOps
+
+    import doc_anh
+
+    try:
+        doc_anh.may()
+        moi = True
+    except Exception as e:      # chưa tải được bộ đọc mới thì dùng tạm tesseract, chữ kiểu đọc kém hơn
+        print(f"Chưa có bộ đọc chữ mới ({type(e).__name__}: {e}), dùng tesseract", flush=True)
+        moi = False
+
+    def mot(d):
+        try:
+            data = base64.b64decode(d)
+            return doc_anh.doc(ImageOps.exif_transpose(Image.open(io.BytesIO(data)))) if moi else doc_chu(data)
+        except (OSError, ValueError, subprocess.SubprocessError, Image.DecompressionBombError) as e:
+            print(f"Không đọc được một ảnh mô tả ({type(e).__name__}: {e})", flush=True)
+    with ThreadPoolExecutor(2) as p:   # mỗi ảnh đang đọc thêm khoảng 200 MB RAM
+        return list(p.map(mot, anh))
+
+
 def doc_chu(data: bytes) -> str:
     from PIL import Image, ImageOps, ImageStat
 
@@ -259,45 +283,66 @@ def thieu(chu: str) -> list:
 
 # --- việc cho story_task.py ----------------------------------------------------------
 
-def tu_link(t: dict) -> dict:
+def nhac_soat(so: int, doc: list) -> str:
+    """Lời nhắc sau khi đọc ảnh: có ảnh nào không ra chữ thì nói rõ."""
+    hut = so - sum(bool(q) for q in doc)
+    return (f"{hut} trong {so} ảnh không đọc được chữ. " if hut else "") + "Chữ đọc từ ảnh có thể sai vài chỗ, nhất là con số. Bạn xem lại giúp máy."
+
+
+def mo_link_an_toan(link: str) -> dict:
     try:
-        r = mo_link(t["link"])
+        return mo_link(link)
     except tai_link.LinkError as e:
-        return {"ok": False, "error": str(e)}
+        return {"error": str(e)}
     except requests.RequestException as e:
-        return {"ok": False, "error": f"không mở được trang ({type(e).__name__})"}
+        return {"error": f"không mở được trang ({type(e).__name__})"}
+
+
+def tu_link(t: dict) -> dict:
+    """Link, mô tả dán kèm và ảnh mô tả, đọc trong một lần. Có mô tả hoặc ảnh thì không bắt buộc có link."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    anh = t.get("anh_mo_ta") or []
+    with ThreadPoolExecutor(1) as p:     # đọc ảnh trong lúc mở link
+        doc = p.submit(doc_nhieu, anh) if anh else None
+        r = mo_link_an_toan(t["link"]) if t.get("link") else {"ten": "", "chu": "", "anh": [], "chan": ""}
+        doc = doc.result() if doc else []
+    chu_anh = "\n".join(q for q in doc if q)
+    if len(_tu(chu_anh)) < 5:
+        chu_anh = ""
+    dan = "\n".join(q for q in (str(t.get("mo_ta") or "").strip(), chu_anh) if q)
+    if "error" in r and not dan:
+        return {"ok": False, "error": r["error"]}
+    loi = f"Link chưa đọc được: {r['error']}. " if "error" in r else ""
+    r = {"ten": "", "chu": "", "anh": [], "chan": "", **r}
     ten = " ".join(html.unescape(r["ten"]).split())
-    if dan := str(t.get("mo_ta") or "").strip():   # mô tả người dùng dán kèm link: chắc chắn hơn chữ trên trang
+    if dan:   # mô tả người dùng dán hoặc chụp kèm link: chắc chắn hơn chữ trên trang
         r["chu"], r["chan"] = f"{dan}\n{r['chu']}", ""
     if not ten and not r["chu"]:
-        return {"ok": False, "error": "trang này không cho máy đọc. Bạn gõ tên và thông tin sản phẩm vào ô bên dưới nhé"}
+        return {"ok": False, "error": "mình không thấy chữ nào đọc được trong ảnh, bạn chụp đúng phần mô tả nhé" if anh and not t.get("link") else "trang này không cho máy đọc. Bạn gõ tên và thông tin sản phẩm vào ô bên dưới nhé"}
     x = xep(r["chu"], ten)
     chu = thanh_chu(x["muc"])
     con = thieu(chu)
     if dan:
-        note = "" if chu else "Máy chưa rút được thông tin từ mô tả bạn dán, bạn xem lại ô bên dưới nhé."
-        return {"ok": True, "ten": x["ten"], "thong_tin": chu or dan, "anh": r["anh"], "note": note}
+        note = "" if chu else "Máy chưa rút được thông tin từ mô tả bạn gửi, bạn xem lại ô bên dưới nhé."
+        if chu and chu_anh:
+            note = nhac_soat(len(anh), doc)
+        return {"ok": True, "ten": x["ten"], "thong_tin": chu or dan, "anh": r["anh"], "note": loi + note}
+    mu = "Máy không thấy chữ trong ảnh mô tả. " if anh else ""
     note = (f"{r['chan']}, nên từ link mới lấy được tên{' và ảnh' if r['anh'] else ''}. {CHUP}" if r["chan"] else f"Trên trang chưa thấy {' và '.join(con)}. {CHUP}" if con else "")
-    return {"ok": True, "ten": x["ten"], "thong_tin": chu, "anh": r["anh"], "note": note}
+    return {"ok": True, "ten": x["ten"], "thong_tin": chu, "anh": r["anh"], "note": mu + note}
 
 
 def tu_anh_chup(t: dict) -> dict:
     """Đọc ảnh chụp mô tả rồi gộp với thông tin đang có. Thông tin người dùng đã gõ luôn được giữ."""
-    chu = []
-    for d in t["anh"]:
-        try:
-            chu.append(doc_chu(base64.b64decode(d)))
-        except ValueError as e:
-            return {"ok": False, "error": str(e)}
-        except (OSError, subprocess.SubprocessError):
-            return {"ok": False, "error": "máy không đọc được ảnh này, bạn chụp lại rõ hơn nhé"}
-    doc = "\n".join(q for q in chu if q)
+    tung = doc_nhieu(t["anh"])
+    doc = "\n".join(q for q in tung if q)
     if len(_tu(doc)) < 5:
-        return {"ok": False, "error": "mình không thấy chữ nào đọc được trong ảnh, bạn chụp đúng phần mô tả bằng chữ nhé"}
+        return {"ok": False, "error": "mình không thấy chữ nào đọc được trong ảnh, bạn chụp đúng phần mô tả nhé"}
     cu = str(t.get("thong_tin") or "").strip()
     x = xep((cu + "\n" if cu else "") + doc, str(t.get("ten") or ""))
     moi = thanh_chu(x["muc"])
     if not moi:
         return {"ok": False, "error": "trong ảnh không có thông tin về sản phẩm, bạn chụp phần mô tả nhé"}
     con = thieu(moi)
-    return {"ok": True, "ten": str(t.get("ten") or "") or x["ten"], "thong_tin": moi, "note": f"Trong ảnh chưa thấy {' và '.join(con)}. Bạn chụp thêm hoặc gõ vào ô bên dưới, không có thì để vậy cũng được." if con else ""}
+    return {"ok": True, "ten": str(t.get("ten") or "") or x["ten"], "thong_tin": moi, "note": f"Trong ảnh chưa thấy {' và '.join(con)}. Bạn chụp thêm hoặc gõ vào ô bên dưới, không có thì để vậy cũng được." if con else nhac_soat(len(tung), tung)}
