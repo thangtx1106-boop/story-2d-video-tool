@@ -161,6 +161,7 @@ MEM = """
 KIỂU VIDEO NÀY: mỗi cảnh là một màn diễn nhỏ, hình đổi trạng thái ĐÚNG LÚC đọc tới chữ. Thêm các quyền sau:
 - Trong "hinh", hình đầu tiên là vật chính đứng giữa. Các hình sau kéo tới quanh nó, mỗi hình một "luc": câu "cà phê, trà sữa, thuốc lá" thì cái răng ở giữa, ly_ca_phe, tra_sua, thuoc_la lần lượt hiện ra. Câu liệt kê thì phải làm vậy.
 - "ban" trên vật chính: "o_dan" (ố, bẩn dần khi đang đọc: hợp cảnh nguyên nhân), "ban_san" (bẩn sẵn: hợp cảnh mở đầu, cảnh cách thường làm không ăn thua), "sach_dan" (đang bẩn thì sạch bóng khi đọc tới cụm chữ "doi": hợp cảnh cách xử lý, cảnh sản phẩm phát huy tác dụng). Dùng được cho mọi vật: răng, áo, sàn, chảo, da... Cả video có 3 đến 6 cảnh dùng "ban", và phải có đủ trước (bẩn) lẫn sau (sạch) nếu câu chuyện là làm sạch, làm sáng.
+- Cảnh 1 phải làm người xem dừng lại: người đang khổ sở vì đúng chuyện đó (che_mui, om_dau...) kèm vật gây chuyện, hoặc vật bị bẩn nhìn rõ. Không để vet_ban, bui, giot đứng một mình làm hình chính ở cảnh 1.
 - "vong_do": true để vẽ vòng đỏ khoanh vật chính, dùng 1 lần ở cảnh mở đầu.
 - Chuyện về răng miệng: cảnh 1 là {"loai": "nu_cuoi", "ban": "ban_san", "vong_do": true}; cảnh kết quả là {"loai": "nu_cuoi", "ban": "sach_dan", "doi": "..."}; nu_cuoi không dùng quá 3 lần. Chuyện khác thì không dùng nu_cuoi.
 - ban_chai đứng thứ hai thì tự chà lên vật chính, có bọt.

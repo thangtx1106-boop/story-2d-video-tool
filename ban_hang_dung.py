@@ -342,6 +342,9 @@ class Canh:
         B.But.ban = B.But.nhan = 0
         if out and xau and d["v"].get("ban") == "sach_dan":
             out = B.g(B.g(out, -d["x"], -d["y"]), d["x"], d["y"], max(.001, 1 - em((t - d["doi"]) / .8)))
+            if t > d["doi"] + .6:    # chỗ vừa sạch hiện dấu đúng, để khung hình không trống một bên
+                f, w, _ = _vat({"loai": "dau_dung"}, self.kho["ve"])
+                out += B.g(f("", t, 0), d["x"], d["y"], d["khung"] * .62 / w * nay((t - d["doi"] - .6) / .35))
         if out and d["v"].get("vong_do"):
             to = d["v"]["loai"] == "nu_cuoi"
             k = em((t - max(d["vao"], self.dau) - .35) / .55)
@@ -370,7 +373,8 @@ class Canh:
                 qua = em(qua / .3)
                 return B.g(M.bot(t, 230, 22, "#efe6ff" if v.get("mau") else "#ffffff"), x - 40, y, qua) + B.g(f("", t, 0), x + 130 + (1 - qua) * 500 + sin(t * 9) * 46, y - 10, khung / w)
             s = min(khung / w, khung / h) * CO.get(v.get("co", "to"), 1) * (1.12 if w > h * 1.9 else 1)
-            mood = v.get("mood", "") if t < d["doi"] or not v.get("mood2") else v["mood2"]
+            mood = v.get("mood") or ("gian" if B.But.mem and v["loai"] in XAU and not v.get("cam") else "")
+            mood = mood if t < d["doi"] or not v.get("mood2") else v["mood2"]
             f0 = lambda m, tt, tk: f(m, tt, tk if v.get("thoai") else 0) + (cam(w, h) if v.get("cam") else "")  # noqa: E731
             if d["phu"] in (3, 4):
                 return self._dan(d, f0, s, t, talk, mood)
