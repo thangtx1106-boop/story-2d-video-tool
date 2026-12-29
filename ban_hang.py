@@ -193,6 +193,8 @@ class BanHang:
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link
+        if isinstance(q.get("anh"), list) and q["anh"]:   # ảnh sản phẩm người dùng đã chọn sẵn thì dùng ảnh đó
+            self.nhan_anh(i, q["anh"], bo_loi=True)
         if mo_ta:
             self.sp[i]["thong_tin"] = mo_ta      # link hỏng thì mô tả đã dán vẫn còn
 

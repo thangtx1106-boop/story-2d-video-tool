@@ -549,7 +549,7 @@ function drawNewSale(){
   $("h-opts").replaceChildren(fold("hnew","Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(NEWSP,x=>{Object.assign(NEWSP,x);drawNewSale()}))));
 }
 $("h-read").onclick=()=>{const l=$("h-link").value.trim();if(l?!l.includes("."):!NEWSP.mt.length&&!$("h-desc").value.trim()){toast(l?"Link này chưa đúng, bạn chép lại nhé.":"Bạn dán link, dán mô tả hoặc thêm ảnh mô tả trước nhé.");return $("h-link").focus()}
-  const {giong,kieu,nhac,nguoi,ve_ai}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,anh_mo_ta:NEWSP.mt.map(a=>a.data),giong,kieu,nhac,nguoi,ve_ai},()=>{$("h-link").value=$("h-desc").value="";NEWSP.mt=[];drawNewSale();$("h-new").open=false;toast("Đã nhận, máy đang đọc.")})};
+  const {giong,kieu,nhac,nguoi,ve_ai}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,anh_mo_ta:NEWSP.mt.map(a=>a.data),anh:NEWSP.anh.map(a=>a.data),giong,kieu,nhac,nguoi,ve_ai},()=>{$("h-link").value=$("h-desc").value="";NEWSP.mt=[];NEWSP.anh=[];drawNewSale();$("h-new").open=false;toast("Đã nhận, máy đang đọc.")})};
 $("h-dadd").onclick=()=>$("h-dfile").click();
 $("h-dfile").onchange=async e=>{const fs=[...e.target.files];e.target.value="";
   for(const f of fs){if(NEWSP.mt.length>=10){toast("Tối đa 10 ảnh mô tả.");break}try{NEWSP.mt.push(await shrinkPic(f,true))}catch(x){toast(x.message)}}drawNewSale()};
