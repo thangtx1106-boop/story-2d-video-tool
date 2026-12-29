@@ -1679,6 +1679,7 @@ class Bot:
         self.youtube.start()
         self.tiktok.start()
         self.tiktok_ban.start()
+        self.ban_hang.tach_lai()
         self.facebook.start()
         self.kitchen.start()
         self.own.start()

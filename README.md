@@ -75,7 +75,7 @@ Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin củ
 
 - `ban_hang.py` giữ sản phẩm và nối với hàng chờ của bot (video bán hàng chỉ làm trên VPS), `ban_hang_viet.py` viết lời, soát lời, chọn hình cho từng câu, tách nền, `ban_hang_dung.py` xếp hình và dựng video, `ban_hang_hinh.py` là bộ hình tự vẽ bằng SVG (7 nhân vật, 49 đồ vật, 10 bối cảnh).
 - AI chỉ được nói điều có trong thông tin bạn ghi; có thêm một bước soát lại. AI không đọc được chữ trên ảnh.
-- Lần đầu tách nền máy tải thêm khoảng 170 MB (mô hình IS-Net trong bản phát hành của rembg). Tách nền giữ nguyên ảnh thật, không vẽ lại.
+- Lần đầu tách nền máy tải thêm khoảng 170 MB (mô hình IS-Net trong bản phát hành của rembg). Tách nền giữ nguyên ảnh thật, không vẽ lại. Ảnh chụp màn hình điện thoại được tự cắt lấy phần ảnh sản phẩm trước khi tách nền. Ảnh nào tách hỏng (hàng trắng trên nền trắng) thì video dùng ảnh gốc trong khung.
 - Không tốn tiền ảnh, trừ khi bật "Cho AI vẽ" (tối đa 3 hình một video, hình được giữ lại dùng sau).
 - Video bán hàng chỉ đăng lên kênh TikTok bán hàng, kết nối riêng trong mục này qua Buffer (cùng khoá với kênh truyện cũng được, nhưng phải là kênh khác). Không lên YouTube, Facebook hay kênh truyện. Đăng qua Buffer không gắn được giỏ hàng: cần giỏ hàng thì tải video về rồi đăng trong TikTok.
 - Thử với AI thật mà không gửi gì: workflow make-video, ô `thu_ban_hang`. Phông chữ trong video: Baloo 2 (giấy phép OFL, `fonts/Baloo2-OFL.txt`).

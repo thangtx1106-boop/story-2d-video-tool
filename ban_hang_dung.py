@@ -538,7 +538,7 @@ class Phim:
         self.plan, self.dai = plan, plan["dai"]
         kho = {"anh": [], "ve": {}, "nguoi": plan.get("nguoi", "nu")}
         for p in plan["anh"]:
-            kho["anh"].append((*uri(p["file"], 1000), p.get("khung", False)))
+            kho["anh"].append((*uri(p["file"], 1000, p.get("khung", False)), p.get("khung", False)))
         for ten, f in (plan.get("ve") or {}).items():
             kho["ve"][ten] = uri(f, 700)
         self.canh = [Canh(c, i, plan, kho) for i, c in enumerate(plan["canh"])]
@@ -593,13 +593,15 @@ class Phim:
         return f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{than}{tren}</svg>'
 
 
-def uri(path: str, canh: int) -> tuple:
+def uri(path: str, canh: int, nen: bool = False) -> tuple:
     """(ảnh dạng data URI, ngang, cao), thu nhỏ vừa đủ dùng."""
     import io
     from PIL import Image
 
     im = Image.open(path)
     im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
+    if nen and im.mode == "RGBA":   # ảnh gốc trong khung: chỗ trong suốt thành nền trắng như trên trang shop
+        im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im).convert("RGB")
     im.thumbnail((canh, canh), Image.LANCZOS)
     buf = io.BytesIO()
     if im.mode == "RGB":
