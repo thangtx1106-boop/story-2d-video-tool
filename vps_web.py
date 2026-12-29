@@ -994,7 +994,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.upload(parse_qs(u.query))
                 return
             size = int(self.headers.get("Content-Length") or -1)
-            if not 0 <= size <= (3 * MAX_PHOTO if self.path == "/api/banhang" else MAX_PHOTO if self.path in ("/api/library", "/api/own") else MAX_BODY):
+            if not 0 <= size <= (5 * MAX_PHOTO if self.path == "/api/banhang" else MAX_PHOTO if self.path in ("/api/library", "/api/own") else MAX_BODY):
                 self.close_connection = True
                 raise Bad("Nội dung quá dài.", 413)
             try:
