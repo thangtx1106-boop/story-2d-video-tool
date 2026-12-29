@@ -80,6 +80,8 @@ Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin củ
 - Video bán hàng không tự đăng theo lựa chọn chung vì giỏ hàng phải gắn bằng tay.
 - Thử với AI thật mà không gửi gì: workflow make-video, ô `thu_ban_hang`. Phông chữ trong video: Baloo 2 (giấy phép OFL, `fonts/Baloo2-OFL.txt`).
 
+Có link TikTok Shop thì dán link (và dán nguyên phần mô tả nếu chép được): máy lấy tên, ảnh, lọc ra công dụng và cách dùng để bạn kiểm tra trước khi viết lời. TikTok thường chặn máy đọc phần mô tả; khi đó gửi ảnh chụp màn hình mô tả, máy đọc chữ bằng tesseract (`doc_link.py`).
+
 ## Triển khai
 
 ```bash
