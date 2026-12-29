@@ -17,10 +17,41 @@ MAU = [  # sản phẩm tưởng tượng
 ]
 
 
+LINK = "https://vt.tiktok.com/ZS9mBUKdaJhTT-6Z62y/"
+MO_TA = """Mô tả sản phẩm
+Làm sạch vết bẩn cổ áo, tay áo
+Làm mềm vải, ít nhăn sau khi phơi
+HƯỚNG DẪN SỬ DỤNG:
+Giặt máy: dùng 50ml cho 5kg quần áo
+Giặt tay: hoà 30ml với 5 lít nước, ngâm 15 phút
+Để xa tầm tay trẻ em
+Miễn phí vận chuyển đơn từ 99K
+Mua ngay -35%"""
+
+
+def anh_mo_ta() -> bytes:
+    """Ảnh chụp màn hình giả có phần mô tả (chữ tự đặt, không phải của sản phẩm thật)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    im = Image.new("RGB", (900, 760), "white")
+    ImageDraw.Draw(im).multiline_text((40, 40), MO_TA, "#161823", ImageFont.truetype("DejaVuSans.ttf", 32), spacing=34)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
 def main(kieu: str) -> int:
     job = local_run.build_job()
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"], TOPAPI_KEY=job["topapi_key"])
     local_run.use_store()
+    if kieu.startswith("http") or kieu == "link":   # đọc thử một link sản phẩm và một ảnh chụp mô tả tự dựng
+        import doc_link
+
+        r = doc_link.tu_link({"link": LINK if kieu == "link" else kieu})
+        print("LINK", json.dumps({**r, "anh": [len(a) for a in r.get("anh") or []]}, ensure_ascii=False, indent=1), flush=True)
+        r = doc_link.tu_anh_chup({"anh": [base64.b64encode(anh_mo_ta()).decode()], "ten": r.get("ten"), "thong_tin": r.get("thong_tin")})
+        print("CHUP", json.dumps(r, ensure_ascii=False, indent=1), flush=True)
+        return 0
     for k, sp in enumerate(MAU):
         r = V.viet({**sp, "dan": ""})
         print(f"\n=== {sp['ten']}: {V.dem(r['dong'])} chữ, sức khoẻ: {r['suc_khoe']}, tiêu đề: {r['tieu_de']}")

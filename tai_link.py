@@ -79,8 +79,9 @@ def of(host: str, sites) -> bool:
     return any(host == s or host.endswith("." + s) for s in sites)
 
 
-def check(url: str) -> str:
-    """Địa chỉ được phép mở, nếu không thì LinkError nói rõ lý do. Dùng cho link người dùng dán và cả từng lần chuyển hướng."""
+def check(url: str, mang_xa_hoi: bool = False) -> str:
+    """Địa chỉ được phép mở, nếu không thì LinkError nói rõ lý do. Dùng cho link người dùng dán và cả từng lần chuyển hướng.
+    mang_xa_hoi: chỉ đọc trang (doc_link.py), không tải video, nên mở được cả TikTok."""
     try:
         u = urlsplit(url)
         host, port = (u.hostname or "").rstrip(".").lower(), u.port
@@ -88,7 +89,7 @@ def check(url: str) -> str:
         host = ""
     if not host or u.scheme not in ("http", "https") or u.username or u.password:
         raise LinkError("link này không đúng, bạn chép lại cả link nhé")
-    if of(host, OTHERS):
+    if not mang_xa_hoi and of(host, OTHERS):
         raise LinkError("máy không tải video từ YouTube, TikTok, Facebook và các mạng xã hội, vì đó thường là video của người khác. "
                         "Nếu là video của bạn thì bấm Thêm video để đưa file gốc lên")
     if of(host, NO_BOTS) and host != "cdn.pixabay.com":   # máy chủ file của Pixabay: link từng video do API đưa (tim_video.py)

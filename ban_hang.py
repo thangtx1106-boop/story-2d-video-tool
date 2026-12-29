@@ -66,10 +66,10 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "tieu_de", "da_soat", "note", "ban", "vid")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "tieu_de", "da_soat", "note", "ban", "vid", "link")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
-                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={int(bool(a.get('tach')) and not a.get('khung'))}"} for k, a in enumerate(x["anh"])]})
+                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}"} for k, a in enumerate(x["anh"])]})
         return out
 
     @staticmethod
@@ -108,7 +108,7 @@ class BanHang:
 
     # - thao tác từ trang
     def lam(self, q: dict):
-        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "viet": self.viet, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
+        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
         if not viec:
             raise LoiBanHang("Thao tác không đúng.")
         with self.khoa:
@@ -143,6 +143,75 @@ class BanHang:
         threading.Thread(target=self.tach, args=(i,), daemon=True).start()
         self.viet({"id": i})
 
+    # - sản phẩm từ link và ảnh chụp mô tả
+    def link(self, q: dict):
+        """Dán link: lập thẻ mới, máy tự điền tên, thông tin, ảnh; người dùng kiểm tra rồi mới viết lời. Có id thì đọc lại cho thẻ đó."""
+        link = str(q.get("link") or "").strip()[:4000]
+        if "." not in link:
+            raise LoiBanHang("Bạn dán link sản phẩm vào ô trước nhé.")
+        i = str(q.get("id") or "")
+        if i:
+            self.ranh(i)
+        else:
+            if len(self.sp) >= MAX_SP:
+                raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
+            i = str(int(time.time() * 1000))
+            while i in self.sp:
+                i = str(int(i) + 1)
+            (self.nha / i).mkdir(parents=True, exist_ok=True)
+            self.sp[i] = {"luc": time.time(), "ten": "Sản phẩm từ link", "thong_tin": "", "dan": "", "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.nhan_chon(self.sp[i], q)
+        self.sp[i]["link"] = link
+
+        def xong(x, r):
+            x.update(ten=r["ten"] or x["ten"], thong_tin=r["thong_tin"][:TIN_MAX] or x["thong_tin"], note=r.get("note") or "")
+            if not x["anh"]:
+                self.nhan_anh(i, r.get("anh") or [], bo_loi=True)
+        self.chay(i, "link", {"task": "ban_hang_link", "link": link}, xong, "Đã đọc xong link sản phẩm")
+
+    def chup(self, q: dict):
+        """Ảnh chụp màn hình phần mô tả: máy đọc chữ rồi điền vào thông tin sản phẩm."""
+        i, anh = str(q.get("id")), q.get("anh")
+        self.ranh(i)
+        if not isinstance(anh, list) or not anh:
+            raise LoiBanHang("Bạn chọn ảnh chụp phần mô tả trước nhé.")
+        self.tin(q)
+        x = self.lay(i)
+        self.chay(i, "chup", {"task": "ban_hang_chup", "anh": [str(d) for d in anh[:MAX_ANH]], "ten": "" if x["ten"] == "Sản phẩm từ link" else x["ten"], "thong_tin": x["thong_tin"]},
+                  lambda x, r: x.update(ten=r["ten"][:TEN_MAX] or x["ten"], thong_tin=r["thong_tin"][:TIN_MAX], note=r.get("note") or ""), "Đã đọc xong ảnh chụp mô tả của")
+
+    def nhan_anh(self, i: str, anh: list, bo_loi: bool = False):
+        x = self.lay(i)
+        for d in anh[:MAX_ANH - len(x["anh"])]:
+            so = max((int(re.sub(r"\D", "", Path(a["goc"]).stem) or 0) for a in x["anh"]), default=-1)
+            k = x["so_anh"] = max(so, x.get("so_anh", -1)) + 1     # số không dùng lại, để ảnh cũ trong máy người xem không hiện nhầm
+            try:
+                x["anh"].append({"goc": self.ghi_anh(self.nha / i, k, d), "ban": True})
+            except LoiBanHang:
+                if not bo_loi:
+                    raise
+        self.luu(i)
+        threading.Thread(target=self.tach, args=(i,), daemon=True).start()
+
+    def them_anh(self, q: dict):
+        i, anh = str(q.get("id")), q.get("anh")
+        self.ranh(i)
+        if not isinstance(anh, list) or not anh:
+            raise LoiBanHang("Bạn chọn ảnh sản phẩm trước nhé.")
+        if len(self.lay(i)["anh"]) >= MAX_ANH:
+            raise LoiBanHang(f"Tối đa {MAX_ANH} ảnh, bạn bỏ bớt ảnh cũ nhé.")
+        self.nhan_anh(i, anh)
+
+    def bo_anh(self, q: dict):
+        x, k = self.lay(q.get("id")), q.get("k")
+        self.ranh(q["id"])
+        if not isinstance(k, int) or not 0 <= k < len(x["anh"]):
+            raise LoiBanHang("Ảnh này không còn nữa.")
+        if x["anh"][k].get("ban"):
+            raise LoiBanHang("Máy đang tách nền ảnh này, chờ một chút rồi bấm lại nhé.")
+        x["anh"].pop(k)
+        self.luu(str(q["id"]))
+
     @staticmethod
     def ghi_anh(nha: Path, k: int, data) -> str:
         from PIL import Image, ImageOps
@@ -164,8 +233,8 @@ class BanHang:
 
     def tach(self, i: str):
         """Tách nền từng ảnh, chạy ngầm. Không tách được thì video dùng ảnh gốc trong khung bo góc."""
-        for k, a in enumerate(list(self.sp.get(i, {}).get("anh", []))):
-            ra = self.nha / i / f"tach{k}.png"
+        for a in [a for a in self.sp.get(i, {}).get("anh", []) if a.get("ban")]:
+            ra = self.nha / i / f"tach{Path(a['goc']).stem[3:]}.png"
             try:
                 rc = subprocess.run(["nice", "-n", "10", sys.executable, str(HERE / "ban_hang_viet.py"), "--tach", str(self.nha / i / a["goc"]), str(ra)], cwd=HERE, env=self.b.child_env(), timeout=900, capture_output=True, text=True)
                 ok = rc.returncode == 0 and ra.exists()
@@ -263,7 +332,12 @@ class BanHang:
     def viet(self, q: dict):
         i = str(q.get("id"))
         self.ranh(i)
+        self.tin(q)
         x = self.lay(i)
+        if not x["anh"]:
+            raise LoiBanHang("Bạn thêm ít nhất một ảnh chụp rõ sản phẩm nhé.")
+        if len(x["thong_tin"]) < 10:
+            raise LoiBanHang("Chưa có thông tin sản phẩm. Bạn thêm ảnh chụp mô tả hoặc gõ vài dòng công dụng nhé.")
         self.chay(i, "viet", {"task": "ban_hang_viet", "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
 
     def sua(self, q: dict):
@@ -290,6 +364,8 @@ class BanHang:
         i = str(q.get("id"))
         self.luu_loi(q)
         x, b = self.lay(i), self.b
+        if not x["anh"]:
+            raise LoiBanHang("Bạn thêm ít nhất một ảnh chụp rõ sản phẩm nhé.")
         if any(a.get("ban") for a in x["anh"]):
             raise LoiBanHang("Máy đang tách nền ảnh, chờ một chút rồi bấm lại nhé.")
         x["note"] = ""
