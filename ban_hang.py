@@ -1,0 +1,347 @@
+"""Mục Bán hàng trong app: giữ từng sản phẩm (ảnh, thông tin, lời đọc, lựa chọn) và giao việc cho ban_hang_viet.py.
+
+Mỗi sản phẩm một thư mục DATA/ban_hang/<mã>/: tin.json, ảnh gốc và ảnh tách nền, giọng đã đọc (giong/), hình đã chọn cho từng câu (canh.json).
+Các bước: gửi ảnh và thông tin -> AI viết lời -> người dùng duyệt, sửa, nghe thử -> làm video qua hàng chờ chung (chỉ trên VPS) -> sửa hình nếu muốn.
+"""
+import base64
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm"}
+KIEU = {"vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
+NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
+MAX_ANH, MAX_SP = 3, 30
+TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 4000, 600, 3000
+ANH_AI = 3   # số vật tối đa AI được vẽ thêm cho một video
+
+
+class LoiBanHang(Exception):
+    """Lỗi nói thẳng cho người dùng."""
+
+
+def hien(cau: str) -> str:
+    return " ".join(re.sub(r"\s*\{[^{}]*\}", "", cau).split())
+
+
+class BanHang:
+    def __init__(self, bot, data: Path, assets: Path, read, write):
+        self.b, self.nha, self.assets, self.read, self.write = bot, data / "ban_hang", assets, read, write
+        self.khoa = threading.RLock()
+        self.may = threading.Lock()      # chỉ một tiến trình đọc giọng một lúc: hai cái cùng chạy thì VPS hết RAM
+        self.sp = {}
+        for f in sorted(self.nha.glob("*/tin.json")):
+            if x := read(f, None):
+                if x.pop("ban", ""):     # đang viết dở lúc máy tắt
+                    x["note"] = "Máy vừa khởi động lại nên việc đang làm bị dừng, bạn bấm lại nhé."
+                self.sp[f.parent.name] = x
+
+    # - giữ dữ liệu
+    def luu(self, i: str):
+        with self.khoa:
+            if i in self.sp:
+                (self.nha / i).mkdir(parents=True, exist_ok=True)
+                self.write(self.nha / i / "tin.json", self.sp[i])
+
+    def lay(self, i: str) -> dict:
+        x = self.sp.get(str(i))
+        if not x:
+            raise LoiBanHang("Sản phẩm này không còn nữa.")
+        return x
+
+    def dang_lam(self, i: str) -> str:
+        """"cho" nếu đang xếp hàng, "lam" nếu đang làm video."""
+        b = self.b
+        if b.current and b.current.get("ban_hang") == i:
+            return "lam"
+        return "cho" if any(j.get("ban_hang") == i for j in b.queue) else ""
+
+    def xem(self, link) -> list:
+        out = []
+        for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "tieu_de", "da_soat", "note", "ban", "vid")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
+                        "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
+                        "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
+                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={int(bool(a.get('tach')) and not a.get('khung'))}"} for k, a in enumerate(x["anh"])]})
+        return out
+
+    @staticmethod
+    def dau(x: dict) -> str:
+        """Dấu của lời và giọng hiện tại, để biết bản nghe thử hay cảnh cũ còn khớp không."""
+        import hashlib
+
+        return hashlib.sha1(json.dumps([x.get("giong"), x.get("dong")], ensure_ascii=False).encode()).hexdigest()[:10]
+
+    def anh_file(self, ten: str) -> tuple:
+        """(file ảnh nhỏ, kiểu) cho trang."""
+        i, _, k = ten.partition("_")
+        x = self.sp.get(i)
+        if not x or not k.isdecimal() or int(k) >= len(x["anh"]):
+            raise FileNotFoundError
+        a = x["anh"][int(k)]
+        src = self.nha / i / (a["tach"] if a.get("tach") and not a.get("khung") else a["goc"])
+        out = src.with_name(src.stem + "-nho.png")
+        if not out.exists():
+            from PIL import Image
+
+            im = Image.open(src)
+            im = im.convert("RGBA")
+            im.thumbnail((360, 360))
+            im.save(out)
+        return out
+
+    def nhan_chon(self, x: dict, q: dict):
+        b = self.b
+        vb = sys.modules[type(b).__module__]
+        for k, cho in (("giong", vb.AUDIO_VOICES), ("kieu", KIEU), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
+            if isinstance(q.get(k), str) and q[k] in cho:
+                x[k] = q[k]
+        if isinstance(q.get("ve_ai"), bool):
+            x["ve_ai"] = q["ve_ai"]
+
+    # - thao tác từ trang
+    def lam(self, q: dict):
+        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "viet": self.viet, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
+        if not viec:
+            raise LoiBanHang("Thao tác không đúng.")
+        with self.khoa:
+            viec(q)
+
+    def tao(self, q: dict):
+        ten, tin = " ".join(str(q.get("ten") or "").split())[:TEN_MAX], str(q.get("thong_tin") or "").strip()[:TIN_MAX]
+        anh = q.get("anh") if isinstance(q.get("anh"), list) else []
+        if not anh:
+            raise LoiBanHang("Bạn gửi ít nhất một ảnh chụp rõ sản phẩm nhé.")
+        if not ten:
+            raise LoiBanHang("Bạn ghi tên sản phẩm nhé.")
+        if len(tin) < 10:
+            raise LoiBanHang("Bạn ghi vài dòng về sản phẩm: là gì, công dụng, dung tích, ai dùng. AI không đọc được chữ trên ảnh nên chỉ nói những gì bạn ghi.")
+        if len(self.sp) >= MAX_SP:
+            raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
+        i = str(int(time.time() * 1000))
+        while i in self.sp:
+            i = str(int(i) + 1)
+        nha, luu = self.nha / i, []
+        nha.mkdir(parents=True, exist_ok=True)
+        try:
+            for k, d in enumerate(anh[:MAX_ANH]):
+                luu.append({"goc": self.ghi_anh(nha, k, d), "ban": True})
+        except LoiBanHang:
+            shutil.rmtree(nha, ignore_errors=True)
+            raise
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        self.nhan_chon(x, q)
+        self.sp[i] = x
+        self.luu(i)
+        threading.Thread(target=self.tach, args=(i,), daemon=True).start()
+        self.viet({"id": i})
+
+    @staticmethod
+    def ghi_anh(nha: Path, k: int, data) -> str:
+        from PIL import Image, ImageOps
+
+        try:
+            im = ImageOps.exif_transpose(Image.open(io.BytesIO(base64.b64decode(str(data)))))
+            if im.width * im.height > 60_000_000:
+                raise ValueError
+            trong = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
+            im = im.convert("RGBA" if trong else "RGB")
+        except Exception:
+            raise LoiBanHang(f"Không đọc được ảnh thứ {k + 1}, bạn chọn ảnh khác nhé.")
+        if min(im.size) < 200:
+            raise LoiBanHang(f"Ảnh thứ {k + 1} nhỏ quá, lên video sẽ mờ. Bạn chọn ảnh rõ hơn nhé.")
+        im.thumbnail((1600, 1600))
+        ten = f"anh{k}.png" if trong else f"anh{k}.jpg"
+        im.save(nha / ten, **({} if trong else {"quality": 93}))
+        return ten
+
+    def tach(self, i: str):
+        """Tách nền từng ảnh, chạy ngầm. Không tách được thì video dùng ảnh gốc trong khung bo góc."""
+        for k, a in enumerate(list(self.sp.get(i, {}).get("anh", []))):
+            ra = self.nha / i / f"tach{k}.png"
+            try:
+                rc = subprocess.run(["nice", "-n", "10", sys.executable, str(HERE / "ban_hang_viet.py"), "--tach", str(self.nha / i / a["goc"]), str(ra)], cwd=HERE, env=self.b.child_env(), timeout=900, capture_output=True, text=True)
+                ok = rc.returncode == 0 and ra.exists()
+                if not ok:
+                    print("Không tách được nền:", rc.returncode, rc.stderr[-300:], flush=True)
+            except (OSError, subprocess.SubprocessError) as e:
+                print("Không tách được nền:", type(e).__name__, flush=True)
+                ok = False
+            with self.khoa:
+                a.pop("ban", None)
+                a.update({"tach": ra.name} if ok else {"khung": True})
+                self.luu(i)
+
+    def doi_anh(self, q: dict):
+        """Đổi qua lại giữa ảnh đã tách nền và ảnh gốc."""
+        x, k = self.lay(q.get("id")), q.get("k")
+        if not isinstance(k, int) or not 0 <= k < len(x["anh"]) or not x["anh"][k].get("tach"):
+            raise LoiBanHang("Ảnh này không tách nền được nên video dùng ảnh gốc.")
+        x["anh"][k]["khung"] = not x["anh"][k].get("khung")
+        self.luu(str(q["id"]))
+
+    def chon(self, q: dict):
+        self.nhan_chon(self.lay(q.get("id")), q)
+        self.luu(str(q["id"]))
+
+    def tin(self, q: dict):
+        """Sửa thông tin sản phẩm."""
+        x = self.lay(q.get("id"))
+        for k, n in (("ten", TEN_MAX), ("thong_tin", TIN_MAX), ("dan", DAN_MAX)):
+            if isinstance(q.get(k), str) and (q[k].strip() or k == "dan"):
+                x[k] = q[k].strip()[:n]
+        self.luu(str(q["id"]))
+
+    def luu_loi(self, q: dict):
+        """Lời người dùng tự sửa: {phần: nhiều dòng, mỗi dòng một câu}."""
+        x, loi = self.lay(q.get("id")), q.get("loi")
+        self.ranh(q["id"])
+        if not isinstance(loi, dict):
+            return
+        cu, dong = {hien(d["cau"]): d for d in x["dong"]}, []
+        for p in PHAN:
+            for cau in str(loi.get(p) or "")[:LOI_MAX].split("\n"):
+                cau = " ".join(cau.split())[:300]
+                if len(hien(cau)) > 1:
+                    dong.append({"phan": p, "cau": cau, "cam_xuc": cu.get(hien(cau), {}).get("cam_xuc", "normal")})
+        if not dong:
+            raise LoiBanHang("Lời đang trống, bạn ghi ít nhất một câu nhé.")
+        if not any(d["phan"] == "san_pham" for d in dong):
+            raise LoiBanHang("Phần giới thiệu sản phẩm đang trống, cuối video cần ít nhất một câu để hiện ảnh thật.")
+        if dong != x["dong"]:
+            x["dong"] = dong[:40]
+            x["da_soat"] = []
+        self.luu(str(q["id"]))
+
+    def ranh(self, i):
+        x = self.lay(i)
+        if x.get("ban"):
+            raise LoiBanHang("Mục này đang được làm, chờ chút nhé.")
+        if self.dang_lam(str(i)):
+            raise LoiBanHang("Sản phẩm này đang chờ hoặc đang làm video, xong rồi sửa tiếp nhé.")
+
+    def chay(self, i: str, ten: str, task: dict, xong, nhan: str):
+        """Giao một việc cho story_task.py ở luồng riêng. xong(x, res): ghi kết quả. nhan: tin nhắn khi không ai đang mở app."""
+        x = self.lay(i)
+        x["ban"], x["note"] = ten, ""
+        self.luu(i)
+
+        def viec():
+            try:
+                if ten == "nghe":
+                    with self.may:
+                        res = self.b.run_task(task)
+                else:
+                    res = self.b.run_task(task)
+            except Exception as e:
+                res = {"ok": False, "error": type(e).__name__}
+            with self.khoa:
+                if self.sp.get(i) is not x:
+                    return
+                x["ban"] = ""
+                if res.get("ok"):
+                    xong(x, res)
+                else:
+                    x["note"] = f"Chưa làm được: {str(res.get('error') or 'không rõ lý do')[:200]}. Bạn bấm lại nhé."
+                self.luu(i)
+            if not self.b.web.watching():
+                self.b.say(f"{nhan} \"{x['ten']}\". Mở app, mục Bán hàng để xem." if res.get("ok") else f"Bán hàng \"{x['ten']}\": {x['note']}")
+        threading.Thread(target=viec, daemon=True).start()
+
+    def nhan_loi(self, x: dict, r: dict):
+        x.update(dong=r["dong"], tieu_de=r["tieu_de"], da_soat=r.get("da_soat") or [])
+        if "suc_khoe" in r:
+            x["suc_khoe"] = r["suc_khoe"]
+
+    def viet(self, q: dict):
+        i = str(q.get("id"))
+        self.ranh(i)
+        x = self.lay(i)
+        self.chay(i, "viet", {"task": "ban_hang_viet", "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
+
+    def sua(self, q: dict):
+        i, yc = str(q.get("id")), str(q.get("yeu_cau") or "").strip()[:1000]
+        self.luu_loi(q)
+        if not yc:
+            raise LoiBanHang("Bạn ghi điều muốn sửa trước nhé.")
+        x = self.lay(i)
+        self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
+
+    def giong(self, x: dict) -> str:
+        return "kimoanh" if x["giong"] == "auto" else x["giong"]
+
+    def nghe(self, q: dict):
+        i = str(q.get("id"))
+        self.luu_loi(q)
+        x = self.lay(i)
+        if self.b.current:
+            raise LoiBanHang("Máy đang làm một video nên chưa đọc thử được, xong video đó bạn bấm lại nhé.")
+        dau = self.dau(x)
+        self.chay(i, "nghe", {"task": "ban_hang_nghe", "dong": x["dong"], "giong": self.giong(x), "thu_muc": str(self.nha / i)}, lambda x, r: x.update(nghe=dau, dai=r["dai"]), "Đã đọc thử xong lời của")
+
+    def video(self, q: dict, sua: str = "", giu: bool = False):
+        i = str(q.get("id"))
+        self.luu_loi(q)
+        x, b = self.lay(i), self.b
+        if any(a.get("ban") for a in x["anh"]):
+            raise LoiBanHang("Máy đang tách nền ảnh, chờ một chút rồi bấm lại nhé.")
+        x["note"] = ""
+        vb = sys.modules[type(b).__module__]
+        tieu_de = x.get("tieu_de") or x["ten"]
+        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "suc_khoe": bool(x.get("suc_khoe")),
+                "anh": [{"file": str(self.nha / i / (a["goc"] if a.get("khung") or not a.get("tach") else a["tach"])), "khung": bool(a.get("khung") or not a.get("tach"))} for a in x["anh"]], **({"sua": sua} if sua else {}), **({"giu_canh": True} if giu else {})}
+        with b.cv:
+            b.seq += 1
+            b.queue.append({"id": f"b{b.seq}", "at": time.time(), "ban_hang": i, "viec": viec, "text": x["ten"], "opts": {**vb.DEFAULT_OPTS, "music": x["nhac"]}, "new_images": 0, "new_chars": [],
+                            "script": {"title": tieu_de, "ban_hang": {"ten": x["ten"], "thong_tin": x["thong_tin"][:1500]}, "shots": [{"text": hien(d["cau"]), "speaker": "narrator"} for d in x["dong"]]}})
+            b.save()
+            b.cv.notify_all()
+        self.luu(i)
+
+    def hinh(self, q: dict):
+        """Sửa hình của video đã làm: giữ nguyên giọng, chỉ đổi những cảnh được nhắc tới."""
+        i, yc = str(q.get("id")), str(q.get("yeu_cau") or "").strip()[:1000]
+        x = self.lay(i)
+        self.ranh(i)
+        if x.get("lam_xong") != self.dau(x):
+            raise LoiBanHang("Lời hoặc giọng đã đổi so với video cũ, bạn bấm Làm video để dựng bản mới nhé.")
+        self.video({"id": i}, sua=yc, giu=True)
+
+    def bo_note(self, q: dict):
+        self.lay(q.get("id"))["note"] = ""
+        self.luu(str(q["id"]))
+
+    def xoa(self, q: dict):
+        i = str(q.get("id"))
+        self.lay(i)
+        if self.dang_lam(i):
+            raise LoiBanHang("Sản phẩm này đang chờ hoặc đang làm video, bạn dừng video trước nhé.")
+        del self.sp[i]
+        shutil.rmtree(self.nha / i, ignore_errors=True)
+
+    # - vps_bot.py gọi
+    def lenh(self, job: dict, vid: str, tmp: Path, videos: Path) -> list:
+        f = tmp / "viec.json"
+        f.write_text(json.dumps({**job["viec"], "ra": str(videos / f"{vid}.mp4")}, ensure_ascii=False), encoding="utf-8")
+        return [sys.executable, str(HERE / "ban_hang_viet.py"), str(f)]
+
+    def sau(self, job: dict, vid: str, note: str = "", log: str = ""):
+        """Video xong (note trống) hoặc dừng: ghi lên thẻ sản phẩm. Trả về câu để nhắn."""
+        i = job["ban_hang"]
+        with self.khoa:
+            x = self.sp.get(i)
+            if note and (m := re.findall(r"^LOI (.+)$", log, re.M)):
+                note += " Lý do: " + m[-1].strip()[:200]
+            if x:
+                x["note"] = note
+                if not note:
+                    x["vid"], x["lam_xong"] = vid, self.dau({"giong": x["giong"], "dong": job["viec"]["dong"]})
+                self.luu(i)
+        return note

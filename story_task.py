@@ -20,6 +20,7 @@ from pathlib import Path
 
 import anh_bia
 import app
+import ban_hang_viet
 import audio_story
 import doi_thu
 import local_run
@@ -487,23 +488,25 @@ def shorten(text: str, limit: int = 6000) -> str:
     return text if len(text) <= limit else text[:limit // 2] + " (...) " + text[-limit // 2:]
 
 
-def clean_post(data: dict, title: str, ep: int = 0) -> dict:
+def clean_post(data: dict, title: str, ep: int = 0, extra=None) -> dict:
     tags = data.get("hashtags")
     titles = data.get("titles")
     titles = [x for x in map(clean, titles if isinstance(titles, list) else [titles or data.get("title") or ""]) if x]
     out = []
-    for h in (tags if isinstance(tags, list) else str(tags or "").split()) + DEFAULT_TAGS:
+    for h in (tags if isinstance(tags, list) else str(tags or "").split()) + (extra or DEFAULT_TAGS):
         h = "#" + re.sub(r"\W", "", unicodedata.normalize("NFC", str(h)))
         if len(h) > 1 and h.lower() not in [x.lower() for x in out]:
             out.append(h)
     names = [x if not ep or re.search(rf"tập\s+{ep}\b", x, re.I) else f"{x} - Tập {ep}" for x in titles or [clean(title)]]
     name = next((x for x in names if len(x) <= TITLE_MAX), names[0])
-    return {"ok": True, "title": name, "youtube": youtube_line(name, out[:MAX_TAGS]),
+    return {"ok": True, "title": name, "youtube": youtube_line(name, out[:MAX_TAGS], extra),
             "description": str(data.get("description") or "").strip()[:1000], "hashtags": out[:MAX_TAGS]}
 
 
 def post(t: dict) -> dict:
     title = t["script"].get("title") or "Video kể chuyện"
+    if t["script"].get("ban_hang"):
+        return ban_hang_viet.bai_dang(t["script"])
     text = shorten(" ".join(s["text"] for s in t["script"]["shots"]))
     ep = episode(t.get("series"))
     note = f"\nĐây là tập {ep} của truyện nhiều tập: ghi \"Tập {ep}\" trong tiêu đề." if ep else ""
@@ -590,7 +593,7 @@ def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"source": source, "video_words": video_words, "video_pick": video_pick, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete}[task["task"]](task)
+        res = {"source": source, "video_words": video_words, "video_pick": video_pick, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete, "ban_hang_viet": ban_hang_viet.viet, "ban_hang_sua": ban_hang_viet.sua, "ban_hang_nghe": ban_hang_viet.nghe}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:

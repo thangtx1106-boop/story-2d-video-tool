@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 import requests
 
+import ban_hang
 import doi_thu
 import hen_gio
 import loi_chao
@@ -116,7 +117,7 @@ class Web:
         return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "audio_voices": vb.AUDIO_VOICES,
                 "quick": list(giong_that.VIENEU),
                 "samples": {v: self.link(f"/media/giong/{v}") for v in vb.AUDIO_VOICES if (SAMPLES / f"{v}.mp3").exists()}, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
-                "price": vb.IMAGE_PRICE, "modes": doi_thu.MODES,
+                "price": vb.IMAGE_PRICE, "ban_phan": ban_hang.PHAN, "ban_kieu": ban_hang.KIEU, "ban_nguoi": ban_hang.NGUOI, "ban_ve": ban_hang.ANH_AI, "modes": doi_thu.MODES,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
                 "chars": [{"id": c, "name": m["name"], "gender": {"male": "nam", "female": "nữ"}.get(m.get("gender"), ""),
@@ -158,7 +159,7 @@ class Web:
         if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
             post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
         out = {"title": info.get("title") or "Video", "created": info.get("created", 0), "post": post, "sid": info.get("sid"),
-               "script": bool(script), "audio": bool(script.get("audio")), "plan": bool(info.get("plan")),
+               "script": bool(script), "ban": bool(script.get("ban_hang")), "audio": bool(script.get("audio")), "plan": bool(info.get("plan")),
                "times": self.spent(info.get("times"))}
         self.infos[f.stem] = mark, out
         return out
@@ -276,7 +277,7 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j), "plan": self.plan(j), "length": j["opts"]["length"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(),
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link),
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
@@ -311,7 +312,14 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader, "/api/banhang": self.on_ban}[path](q)
+
+    def on_ban(self, q: dict):
+        """Mục Bán hàng, xem ban_hang.py."""
+        try:
+            self.b.ban_hang.lam(q)
+        except ban_hang.LoiBanHang as e:
+            raise Bad(str(e), 409)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -407,6 +415,10 @@ class Web:
                 job = next((j for j in b.queue if str(j.get("id", "")) == str(q.get("id"))), None)
                 if job:
                     b.queue.remove(job)
+                    if job.get("ban_hang"):
+                        b.ban_hang.sau(job, "", "Đã lấy ra khỏi hàng chờ.")
+                        b.save()
+                        return
                     job = {k: v for k, v in job.items() if k not in ("at", "lost")}
                     b.new_draft(**{**job, "stage": "script", "web": True, "note": "Đã lấy ra khỏi hàng chờ."})
             else:
@@ -864,7 +876,7 @@ class Handler(BaseHTTPRequestHandler):
     def media(self, path: str, q: dict):
         if not self.web.valid(path, q.get("k", [""])[0]):
             raise Bad("Link đã hết hạn, bạn mở lại app nhé.", 403)
-        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung|giong)/(\w{1,40})", path)
+        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung|giong|bhanh|bhnghe)/(\w{1,40})", path)
         if not m:
             raise Bad("Không có file này", 404)
         if m[1] == "cover":
@@ -873,8 +885,14 @@ class Handler(BaseHTTPRequestHandler):
             except FileNotFoundError:
                 raise Bad("Không có ảnh bìa", 404)
             return
-        if m[1] == "giong":
-            f = SAMPLES / f"{m[2]}.mp3"
+        if m[1] == "bhanh":
+            try:
+                self.reply(200, self.web.b.ban_hang.anh_file(m[2]).read_bytes(), "image/png", Cache_Control="private, max-age=3600")
+            except (OSError, ValueError):
+                raise Bad("Không có ảnh", 404)
+            return
+        if m[1] in ("giong", "bhnghe"):
+            f = SAMPLES / f"{m[2]}.mp3" if m[1] == "giong" else self.web.b.ban_hang.nha / m[2] / "nghe.mp3"
             try:
                 fh = open(f, "rb")
             except OSError:
@@ -974,7 +992,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.upload(parse_qs(u.query))
                 return
             size = int(self.headers.get("Content-Length") or -1)
-            if not 0 <= size <= (MAX_PHOTO if self.path in ("/api/library", "/api/own") else MAX_BODY):
+            if not 0 <= size <= (3 * MAX_PHOTO if self.path == "/api/banhang" else MAX_PHOTO if self.path in ("/api/library", "/api/own") else MAX_BODY):
                 self.close_connection = True
                 raise Bad("Nội dung quá dài.", 413)
             try:
@@ -992,7 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader", "/api/banhang"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)

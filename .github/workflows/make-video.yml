@@ -29,9 +29,13 @@ on:
         description: "Thử viết lại từ video YouTube: link video, hoặc lời mẫu: mau, mau_gia_dinh, mau_hai (nhiều cái thì cách nhau dấu cách). Chỉ in kịch bản, không làm video"
         required: false
         default: ""
+      thu_ban_hang:
+        description: "Thử mục Bán hàng với AI thật: so (chỉ in lời của vài sản phẩm mẫu) hoặc day_du (thêm giọng, chọn hình, vẽ thêm). Không gửi Telegram"
+        required: false
+        default: ""
 
 concurrency:
-  group: make-video${{ inputs.thu_viet_lai && '-viet-lai' || endsWith(inputs.thu_dai, 'v') && github.run_id || '' }}  # chỉ in chữ nên không phải chờ video
+  group: make-video${{ inputs.thu_ban_hang && github.run_id || inputs.thu_viet_lai && '-viet-lai' || endsWith(inputs.thu_dai, 'v') && github.run_id || '' }}  # chỉ in chữ nên không phải chờ video
   cancel-in-progress: false
 
 jobs:
@@ -75,7 +79,9 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           ASSETS: ${{ github.workspace }}/assets
-        run: python local_run.py
+          TEST_SALE: ${{ inputs.thu_ban_hang }}
+        run: |
+          if [ -n "$TEST_SALE" ]; then pip install -q zerotts==0.1.5 tokenizers==0.22.1 soundfile praat-parselmouth resvg_py==0.6.0; python thu_ban_hang.py "$TEST_SALE"; else python local_run.py; fi
       - name: Lưu kho cho lần sau
         if: always()
         uses: actions/cache/save@v4

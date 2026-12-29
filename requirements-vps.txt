@@ -12,3 +12,5 @@ praat-parselmouth
 soundfile
 skia-python
 yt-dlp[default]
+resvg_py==0.6.0
+onnxruntime
