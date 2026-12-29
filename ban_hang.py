@@ -19,7 +19,7 @@ PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người x
 KIEU = {"vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP = 3, 30
-TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 4000, 600, 3000
+TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
 ANH_AI = 3   # số vật tối đa AI được vẽ thêm cho một video
 
 
@@ -161,13 +161,16 @@ class BanHang:
             (self.nha / i).mkdir(parents=True, exist_ok=True)
             self.sp[i] = {"luc": time.time(), "ten": "Sản phẩm từ link", "thong_tin": "", "dan": "", "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
+        mo_ta = str(q.get("mo_ta") or "").strip()[:TIN_MAX]
         self.sp[i]["link"] = link
+        if mo_ta:
+            self.sp[i]["thong_tin"] = mo_ta      # link hỏng thì mô tả đã dán vẫn còn
 
         def xong(x, r):
             x.update(ten=r["ten"] or x["ten"], thong_tin=r["thong_tin"][:TIN_MAX] or x["thong_tin"], note=r.get("note") or "")
             if not x["anh"]:
                 self.nhan_anh(i, r.get("anh") or [], bo_loi=True)
-        self.chay(i, "link", {"task": "ban_hang_link", "link": link}, xong, "Đã đọc xong link sản phẩm")
+        self.chay(i, "link", {"task": "ban_hang_link", "link": link, "mo_ta": mo_ta}, xong, "Đã đọc xong link sản phẩm")
 
     def chup(self, q: dict):
         """Ảnh chụp màn hình phần mô tả: máy đọc chữ rồi điền vào thông tin sản phẩm."""

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -44,12 +45,19 @@ def main(kieu: str) -> int:
     job = local_run.build_job()
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"], TOPAPI_KEY=job["topapi_key"])
     local_run.use_store()
-    if kieu.startswith("http") or kieu == "link":   # đọc thử một link sản phẩm và một ảnh chụp mô tả tự dựng
+    if kieu.split("|")[0] == "link":   # đọc thử một link sản phẩm và một ảnh chụp mô tả tự dựng
         import doc_link
 
-        r = doc_link.tu_link({"link": LINK if kieu == "link" else kieu})
+        t0 = time.time()
+        r = doc_link.tu_link({"link": LINK, "mo_ta": kieu.partition("|")[2]})
+        print("LINK giây", round(time.time() - t0, 1))
         print("LINK", json.dumps({**r, "anh": [len(a) for a in r.get("anh") or []]}, ensure_ascii=False, indent=1), flush=True)
+        if "|" in kieu:   # có mô tả thì viết luôn lời
+            v = V.viet({**r, "dan": ""})
+            print("LOI", V.dem(v["dong"]), "chữ", *(f"\n[{x['phan']}] {x['cau']}" for x in v["dong"]), "\nđã soát:", v["da_soat"], flush=True)
+        t0 = time.time()
         r = doc_link.tu_anh_chup({"anh": [base64.b64encode(anh_mo_ta()).decode()], "ten": r.get("ten"), "thong_tin": r.get("thong_tin")})
+        print("CHUP giây", round(time.time() - t0, 1))
         print("CHUP", json.dumps(r, ensure_ascii=False, indent=1), flush=True)
         return 0
     for k, sp in enumerate(MAU):

@@ -150,15 +150,17 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
     <details class="card" id="h-new" open><summary style="padding:14px;margin:-14px;color:var(--txt);font-size:16px;font-weight:600">+ Sản phẩm mới</summary>
       <label class="lb" for="h-link" style="margin-top:14px">Có link sản phẩm TikTok Shop? Dán vào đây</label>
       <input id="h-link" maxlength="4000" inputmode="url" autocomplete="off" placeholder="https://vt.tiktok.com/...">
-      <button class="pri act" id="h-read">Đọc link</button>
-      <p class="hint">Máy tự lấy tên, ảnh và thông tin, bạn kiểm tra rồi mới viết lời. Không có link thì điền bên dưới.</p>
+      <label class="lb" for="h-desc">Mô tả sản phẩm (nên có)</label>
+      <textarea id="h-desc" class="s" maxlength="8000" placeholder="Trong TikTok: mở sản phẩm, mục Mô tả, chép tất cả rồi dán nguyên vào đây. Máy tự lọc phần cần dùng."></textarea>
+      <button class="pri act" id="h-read">Lấy thông tin từ link</button>
+      <p class="hint">Máy tự lấy tên và ảnh từ link. Không chép được mô tả thì để trống, bước sau gửi ảnh chụp màn hình cũng được. Không có link thì điền bên dưới.</p>
       <span class="lb" style="margin-top:14px">Ảnh sản phẩm (1 đến 3 ảnh, ảnh đầu là ảnh chính)</span>
       <input type="file" id="h-file" accept="image/*" multiple hidden><div class="chs" id="h-pics"></div>
       <button class="sec" id="h-add" style="width:100%">Chọn ảnh sản phẩm</button>
       <p class="hint">Chụp rõ chai, hộp và nhãn, đủ sáng, không bị tay che. Máy tự tách nền.</p>
       <label class="lb" for="h-name">Tên sản phẩm</label><input id="h-name" maxlength="80" placeholder="VD: Nước xả vải Mây Thơm">
       <label class="lb" for="h-info">Thông tin và công dụng của shop</label>
-      <textarea id="h-info" maxlength="4000" placeholder="VD: chai 1,8 lít, hương oải hương, làm mềm vải, dùng được cho máy giặt cửa trước. Dán nguyên phần mô tả trên shop cũng được."></textarea>
+      <textarea id="h-info" maxlength="8000" placeholder="VD: chai 1,8 lít, hương oải hương, làm mềm vải, dùng được cho máy giặt cửa trước. Dán nguyên phần mô tả trên shop cũng được."></textarea>
       <p class="hint">AI chỉ nói những gì bạn ghi ở đây, không tự bịa công dụng, giá hay lời khen của khách.</p>
       <label class="lb" for="h-tone">Dặn thêm về lời (không bắt buộc)</label><textarea class="s" id="h-tone" maxlength="600" placeholder="VD: nói với mẹ bỉm, giọng vui"></textarea>
       <div id="h-opts"></div>
@@ -541,7 +543,7 @@ function drawNewSale(){
   $("h-opts").replaceChildren(fold("hnew","Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(NEWSP,x=>{Object.assign(NEWSP,x);drawNewSale()}))));
 }
 $("h-read").onclick=()=>{const l=$("h-link").value.trim();if(!l.includes(".")){toast("Bạn dán link sản phẩm vào ô trước nhé.");return $("h-link").focus()}
-  const {giong,kieu,nhac,nguoi,ve_ai}=NEWSP;act("api/banhang",{action:"link",link:l,giong,kieu,nhac,nguoi,ve_ai},()=>{$("h-link").value="";$("h-new").open=false;toast("Đã nhận link, máy đang đọc.")})};
+  const {giong,kieu,nhac,nguoi,ve_ai}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,giong,kieu,nhac,nguoi,ve_ai},()=>{$("h-link").value=$("h-desc").value="";$("h-new").open=false;toast("Đã nhận link, máy đang đọc.")})};
 $("h-add").onclick=()=>$("h-file").click();
 $("h-file").onchange=async e=>{const fs=[...e.target.files];e.target.value="";
   for(const f of fs){if(NEWSP.anh.length>=3){toast("Tối đa 3 ảnh.");break}try{NEWSP.anh.push(await shrinkPic(f))}catch(x){toast(x.message)}}drawNewSale()};
@@ -581,14 +583,14 @@ function saleCard(x){
         h("button",{class:"sec",onclick:()=>ta.value.trim()?go("sua",{loi:loi(),yeu_cau:ta.value},()=>{kept();delete t.sua}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
         h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Lời hiện tại sẽ mất."))go("viet",{},kept)}},"Viết bản khác")))));
   }
-  const it=t.tin=t.tin||{},inp=(k,label,tag)=>{const e=h(tag,{class:tag==="textarea"&&"s","aria-label":label,maxlength:k==="ten"?80:k==="dan"?600:4000,oninput:e=>{it[k]=e.target.value}});e.value=k in it?it[k]:x[k]||"";return [h("span",{class:"lb"},label),e]};
+  const it=t.tin=t.tin||{},inp=(k,label,tag)=>{const e=h(tag,{class:tag==="textarea"&&"s","aria-label":label,maxlength:k==="ten"?80:k==="dan"?600:8000,oninput:e=>{it[k]=e.target.value}});e.value=k in it?it[k]:x[k]||"";if(k==="thong_tin")e.rows=Math.min(14,Math.max(5,e.value.split("\n").reduce((n,s)=>n+Math.ceil((s.length||1)/36),1)));return [h("span",{class:"lb"},label),e]};
   if(!x.dong.length){  // chưa có lời: kiểm tra thông tin trước
     const pick=(label,action,max,more,done)=>{const f=h("input",{type:"file",accept:"image/*",multiple:true,hidden:true,onchange:async e=>{const fs=[...e.target.files].slice(0,max);e.target.value="";
         try{const anh=[];for(const p of fs)anh.push((await shrinkPic(p)).data);if(anh.length)go(action,{anh,...more()},done)}catch(q){toast(q.message)}}});
       return h("div",{},f,h("button",{class:"sec",style:"width:100%",onclick:()=>f.click()},label))};
     c.append(h("div",{class:"g act"},pick("Thêm ảnh chụp mô tả (tối đa 3)","chup",3,()=>it,()=>{t.tin={}}),x.anh.length<3&&pick("Thêm ảnh sản phẩm","them_anh",3-x.anh.length,()=>({}))),
       ...inp("ten","Tên sản phẩm","input"),...inp("thong_tin","Thông tin, công dụng, cách dùng","textarea"),...inp("dan","Dặn thêm về lời (không bắt buộc)","textarea"),
-      h("p",{class:"hint"},"Bạn đọc lại giúp máy: AI chỉ nói những gì ghi ở đây."),
+      h("p",{class:"hint"},"Dán nguyên phần mô tả của shop vào ô thông tin cũng được. Bạn đọc lại giúp máy: AI chỉ nói những gì ghi ở đây."),
       h("button",{class:"pri act",onclick:()=>go("viet",it,()=>{t.tin={}})},"Đúng rồi, viết lời thoại"));
     if(x.link&&!x.thong_tin)c.append(h("button",{class:"sec act",style:"width:100%",onclick:()=>go("link",{link:x.link})},"Đọc lại link"));
   }
