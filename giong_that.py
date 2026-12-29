@@ -21,6 +21,7 @@ OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat"
 VIENEU = {"trucly": "Trúc Ly"}  # giọng của VieNeu, chỉ để kể chuyện
 QUICK = {"trucly"}
 PACE, BREATH = 1.04, 0.16       # tăng tốc và chỗ nghỉ dài nhất trong câu (giây) của các giọng đọc nhanh
+PER_MINUTE = {"trucly": 250, "toi": 165}  # số tiếng mỗi phút của truyện audio đọc bằng giọng này, giọng khác khoảng 200
 OWN_ENV = "GIONG_TOI"           # đường dẫn file giọng của chủ máy (giong_toi.py), có file thì có thêm giọng "toi"
 SR = 48000
 
@@ -31,7 +32,9 @@ EMOTION = {
     "shock": (1.2, 1.8, 1.04, 1.5, 1.2),
     "sad": (0.95, -1.0, 0.91, -1.5, 1.5),
 }
-LIFT = {"kimoanh": 1.2, "maichi": 1.15, "hamy": 1.15}  # giọng nữ đọc đều hơn giọng nam nên tăng trầm bổng thêm
+LIFT = {"kimoanh": 1.2, "maichi": 1.15, "hamy": 1.15, "toi": 1.2}  # giọng nữ đọc đều hơn giọng nam nên tăng trầm bổng thêm
+# Bản thu của chủ máy hơi khàn và tối tiếng: bớt ù, thêm độ rõ (cùng với smooth())
+CLEAR = "highpass=f=75,equalizer=f=280:t=q:w=1:g=-2.5,equalizer=f=3200:t=q:w=0.8:g=5,treble=g=3:f=7000,deesser=i=0.3,"
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -205,13 +208,33 @@ def express(x, voice: str, emotion: str):
     return x.astype("float32")
 
 
+def smooth(x):
+    """Dựng lại giọng với cao độ trơn và cao hơn nửa cung (một phím đàn): bớt rung, bớt khàn."""
+    import numpy as np
+    import parselmouth
+    from parselmouth.praat import call
+
+    man = call(parselmouth.Sound(x.astype("float64"), SR), "To Manipulation", 0.01, 65, 350)
+    tier = call(man, "Extract pitch tier")
+    n = call(tier, "Get number of points")
+    if n < 5:
+        return x
+    at = np.array([call(tier, "Get time from index", i) for i in range(1, n + 1)])
+    hz = np.array([call(tier, "Get value at index", i) for i in range(1, n + 1)])
+    new = call("Create PitchTier", "p", 0, len(x) / SR)
+    for t in at:
+        call(new, "Add point", t, float(np.median(hz[np.abs(at - t) <= 0.025])) * 2 ** (1 / 12))
+    call([new, man], "Replace pitch tier")
+    return call(man, "Get resynthesis (overlap-add)").values[0].astype("float32")
+
+
 def speak(tts, text: str, voice: str, emotion: str):
     """Đọc một câu. Máy thỉnh thoảng đọc cụt hoặc lan man: thấy dài ngắn bất thường thì đọc lại."""
     import numpy as np
 
     if voice in VIENEU:  # có bộ đổi số, ngày giờ thành chữ riêng
         say = re.sub(r"\s+", " ", re.sub(r"[\"“”«»*_#()\[\]]", " ", text)).strip()
-        read, want = lambda: tts.infer(say, voice=VIENEU[voice]), 0.19 * syllables(spoken(text)) + 0.2
+        read, want = lambda: tts.infer(say, voice=VIENEU[voice]), (0.25 if voice == "toi" else 0.19) * syllables(spoken(text)) + 0.2
     else:
         say = spoken(text)
         read, want = lambda: tts.synthesize(say, voice=voice), 0.23 * syllables(say) + 0.25
@@ -226,7 +249,8 @@ def speak(tts, text: str, voice: str, emotion: str):
             break
     if off >= 0.55:
         print(f"Câu đọc dài ngắn lạ (lệch {off:.1f}): {text[:60]}", flush=True)
-    return express(best, voice, emotion)
+    out = express(best, voice, emotion)
+    return smooth(out) if voice == "toi" else out
 
 
 def cast_voices(story: dict, narrator: str) -> dict:
@@ -339,7 +363,7 @@ def main(task: str, before: int = 0, total: int = 0):
     def one(x):
         wav = x["out"] + ".wav"
         sf.write(wav, speak(tts, x["text"], x["voice"], x["emotion"]), SR)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (f"atempo={PACE}," if x["voice"] in QUICK else "") + "alimiter=limit=0.95:level=0",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (f"atempo={PACE}," if x["voice"] in QUICK else CLEAR if x["voice"] == "toi" else "") + "alimiter=limit=0.95:level=0",
                         "-ar", "44100", "-b:a", "160k", x["out"]], check=True)
         os.remove(wav)
         done.append(1)
