@@ -5,3 +5,4 @@ __pycache__/
 *.mp3
 !tieng/*.mp3
 !giong-mau/*.mp3
+giong_toi*.json

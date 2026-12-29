@@ -18,8 +18,10 @@ VOICES = {"kimoanh": ("Kim Oanh", "female"), "maichi": ("Mai Chi", "female"), "h
           "trucly": ("Trúc Ly", "female"),
           "quangminh": ("Quang Minh", "male"), "huuduc": ("Hữu Đức", "male"), "giahuy": ("Gia Huy", "male"), "tiendat": ("Tiến Đạt", "male")}
 OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat", "huuduc")}  # cho nhân vật trong truyện
-VIENEU = {"trucly": "Trúc Ly"}  # giọng của VieNeu, chỉ để kể chuyện: đọc nhanh, nghỉ ngắn
-PACE, BREATH = 1.04, 0.16       # tăng tốc và chỗ nghỉ dài nhất trong câu (giây) của các giọng này
+VIENEU = {"trucly": "Trúc Ly"}  # giọng của VieNeu, chỉ để kể chuyện
+QUICK = {"trucly"}
+PACE, BREATH = 1.04, 0.16       # tăng tốc và chỗ nghỉ dài nhất trong câu (giây) của các giọng đọc nhanh
+OWN_ENV = "GIONG_TOI"           # đường dẫn file giọng của chủ máy (giong_toi.py), có file thì có thêm giọng "toi"
 SR = 48000
 
 # Nhấn nhá thêm vào giọng đọc: (độ trầm bổng, nâng/hạ giọng theo nửa cung, tốc độ, to nhỏ dB, kéo dài chỗ ngắt)
@@ -43,6 +45,20 @@ SAID = {"cuoi": r"(?:ha|há|hi|hí|hê|he)(?:[\s,.\-]*(?:ha|há|hả|hi|hí|hê|
         "tho": r"(?:haiz+|hầy+|hazz+)"}
 NOT = r"(?:không|chẳng|chả|đừng|chưa|nín|ngừng|thôi|muốn|suýt|nhịn|dám|được)(?:\s+\w+)?\s*$"
 MEN, WOMEN = ("anh", "ông", "bố", "cha", "chú", "cậu", "hắn", "chồng", "thằng", "gã"), ("cô", "chị", "mẹ", "má", "bà", "dì", "vợ", "nàng", "con bé")
+
+
+def use_own():
+    VOICES.pop("toi", None)
+    VIENEU.pop("toi", None)
+    path = os.environ.get(OWN_ENV)
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            own = json.load(f)
+        VOICES["toi"] = ("của tôi", own["gioi"])
+        VIENEU["toi"] = own  # lúc đọc mới đổi thành mảng số, xem main()
+
+
+use_own()
 
 
 def human_sound(text: str, speaker: str, characters: list, narrator: str):
@@ -152,7 +168,7 @@ def express(x, voice: str, emotion: str):
 
     wide, up, speed, db, rest = EMOTION.get(emotion, EMOTION["normal"])
     wide *= LIFT.get(voice, 1.0)
-    quick = voice in VIENEU
+    quick = voice in QUICK
     if quick:
         speed = (1 + speed) / 2  # buồn thì chỉ chậm lại một nửa, giữ nhịp nhanh của cả truyện
     x = np.asarray(x, "float64")
@@ -294,6 +310,7 @@ def read_story(story: dict, narrator: str, workdir: str) -> list:
 def main(task: str, before: int = 0, total: int = 0):
     from concurrent.futures import ThreadPoolExecutor
 
+    import numpy as np
     import soundfile as sf
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
@@ -309,6 +326,9 @@ def main(task: str, before: int = 0, total: int = 0):
         from vieneu import Vieneu
         each, workers = min(cores, 8), 1
         tts = Vieneu(backend="onnx", threads=each)
+        if "toi" in VIENEU:
+            own = VIENEU["toi"]
+            VIENEU["toi"] = {"speaker_emb": np.array(own["emb"], "float32"), "codes": np.array(own["codes"], "int64")}
     else:
         from zerotts import ZeroTTS
         workers = max(1, cores // each)
@@ -319,7 +339,7 @@ def main(task: str, before: int = 0, total: int = 0):
     def one(x):
         wav = x["out"] + ".wav"
         sf.write(wav, speak(tts, x["text"], x["voice"], x["emotion"]), SR)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (f"atempo={PACE}," if x["voice"] in VIENEU else "") + "alimiter=limit=0.95:level=0",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (f"atempo={PACE}," if x["voice"] in QUICK else "") + "alimiter=limit=0.95:level=0",
                         "-ar", "44100", "-b:a", "160k", x["out"]], check=True)
         os.remove(wav)
         done.append(1)
