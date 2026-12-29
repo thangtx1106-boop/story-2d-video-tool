@@ -520,7 +520,7 @@ function draftCard(d){
 }
 
 // --- mục Bán hàng: ảnh và thông tin sản phẩm -> lời đọc -> video hoạt hình, cuối clip là ảnh thật
-const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"vien",nhac:"auto",nguoi:"nu",ve_ai:false};
+const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"auto",nguoi:"nu",ve_ai:false};
 let saleSeen=false;
 const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {phần: chữ}, sua, hinh, tin}}
 async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ

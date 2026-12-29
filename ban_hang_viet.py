@@ -26,9 +26,9 @@ VIET = """Bạn viết lời đọc cho video bán hàng dọc 40 giây có nhâ
 KHUNG BẮT BUỘC, đúng thứ tự, mỗi câu gắn một "phan":
 1. "mo" (1-2 câu): một câu hỏi gây tò mò về chuyện khó chịu hằng ngày mà ai cũng gặp, tốt nhất là nghịch lý (đã làm đúng mà vẫn bị). KHÔNG nhắc sản phẩm.
 2. "lat" (1 câu): nói đó không phải lỗi của người xem.
-3. "nguyen_nhan" (3-5 câu): thủ phạm thật là gì, nó làm gì, vì sao cách thường làm không ăn thua. Dùng vật cụ thể vẽ được thành hình (vi khuẩn, bụi, sợi tóc, dạ dày, dầu mỡ...).
-4. "cach" (2-4 câu): mẹo làm được ngay, có ích kể cả khi không mua gì.
-5. "san_pham" (2-3 câu, tối đa 40 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu, nêu một hai điểm CÓ TRONG THÔNG TIN SHOP ĐƯA, câu cuối mời nhẹ nhàng kiểu "xem kỹ nhãn rồi bấm giỏ hàng nha".
+3. "nguyen_nhan" (3-4 câu): thủ phạm thật là gì, nó làm gì, vì sao cách thường làm không ăn thua. Dùng vật cụ thể vẽ được thành hình (vi khuẩn, bụi, sợi tóc, dạ dày, dầu mỡ...).
+4. "cach" (2-3 câu): mẹo làm được ngay, có ích kể cả khi không mua gì.
+5. "san_pham" (4-5 câu, 40 đến 58 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu. Mỗi câu sau nói một điều nhìn thấy được mà sản phẩm làm, nối với nguyên nhân ở trên, và phải CÓ TRONG THÔNG TIN SHOP ĐƯA; shop đưa ít thì viết 2-3 câu thôi. Câu cuối mời nhẹ nhàng kiểu "xem kỹ nhãn rồi bấm giỏ hàng nha".
 
 CÁCH VIẾT
 - Tổng cộng 110 đến 135 chữ (đếm từng tiếng). Mỗi câu 5 đến 13 chữ, câu ngắn, động từ mạnh, vật cụ thể. Không gạch đầu dòng, không emoji.
@@ -157,7 +157,20 @@ def _ds(d, k) -> str:
     return "; ".join(f"{a} ({v[k]})" for a, v in d.items())
 
 
-def prompt_canh(ve_ai: bool) -> str:
+MEM = """
+KIỂU VIDEO NÀY: mỗi cảnh là một màn diễn nhỏ, hình đổi trạng thái ĐÚNG LÚC đọc tới chữ. Thêm các quyền sau:
+- Trong "hinh", hình đầu tiên là vật chính đứng giữa. Các hình sau kéo tới quanh nó, mỗi hình một "luc": câu "cà phê, trà sữa, thuốc lá" thì cái răng ở giữa, ly_ca_phe, tra_sua, thuoc_la lần lượt hiện ra. Câu liệt kê thì phải làm vậy.
+- "ban" trên vật chính: "o_dan" (ố, bẩn dần khi đang đọc: hợp cảnh nguyên nhân), "ban_san" (bẩn sẵn: hợp cảnh mở đầu, cảnh cách thường làm không ăn thua), "sach_dan" (đang bẩn thì sạch bóng khi đọc tới cụm chữ "doi": hợp cảnh cách xử lý, cảnh sản phẩm phát huy tác dụng). Dùng được cho mọi vật: răng, áo, sàn, chảo, da... Cả video có 3 đến 6 cảnh dùng "ban", và phải có đủ trước (bẩn) lẫn sau (sạch) nếu câu chuyện là làm sạch, làm sáng.
+- "vong_do": true để vẽ vòng đỏ khoanh vật chính, dùng 1 lần ở cảnh mở đầu.
+- Chuyện về răng miệng: cảnh 1 là {"loai": "nu_cuoi", "ban": "ban_san", "vong_do": true}; cảnh kết quả là {"loai": "nu_cuoi", "ban": "sach_dan", "doi": "..."}; nu_cuoi không dùng quá 3 lần. Chuyện khác thì không dùng nu_cuoi.
+- ban_chai đứng thứ hai thì tự chà lên vật chính, có bọt.
+- Nhãn kieu "xanh_la" tự có dấu đúng, "do" tự có dấu sai: chỉ dùng cho điều đúng và điều sai. Còn lại dùng "vang", "trang", "toi".
+- Các đoạn [ẢNH THẬT] ở giữa (không phải đoạn đầu và đoạn cuối của chúng) chọn thêm "sp": "canh_vat" (sản phẩm đứng cạnh MỘT hình ở "hinh"), "dien" (hình ở "hinh" diễn giữa khung, sản phẩm nhỏ ở góc), "nhieu" (sáu sản phẩm xếp hàng), "can_canh" (sản phẩm thật to). Đoạn nói sản phẩm làm được gì thì dùng "canh_vat" hoặc "dien" với hình có "ban": "sach_dan", hoặc giot_khien, khien, la_cay. Chỉ diễn công dụng CÓ trong lời.
+- Màu nền đổi theo chuyện: nguyên nhân dùng tông ấm hoặc tối (cam, vang, den_roi), cách xử lý dùng tông mát (xanh_duong, ngoc), sản phẩm dùng tông gần màu bao bì.
+"""
+
+
+def prompt_canh(ve_ai: bool, kieu: str = "") -> str:
     return f"""Bạn là đạo diễn hoạt hình cho video bán hàng dọc. Lời đọc đã được chia thành các đoạn đánh số, mỗi đoạn là MỘT cảnh dài 1,3 đến 4 giây. Với mỗi đoạn, chọn hình diễn đúng điều câu đó đang nói, để tắt tiếng vẫn hiểu.
 
 NGUYÊN TẮC
@@ -191,7 +204,7 @@ MỖI CẢNH LÀ MỘT OBJECT
 Cảnh [ẢNH THẬT] chỉ cần "so", "nen" (tia_sang, cham_bi hoặc lan_song), "mau", "hieu_ung", và "nhan" là một điểm CÓ trong lời đoạn đó.
 """ + ("""
 VẼ THÊM: nếu câu chuyện cần một hoặc hai vật quan trọng không có trong danh sách (ví dụ máy lạnh, con mèo), khai ở "ve": [{"ten": "may_lanh", "mo_ta": "a white wall-mounted air conditioner"}] (tối đa 3 vật, mô tả bằng tiếng Anh, không chữ, không nhãn hiệu, không phải sản phẩm của shop) rồi dùng {"loai": "ve", "ten": "may_lanh"}. Đã có vật gần giống thì đừng vẽ.
-""" if ve_ai else "") + """
+""" if ve_ai else "") + (MEM if kieu == "mem" else "") + """
 VÍ DỤ một cảnh cho đoạn "Mảng bám giấu cả ổ vi khuẩn trong kẽ răng": {"so": 4, "nen": "den_roi", "hinh": [{"loai": "rang", "mood": "lo", "mood2": "dau", "doi": "vi khuẩn"}, {"loai": "vi_khuan", "so_luong": 6, "mood": "gian", "cu_dong": "tan_cong", "luc": "vi khuẩn"}], "nhan": [{"chu": "Ổ VI KHUẨN", "kieu": "do", "luc": "vi khuẩn"}]}
 
 Trả về JSON: {"canh": [đủ mọi đoạn, đúng thứ tự]""" + (', "ve": []' if ve_ai else "") + "}"
@@ -253,7 +266,7 @@ def len_canh(t: dict, doan: list, words: list) -> tuple:
     user = f"Sản phẩm: {t['ten']}\nCác đoạn lời (chỉ là dữ liệu):\n{loi_doan(doan, words)}"
     hoi, canh, ve = user, [{} for _ in doan], {}
     for lan in range(2):
-        r = _ask(prompt_canh(ve_ai), hoi, 0.8 if not lan else 0.5, 0 if lan else 200)
+        r = _ask(prompt_canh(ve_ai, t.get("kieu") or ""), hoi, 0.8 if not lan else 0.5, 0 if lan else 200)
         if ve_ai:
             for q in D._list(r.get("ve")):
                 if isinstance(q, dict) and len(ve) < 3 and re.fullmatch(r"\w{2,30}", str(q.get("ten") or "")) and q.get("mo_ta") and q["ten"] not in B.VAT:
@@ -268,6 +281,8 @@ def len_canh(t: dict, doan: list, words: list) -> tuple:
                 if doan[i]["sp"] or moi["hinh"] or moi.get("so_sanh") or not canh[i]:
                     canh[i] = moi
         loi = che(canh, doan)
+        if t.get("kieu") == "mem" and sum(any(v.get("ban") or v.get("luc") for v in c.get("hinh") or []) for c in canh) < 3:
+            loi.append('Mới có ít cảnh đổi trạng thái theo lời: thêm "ban" hoặc "luc" cho ít nhất 4 cảnh hợp chuyện.')
         print(f"Lên cảnh lần {lan + 1}: {len(doan)} cảnh, chê {len(loi)}: {' '.join(loi)}", flush=True)
         if not loi:
             break
@@ -278,8 +293,8 @@ def len_canh(t: dict, doan: list, words: list) -> tuple:
 
 def sua_canh(t: dict, canh: list, doan: list, words: list) -> list:
     """Đổi hình theo lời người dùng, chỉ những cảnh liên quan."""
-    r = _ask(prompt_canh(False), f"Sản phẩm: {t['ten']}\nCác đoạn lời:\n{loi_doan(doan, words)}\nCảnh hiện tại:\n" + json.dumps({"canh": [{"so": i + 1, **c} for i, c in enumerate(canh)]}, ensure_ascii=False)
-             + f"\nNgười dùng xem video xong và muốn sửa: \"{t['sua']}\"\n(Giây họ nói tính theo mốc trong ngoặc vuông.) Với cảnh [ẢNH THẬT], muốn sản phẩm to hơn thì đặt \"sp\": \"can_canh\", muốn đứng trên bục thì \"sp\": \"ra_mat\". "
+    r = _ask(prompt_canh(False, t.get("kieu") or ""), f"Sản phẩm: {t['ten']}\nCác đoạn lời:\n{loi_doan(doan, words)}\nCảnh hiện tại:\n" + json.dumps({"canh": [{"so": i + 1, **c} for i, c in enumerate(canh)]}, ensure_ascii=False)
+             + f"\nNgười dùng xem video xong và muốn sửa: \"{t['sua']}\"\n(Giây họ nói tính theo mốc trong ngoặc vuông.) Với cảnh [ẢNH THẬT], muốn sản phẩm to hơn thì đặt \"sp\": \"can_canh\", muốn đứng trên bục thì \"sp\": \"ra_mat\", muốn nhiều sản phẩm thì \"sp\": \"nhieu\". "
              'Trả về JSON {"canh": [chỉ những cảnh phải đổi, mỗi cảnh viết lại trọn vẹn kèm "so"], "khong_lam_duoc": "nếu yêu cầu nằm ngoài khả năng thì nói ngắn gọn tiếng Việt, không thì để trống"}.', 0.4)
     ve = {v["ten"] for c in canh for v in c.get("hinh") or [] if v["loai"] == "ve"}
     doi, canh = [], [dict(c) for c in canh]
@@ -290,7 +305,7 @@ def sua_canh(t: dict, canh: list, doan: list, words: list) -> list:
             continue
         if 0 <= i < len(canh):
             moi = D.sach_canh(q, ve)
-            if doan[i]["sp"] and i < len(canh) - 1 and q.get("sp") in ("can_canh", "ra_mat"):
+            if doan[i]["sp"] and i < len(canh) - 1 and q.get("sp") in D.SP:
                 moi["sp_chon"] = q["sp"]
             if (doan[i]["sp"] or moi["hinh"] or moi.get("so_sanh")) and moi != canh[i]:
                 canh[i] = moi
@@ -547,14 +562,20 @@ def noi_loi(dong: list, tieng: list, out: str) -> tuple:
     return words, [round(e, 2) for e in app.audio_envelope(out)], len(y) / sr
 
 
-def xep_san_pham(canh: list, doan: list, so_anh: int):
+def xep_san_pham(canh: list, doan: list, so_anh: int, mem: bool = False):
     """Các cảnh cuối: ra mắt trên bục, cận cảnh, rồi người chỉ vào ảnh thật và mời bấm giỏ hàng."""
     sp = [i for i, d in enumerate(doan) if d["sp"]]
     for k, i in enumerate(sp):
         c = canh[i]
         c.pop("so_sanh", None)
-        c["hinh"] = []
-        c["sp"] = "keu_goi" if k == len(sp) - 1 and k else c.get("sp_chon") or ("ra_mat" if k == 0 else "can_canh" if k % 2 else "ra_mat")
+        giua = 0 < k < len(sp) - 1
+        if giua and c.get("sp_chon") in ("canh_vat", "dien") and c.get("hinh"):
+            c["hinh"] = c["hinh"][:1 if c["sp_chon"] == "canh_vat" else 3]
+        else:
+            c["hinh"] = []
+            if c.get("sp_chon") in ("canh_vat", "dien") or mem and not giua:
+                c.pop("sp_chon", None)
+        c["sp"] = "keu_goi" if k == len(sp) - 1 and k else c.get("sp_chon") or ("ra_mat" if k == 0 else "can_canh" if k % 2 else "nhieu" if mem else "ra_mat")
         c["anh"] = 0 if c["sp"] == "keu_goi" or not k else k % so_anh
         if c["sp"] == "keu_goi":
             c["nhan"] = []
@@ -622,13 +643,13 @@ def lam(viec: dict) -> dict:
                 c.pop("so_sanh")
         (nha / "canh.json").write_text(json.dumps({"dau_van": dau_van, "canh": canh, "ve": ve}, ensure_ascii=False), encoding="utf-8")
         canh = json.loads(json.dumps(canh))
-        xep_san_pham(canh, doan, len(viec["anh"]))
+        xep_san_pham(canh, doan, len(viec["anh"]), viec.get("kieu") == "mem")
         for i, (c, d) in enumerate(zip(canh, doan)):
             c.update(tu=d["tu"], den=d["den"], tu_giay=0 if not i else max(0, words[d["tu"]]["start"] - .06))
         for i, c in enumerate(canh):
             c["den_giay"] = canh[i + 1]["tu_giay"] if i + 1 < len(canh) else dai
         D.hoan_thien(canh)
-        plan = {"canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "vien", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
+        plan = {"canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS}
         moc = [c["den_giay"] * D.FPS for c in canh]
         print(f"TIENDO đang dựng hình 0/{len(canh)}", flush=True)

@@ -16,12 +16,15 @@ import unicodedata
 from pathlib import Path
 
 import ban_hang_hinh as B
+import ban_hang_mem as M
 
 W, H, FPS = 1080, 1920, 25
 XT = .28          # giây chuyển cảnh
 sin, pi = math.sin, math.pi
 CU_DONG = {"": "", "lac": "lắc lư", "nhay": "nhảy tưng tưng", "rung": "rung bần bật", "bay_vao": "bay từ ngoài vào", "roi": "rơi từ trên xuống", "phong_to": "to dần lên", "xoay": "xoay tròn", "troi": "trôi lơ lửng", "tan_cong": "lao vào hình chính"}
 CHUYEN = ("cat", "truot", "tron", "quet")
+BAN = {"o_dan": "bẩn, ố dần trong lúc đọc", "sach_dan": "đang bẩn rồi sạch bóng khi đọc tới cụm chữ doi", "ban_san": "bẩn, ố sẵn suốt cảnh"}
+SP = ("ra_mat", "can_canh", "nhieu", "canh_vat", "dien")
 BO_PHAN = {"mieng": (0, 92, 118), "mui": (0, 46, 96), "mat": (0, 14, 170), "tran": (0, -84, 130), "toc": (0, -176, 170), "co": (0, 214, 130), "bung": (0, 560, 190), "nach": (190, 420, 130)}
 
 
@@ -70,6 +73,10 @@ def sach_vat(x, ve=()) -> dict:
         out["cu_dong"] = x["cu_dong"]
     if x.get("co") in ("nho", "vua", "to"):
         out["co"] = x["co"]
+    if x.get("ban") in BAN and out["loai"] != "nguoi":
+        out["ban"] = x["ban"]
+    if x.get("vong_do") is True and out["loai"] != "nguoi":
+        out["vong_do"] = True
     for k in ("luc", "doi", "het"):
         if x.get(k):
             out[k] = str(x[k])[:60]
@@ -110,6 +117,8 @@ def sach_canh(x, ve=()) -> dict:
     if len(ss) == 2 and all(sach_vat(q.get("hinh"), ve) for q in ss):
         out["so_sanh"] = [{"dung": bool(q.get("dung")), "chu": _chu(q.get("chu"), 22), "hinh": sach_vat(q.get("hinh"), ve)} for q in ss]
     out["rung"] = x.get("rung") is True
+    if x.get("sp") in SP:
+        out["sp_chon"] = x["sp"]
     return out
 
 
@@ -200,6 +209,8 @@ def bo_cuc(c: dict, i: int) -> list:
         if len(vat) == 1:
             return out + [(v0, 540, 1000, 200, 3)]
         return out + [(v, 540 + k * 345, y, 300, 0) for v, k, y in zip(vat[:3], (-1, 1, 1), (640, 640, 1180))]
+    if B.But.mem and (q := _bo_cuc_mem(vat)):
+        return q
     chinh, dan = [v for v in vat if not v.get("so_luong")], [v for v in vat if v.get("so_luong")]
     if dan and not chinh:
         return [(dan[0], 540, 890, 300 if dan[0]["so_luong"] < 5 else 240, 4)] + [(v, 540, 890, 170, 3) for v in dan[1:2]]
@@ -215,6 +226,23 @@ def bo_cuc(c: dict, i: int) -> list:
     if chinh[1]["loai"] == "mui_ten":
         return [(chinh[0], 240, 890, 370, 0), (chinh[1], 540, 890, 180, 0), (chinh[2], 840, 890, 370, 0)]
     return [(chinh[0], 540, 610, 370, 0), (chinh[1], 285, 1080, 390, 0), (chinh[2], 795, 1080, 390, 0)] + ([(chinh[3], 540, 880, 220, 1)] if len(chinh) > 3 else [])
+
+
+def _bo_cuc_mem(vat: list) -> list:
+    """Kiểu mềm: một vật chính ở giữa, các vật khác kéo tới đứng quanh nó; bàn chải thì chà ngay trên vật chính."""
+    if any(v.get("so_luong") for v in vat) or vat[0]["loai"] in ("ban_chai", "mui_ten"):
+        return []
+    c, phu = vat[0], vat[1:]
+    if c["loai"] == "nu_cuoi":
+        return [(c, 540, 960, 1920, 5)] + [(v, 560, 1190, 620, 6) for v in phu if v["loai"] == "ban_chai"][:1]
+    if not phu or any(v["loai"] in ("mui_ten", "dau_dung", "dau_sai", "cham_hoi", "cham_than", "tia_set") for v in phu):
+        return []
+    if len(phu) == 1 and phu[0]["loai"] != "ban_chai" and c.get("ban") != "o_dan":
+        return [(c, 300, 940, 500, 0), (phu[0], 780, 940, 480, 0)]
+    out, cho = [(c, 540, 980, 640, 0)], [(200, 690, 390, 1), (880, 690, 390, 1), (226, 1310, 340, 1)]
+    for v in phu:
+        out.append((v, 590, 800, 480, 6) if v["loai"] == "ban_chai" else (v, *cho.pop(0)))
+    return out
 
 
 def nay(k: float) -> float:
@@ -245,7 +273,8 @@ class Canh:
         self.sk = []           # tiếng động: (giây, loại)
         self.dien = []
         dai = self.cuoi - self.dau
-        for k, (v, x, y, khung, phu) in enumerate(bo_cuc(c, i) if c.get("hinh") else []):
+        cho = [] if not c.get("hinh") else [(c["hinh"][0], 795, 930, 470, 0)] if c.get("sp") == "canh_vat" else bo_cuc(c, i)
+        for k, (v, x, y, khung, phu) in enumerate(cho):
             vao = max(self.dau, luc(v["luc"], self.dau + .12) - .08) if v.get("luc") else self.dau + k * min(.3, dai * .12)
             vao = min(vao, self.cuoi - .7) if dai > .8 else self.dau
             if k == 0:
@@ -295,7 +324,29 @@ class Canh:
             s = 1 + .16 * em((t - vao) / 2.4)
         return dx, dy, r, s
 
+    def _ban(self, d, t):
+        """Mức ố bẩn của một hình lúc t."""
+        k, dai = d["v"].get("ban"), self.cuoi - self.dau
+        if k == "o_dan":
+            return min(1, max(0, (t - self.dau - .25) / max(.5, dai * .8)))
+        if k == "sach_dan":
+            return 1 - em((t - d["doi"]) / .9)
+        return 1 if k else 0
+
     def _mot(self, d, t, talk):
+        B.But.ban = self._ban(d, t)
+        B.But.nhan = em((t - d["doi"]) / .7) if d["v"]["loai"] == "banh_mau" else 0
+        out = self._mot0(d, t, talk)
+        B.But.ban = B.But.nhan = 0
+        if out and d["v"].get("vong_do"):
+            to = d["v"]["loai"] == "nu_cuoi"
+            k = em((t - max(d["vao"], self.dau) - .35) / .55)
+            out += B.g(M.vong(350 if to else d["khung"] * .5, 200 if to else d["khung"] * .46, k, t), d["x"], d["y"] + (245 if to else 0))
+        if out and d["v"].get("ban") == "sach_dan" and t > d["doi"] + .3 and d["v"]["loai"] != "nu_cuoi":
+            out += B.g(B.lap_lanh(t, 300, 7), d["x"], d["y"], em((t - d["doi"] - .3) / .3))
+        return out
+
+    def _mot0(self, d, t, talk):
         v, x, y, khung = d["v"], d["x"], d["y"], d["khung"]
         qua = t - d["vao"]
         if qua < 0:
@@ -309,6 +360,11 @@ class Canh:
             out = B.g(self._nguoi(d, t, talk), x + dx, y + abs(dy) * .5 + vao_y, khung * s, r * .5)
         else:
             f, w, h = _vat(v, self.kho["ve"])
+            if d["phu"] == 5:    # gương mặt cận cảnh phủ kín khung
+                return B.g(f(v.get("mood", ""), t, talk), x, y, 1.04 + .05 * em((t - self.dau) / 3))
+            if d["phu"] == 6:    # bàn chải chà trên vật chính, có bọt
+                qua = em(qua / .3)
+                return B.g(M.bot(t, 230, 22, "#efe6ff" if v.get("mau") else "#ffffff"), x - 40, y, qua) + B.g(f("", t, 0), x + 130 + (1 - qua) * 500 + sin(t * 9) * 46, y - 10, khung / w)
             s = min(khung / w, khung / h) * CO.get(v.get("co", "to"), 1) * (1.12 if w > h * 1.9 else 1)
             mood = v.get("mood", "") if t < d["doi"] or not v.get("mood2") else v["mood2"]
             f0 = lambda m, tt, tk: f(m, tt, tk if v.get("thoai") else 0) + (cam(w, h) if v.get("cam") else "")  # noqa: E731
@@ -376,11 +432,27 @@ class Canh:
             out += B.g(s, 285 + k * 510, 880, .97 * nay(.35 + qua / .35) if qua > 0 else 0, -1.5 + k * 3)
         return out
 
+    def phong(self, t) -> float:
+        """Máy quay tiến hoặc lùi rất chậm suốt cảnh."""
+        k = (t - self.dau) / max(.1, self.cuoi - self.dau)
+        return 1 + (.06 * k if self.i % 2 == 0 else .06 * (1 - k))
+
     def _san_pham(self, t, talk):
         """Ảnh thật của sản phẩm, luôn là hình lớn nhất cảnh và không bị vẽ lại."""
         c, n = self.c, self.c["sp"]
         uri, w, h, khung = self.kho["anh"][c.get("anh", 0) % len(self.kho["anh"])]
         qua, y = t - self.dau, 860
+        if n == "nhieu":
+            out, s = "", min(290 / w, 430 / h)
+            for j in range(6):
+                k = nay((qua - j * .1) / .32)
+                out += B.g(bong(w * .4, h / 2 + 8) + _anh_sp(uri, w, h, khung), 210 + j % 3 * 330, 700 + j // 3 * 490 + sin(t * 2 + j) * 8, s * k, (B.rnd(j) - .5) * 9)
+            return out
+        if n in ("canh_vat", "dien"):
+            to = n == "canh_vat"
+            s = min(((460 if to else 300) / w), ((780 if to else 460) / h))
+            x0, y0 = (300, 930) if to else (865, 1500)
+            return B.g(bong(w * .42, h / 2 + 8), x0, y0, s) + B.g(_anh_sp(uri, w, h, khung), x0, y0 + sin(t * 2.2) * 7, s * nay(.4 + qua / .35), sin(t * 1.4) * 1.5)
         if n == "keu_goi":
             s = min(470 / w, 760 / h)
             sp = _anh_sp(uri, w, h, khung)
@@ -388,7 +460,7 @@ class Canh:
             out = B.g(B.HIEU_UNG["lap_lanh"][0](t, 330), x0, y) + B.g(bong(w * .42, h / 2 + 8), x0, y, s) + B.g(sp, x0, y + sin(t * 2.4) * 8, s * nay(.5 + qua / .35))
             out += B.g(B.nguoi(self.kho.get("nguoi", "nu"), "cuoi", t, talk, "chi_san_pham"), 815, 1010 + (1 - em(qua / .4)) * 500, .82)
             k = nay((qua - .35) / .35) * (1 + .035 * sin(t * 8))
-            nut = B.nhan("BẤM GIỎ HÀNG", 84, "do", 760)[0] + B.g(B.gio_hang("#ffd23f"), 0, -150, .5, sin(t * 6) * 5)
+            nut = M.nut("BẤM GIỎ HÀNG") if B.But.mem else B.nhan("BẤM GIỎ HÀNG", 84, "do", 760)[0] + B.g(B.gio_hang("#ffd23f"), 0, -150, .5, sin(t * 6) * 5)
             return out + B.g(nut, 500, 1440, k)
         to = n == "can_canh"
         s = min((760 if to else 640) / w, (880 if to else 800) / h) * (1 + .05 * em(qua / 3))
@@ -400,15 +472,13 @@ class Canh:
         out += B.g(B.HIEU_UNG["lap_lanh"][0](t, 430, 10), 540, 840)
         return out + B.g(_anh_sp(uri, w, h, khung), 540, cy + rot + (sin(t * 2.2) * 7 if to else 0), s * (1 if n == "ra_mat" else nay(.5 + qua / .35)), (sin(t * 1.4) * 1.2 if to else 0))
 
-    def ve(self, t, talk, logo="") -> str:
-        """logo: ở cảnh sản phẩm thì nằm sau sản phẩm, để không che nhãn."""
+    def ve(self, t, talk, logo="", trong=False) -> str:
+        """trong: không vẽ phần nền đứng yên. logo: ở cảnh sản phẩm thì nằm sau sản phẩm, để không che nhãn."""
         c = self.c
-        qua, dai = t - self.dau, max(.1, self.cuoi - self.dau)
-        k = qua / dai
-        z = 1 + (.06 * k if self.i % 2 == 0 else .06 * (1 - k))
+        qua, z = t - self.dau, self.phong(t)
         rung = (sin(t * 71) * 9, sin(t * 59) * 9) if c.get("rung") and qua < .5 else (0, 0)
         m = B.MAU.get(c.get("mau") or "")
-        nen = B.g(B.NEN[c["nen"]][0](t, m), 540 * (1 - (1 + (z - 1) * .5)), 960 * (1 - (1 + (z - 1) * .5)), 1 + (z - 1) * .5)
+        nen = B.g(M.nen(c["nen"], c.get("mau") or "", t, trong) if B.But.mem else B.NEN[c["nen"]][0](t, m), 540 * (1 - (1 + (z - 1) * .5)), 960 * (1 - (1 + (z - 1) * .5)), 1 + (z - 1) * .5)
         sau = truoc = ""
         for q in c.get("hieu_ung") or []:
             if c.get("sp") and q == "lap_lanh":
@@ -420,7 +490,8 @@ class Canh:
             else:
                 sau += s
         if c.get("sp"):
-            giua = logo + self._san_pham(t, talk)
+            canh = "".join(self._mot(d, t, talk) for d in self.dien) if c["sp"] in ("canh_vat", "dien") else ""
+            giua = (canh + logo if c["sp"] == "dien" else logo + canh) + self._san_pham(t, talk)
         elif c.get("so_sanh"):
             giua = self._so_sanh(t, talk)
         else:
@@ -432,8 +503,8 @@ class Canh:
         for t0, t1, q in self.nhan:
             if t0 <= t < t1:
                 s = nay((t - t0) / .28)
-                nh = B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900)[0]
-                out += B.g(nh, 540, 1425, s * (1 + .012 * sin(t * 6)), -3 if self.i % 2 else 2.5)
+                nh = (M.nhan(q["chu"], 78, q["kieu"], 940) if B.But.mem else B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900))[0]
+                out += B.g(nh, 540, 1500 if B.But.mem else 1425, s * (1 + .012 * sin(t * 6)), 0 if B.But.mem else -3 if self.i % 2 else 2.5)
         return out
 
     def _thoai(self, d, t):
@@ -483,7 +554,7 @@ def _hai_dong(s: str, rong: float, size: float) -> tuple:
 TU_GHEP = set("""vi khuan|san pham|gio hang|soi vai|mo hoi|dau mo|kho chiu|thu pham|sinh soi|may giat|nuoc xa|nuoc giat|bot giat|da day|tieu hoa|mat ong|thuc an|mui hoi|da mat|da dau|kem chong|chong nang|cham soc|nguyen nhan|bong bong|dien thoai|suc khoe|qua dem|ve sinh|nam moc|am uot|hien tuong|buoi sang|buoi toi|xuong khop|mat ngu|giac ngu|ban chai|kem danh|danh rang|rua chen|nha bep|bon cau|con nit|tre em|tu nhien|thanh phan|cong dung|huong dan|bao quan|huong thom|diu nhe|don gian|thoai mai|kho thoang|thong thoang|binh thuong|xem ky|mang bam|ke rang|thoi quen|con lai|bui ban|bui min""".split("|"))
 
 
-def cat_phu_de(words: list, rong: float = 900, size: float = 78) -> list:
+def cat_phu_de(words: list, rong: float = 900, size: float = 78, nhieu: int = 6) -> list:
     """Từng cụm vừa một dòng; ngắt ở dấu câu, không để cụm cuối còn một chữ lẻ."""
     cau, cur = [], []
     for w in words:
@@ -496,7 +567,7 @@ def cat_phu_de(words: list, rong: float = 900, size: float = 78) -> list:
     out = []
     for c in cau:
         tong = B.rong_chu(" ".join(w["text"] for w in c), size)
-        so = max(1, math.ceil(tong / rong), math.ceil(len(c) / 6))
+        so = max(1, math.ceil(tong / rong), math.ceil(len(c) / nhieu))
         i = 0
         for k in range(so):
             n = math.ceil((len(c) - i) / (so - k))
@@ -512,6 +583,8 @@ def phu_de(cum: list, bat_dau: list, t: float) -> str:
     i = bisect.bisect_right(bat_dau, t + .04) - 1
     if i < 0 or t > cum[i][-1]["end"] + .5:
         return ""
+    if B.But.mem:
+        return M.phu_de(cum[i], t)
     c, size = cum[i], 78.0
     chu = [w["text"].strip().rstrip(",;:.…") if k == len(c) - 1 else w["text"] for k, w in enumerate(c)]
     size = min(size, size * 960 / max(1, B.rong_chu(" ".join(chu), size)))
@@ -534,7 +607,10 @@ def phu_de(cum: list, bat_dau: list, t: float) -> str:
 
 class Phim:
     def __init__(self, plan: dict):
-        B.But.vien = plan.get("kieu") != "phang"
+        B.But.vien, B.But.mem = plan.get("kieu") not in ("phang", "mem"), plan.get("kieu") == "mem"
+        if B.But.mem:   # chuyển cảnh êm: trượt hoặc mờ dần
+            for c in plan["canh"]:
+                c["chuyen"] = {"quet": "truot", "tron": "mo"}.get(c["chuyen"], c["chuyen"])
         self.plan, self.dai = plan, plan["dai"]
         kho = {"anh": [], "ve": {}, "nguoi": plan.get("nguoi", "nu")}
         for p in plan["anh"]:
@@ -543,7 +619,7 @@ class Phim:
             kho["ve"][ten] = uri(f, 700)
         self.canh = [Canh(c, i, plan, kho) for i, c in enumerate(plan["canh"])]
         self.moc = [c.dau for c in self.canh]
-        self.cum = cat_phu_de(plan["words"])
+        self.cum = cat_phu_de(plan["words"], 1240, M.CO_CHU, 9) if B.But.mem else cat_phu_de(plan["words"])
         self.cum0 = [c[0]["start"] for c in self.cum]
         self.logo = None
         if plan.get("assets"):
@@ -562,7 +638,22 @@ class Phim:
         e, k = self.plan["env"], int(t * 100)
         return min(1, max(e[max(0, k - 2):k + 3], default=0) * 1.1) if e else 0
 
-    def khung(self, f: int) -> str:
+    def anh(self, f: int):
+        """Khung hình f dạng mảng RGB, cho kiểu mềm: nền đứng yên lấy sẵn trong bộ nhớ, chỉ vẽ phần cử động rồi ghép lên."""
+        import cv2
+        import numpy as np
+
+        c = self.canh[max(0, bisect.bisect_right(self.moc, f / FPS) - 1)]
+        roi = f / FPS - c.dau >= XT or c.c["chuyen"] == "cat" or c is self.canh[0]
+        im = cv2.imdecode(np.frombuffer(anh_khung(self.khung(f, roi)), np.uint8), cv2.IMREAD_UNCHANGED)
+        if not roi or im.shape[2] == 3:
+            return cv2.cvtColor(im, cv2.COLOR_BGRA2RGB if im.shape[2] == 4 else cv2.COLOR_BGR2RGB)
+        z = 1 + (c.phong(f / FPS) - 1) * .5
+        nen = cv2.warpAffine(M.mang_nen(c.c["nen"], *M.mau_nen(c.c["nen"], c.c.get("mau") or "")), np.float32([[z, 0, 540 * (1 - z) - 90 * z], [0, z, 960 * (1 - z) - 90 * z]]), (W, H), flags=cv2.INTER_LINEAR)
+        a = cv2.cvtColor(im[..., 3], cv2.COLOR_GRAY2RGB)
+        return cv2.add(cv2.multiply(cv2.cvtColor(im, cv2.COLOR_BGRA2RGB), a, scale=1 / 255), cv2.multiply(nen, 255 - a, scale=1 / 255))
+
+    def khung(self, f: int, trong: bool = False) -> str:
         t = f / FPS
         i = max(0, bisect.bisect_right(self.moc, t) - 1)
         c, talk = self.canh[i], self.noi(t)
@@ -572,7 +663,7 @@ class Phim:
             m, u = self.logo
             x, y = logo.place(m, round(t * 30), area=(36, 930, 400, 1250))  # chừa phụ đề ở trên và cột nút bên phải
             dau = anh(u, m[0].width, m[0].height, x, y)
-        than = c.ve(t, talk, dau)
+        than = c.ve(t, talk, dau, trong)
         k = (t - c.dau) / XT
         if i and k < 1 and c.c["chuyen"] != "cat":
             cu, e = self.canh[i - 1].ve(t, 0, dau), k * k * (3 - 2 * k)
@@ -580,6 +671,8 @@ class Phim:
             than = re.sub(r"url\(#", "url(#n", than)
             if c.c["chuyen"] == "truot":
                 than = f'<g transform="translate({-W * e:.0f} 0)">{cu}</g><g transform="translate({W * (1 - e):.0f} 0)"><clipPath id="cc"><rect width="{W}" height="{H}"/></clipPath><g clip-path="url(#cc)">{than}</g></g>'
+            elif c.c["chuyen"] == "mo":
+                than = f'{cu}<g opacity="{e:.3f}">{than}</g>'
             elif c.c["chuyen"] == "tron":
                 than = f'{cu}<clipPath id="cc"><circle cx="540" cy="900" r="{1150 * e:.0f}"/></clipPath><g clip-path="url(#cc)">{than}</g><circle cx="540" cy="900" r="{1150 * e:.0f}" fill="none" stroke="#fff" stroke-width="26"/>'
             else:
@@ -587,7 +680,8 @@ class Phim:
                 than = f'{cu}<clipPath id="cc"><path d="M-900 0H{x + 200:.0f}L{x - 200:.0f} {H}H-900Z"/></clipPath><g clip-path="url(#cc)">{than}</g><path d="M{x - 60:.0f} 0H{x + 420:.0f}L{x + 20:.0f} {H}H{x - 460:.0f}Z" fill="#ffd23f"/><path d="M{x + 330:.0f} 0H{x + 470:.0f}L{x + 70:.0f} {H}H{x - 70:.0f}Z" fill="#ff4d6d"/>'
         tren = phu_de(self.cum, self.cum0, t)
         if self.plan.get("ghi_chu"):
-            tren += B.chu(self.plan["ghi_chu"], 540, 368, 30, "#ffffff", more=f'stroke="{B.MUC}" stroke-width="7" stroke-linejoin="round" opacity=".9"') + B.chu(self.plan["ghi_chu"], 540, 368, 30, "#ffffff")
+            gy = 432 if B.But.mem else 368
+            tren += B.chu(self.plan["ghi_chu"], 540, gy, 30, "#ffffff", more=f'stroke="{B.MUC}" stroke-width="7" stroke-linejoin="round" opacity=".9"') + B.chu(self.plan["ghi_chu"], 540, gy, 30, "#ffffff")
         if not c.c.get("sp"):
             than += dau
         return f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{than}{tren}</svg>'
@@ -619,10 +713,12 @@ def anh_khung(svg: str, rong: int = 0) -> bytes:
 
 def ve_doan(plan_file: str, a: int, b: int, out: str):
     phim = Phim(json.loads(Path(plan_file).read_text(encoding="utf-8")))
-    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "png", "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+    mem = B.But.mem
+    vao = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", str(FPS)] if mem else ["-f", "image2pipe", "-framerate", str(FPS), "-c:v", "png"]
+    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", *vao, "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
                            "-pix_fmt", "yuv420p", "-r", str(FPS), "-threads", "1", "-video_track_timescale", "12800", out], stdin=subprocess.PIPE)
     for f in range(a, b):
-        ff.stdin.write(anh_khung(phim.khung(f)))
+        ff.stdin.write(phim.anh(f).tobytes() if mem else anh_khung(phim.khung(f)))
         if (f - a) % 10 == 9 or f == b - 1:
             print("+", f - a + 1, flush=True)
     ff.stdin.close()

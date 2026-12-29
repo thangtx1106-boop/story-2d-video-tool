@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm"}
-KIEU = {"vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
+KIEU = {"mem": "Mềm, đổ bóng (mới)", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
 TEN_TAM = ("Sản phẩm từ link", "Sản phẩm mới")   # tên tạm khi máy chưa đọc xong
@@ -67,6 +67,11 @@ class BanHang:
             if x := read(f, None):
                 if x.pop("ban", ""):     # đang viết dở lúc máy tắt
                     x["note"] = "Máy vừa khởi động lại nên việc đang làm bị dừng, bạn bấm lại nhé."
+                if not x.get("kieu_moi"):    # sản phẩm có từ trước khi có kiểu mềm: chuyển sang một lần, cảnh sẽ được chọn lại
+                    if x.get("kieu") == "vien":
+                        x["kieu"] = "mem"
+                        (f.parent / "canh.json").unlink(missing_ok=True)
+                    x["kieu_moi"] = True
                 self.sp[f.parent.name] = x
 
     # - giữ dữ liệu
@@ -165,7 +170,7 @@ class BanHang:
         except LoiBanHang:
             shutil.rmtree(nha, ignore_errors=True)
             raise
-        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
         self.nhan_chon(x, q)
         self.sp[i] = x
         self.luu(i)
@@ -189,7 +194,7 @@ class BanHang:
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "vien", "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link

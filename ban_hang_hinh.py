@@ -49,8 +49,22 @@ def rnd(i) -> float:
 
 
 class But:
-    """Bút vẽ: kiểu viền đậm (nhãn dán) hoặc phẳng (không viền)."""
-    vien = True
+    """Bút vẽ: kiểu viền đậm (nhãn dán), phẳng (không viền) hoặc mềm (không viền, tô bóng chuyển màu).
+    ban: hình đang vẽ ố bẩn tới đâu (0 đến 1). nhan: mức làm nổi, riêng cho vòng tròn màu."""
+    vien, mem, ban, nhan = True, False, 0.0, 0.0
+
+
+def _to(fill: str) -> tuple:
+    """(khai báo, màu tô) chuyển màu nhẹ cho kiểu mềm; màu trong suốt hay "none" thì giữ nguyên."""
+    if not But.mem or len(fill) != 7 or fill[0] != "#":
+        return "", fill
+    return (f'<linearGradient id="m{fill[1:]}" x1=".15" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="{nhat(fill, .3)}"/><stop offset=".5" stop-color="{fill}"/><stop offset="1" stop-color="{dam(fill, .17)}"/></linearGradient>', f"url(#m{fill[1:]})")
+
+
+def _o(level: float) -> str:
+    """Vết ố lấm tấm, nhiều và đậm dần."""
+    mau = ("#8a5a24", "#a9742c", "#6d4420", "#c08c3a")
+    return "".join(f'<circle cx="{(rnd(i) - .5) * 460:.0f}" cy="{(rnd(i + 31) - .5) * 460:.0f}" r="{(9 + rnd(i + 57) * 24) * min(1, level * 1.5 - i / 60):.1f}" fill="{mau[i % 4]}" opacity="{.35 + rnd(i + 11) * .4:.2f}"/>' for i in range(int(min(1, level * 1.5) * 60)) if level * 1.5 - i / 60 > .02)
 
 
 def net(w=9) -> str:
@@ -58,7 +72,8 @@ def net(w=9) -> str:
 
 
 def p(d, fill="none", w=9, more="") -> str:
-    return f'<path d="{d}" fill="{fill}" {net(w)} {more}/>'
+    k, mau = _to(fill)
+    return f'{k}<path d="{d}" fill="{mau}" {net(w)} {more}/>'
 
 
 def day(d, color=MUC, w=9) -> str:
@@ -67,16 +82,26 @@ def day(d, color=MUC, w=9) -> str:
 
 
 def el(cx, cy, rx, ry, fill, w=9, more="") -> str:
-    return f'<ellipse cx="{n(cx)}" cy="{n(cy)}" rx="{n(rx)}" ry="{n(ry)}" fill="{fill}" {net(w) if w else ""} {more}/>'
+    k, mau = _to(fill) if w and min(rx, ry) > 24 else ("", fill)
+    return f'{k}<ellipse cx="{n(cx)}" cy="{n(cy)}" rx="{n(rx)}" ry="{n(ry)}" fill="{mau}" {net(w) if w else ""} {more}/>'
 
 
 def hop(x, y, w, h, r, fill, line=9, more="") -> str:
-    return f'<rect x="{n(x)}" y="{n(y)}" width="{n(w)}" height="{n(h)}" rx="{n(r)}" fill="{fill}" {net(line) if line else ""} {more}/>'
+    k, mau = _to(fill) if line and min(w, h) > 24 else ("", fill)
+    return f'{k}<rect x="{n(x)}" y="{n(y)}" width="{n(w)}" height="{n(h)}" rx="{n(r)}" fill="{mau}" {net(line) if line else ""} {more}/>'
 
 
 def khoi(d, fill, w=9) -> str:
     """Một khối: màu nền, mảng bóng lệch phải dưới, vệt sáng, rồi viền."""
     key = f"c{abs(hash((d, fill))) % 10 ** 9}"
+    if But.mem:
+        if But.ban > .02:
+            fill = mix(fill, "#c79a3a", .62 * But.ban)
+        k, mau = _to(fill)
+        return (f'{k}<clipPath id="{key}"><path d="{d}"/></clipPath><path d="{d}" fill="{mau}"/><g clip-path="url(#{key})">'
+                f'<radialGradient id="sang" cx=".3" cy=".2" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><path d="{d}" fill="url(#sang)"/>'
+                f'<path d="{d}" fill="none" stroke="{dam(fill, .3)}" stroke-width="44" transform="translate(10 12)" opacity=".16"/><path d="{d}" fill="none" stroke="{dam(fill, .3)}" stroke-width="20" transform="translate(5 6)" opacity=".2"/>'
+                + (_o(But.ban) if But.ban > .02 else "") + f'</g><path d="{d}" fill="none" stroke="{nhat(fill, .7)}" stroke-width="5" stroke-linejoin="round" opacity=".75"/>')
     return (f'<clipPath id="{key}"><path d="{d}"/></clipPath><path d="{d}" fill="{fill}"/><g clip-path="url(#{key})">'
             f'<path d="{d}" fill="none" stroke="{dam(fill, .16)}" stroke-width="54" transform="translate(14 16)" opacity=".75"/>'
             f'<path d="{d}" fill="none" stroke="{nhat(fill, .55)}" stroke-width="16" transform="translate(-13 -13)" opacity=".8"/></g>'
@@ -90,6 +115,10 @@ def mat(mood="vui", t=0.0, talk=0.0, s=1.0, y=0.0, x=0.0, gap=54, ma="#ff7f9b") 
     out = el(-gap - 30, 34, 23, 13, ma, 0, 'opacity=".5"') + el(gap + 30, 34, 23, 13, ma, 0, 'opacity=".5"') if ma else ""
 
     def tron(cx, big=1.0, lech=(0, 0)):
+        if But.mem:   # mắt có lòng trắng, liếc nhẹ qua lại
+            nhin = sin(t * .9) * 5
+            mi = f'<path d="M-29 -4A29 33 0 0 1 29 -4Z" fill="{MUC}" opacity=".16"/>' if mood in ("buon", "gian") else ""
+            return (f'<g transform="translate({cx} 0) scale(1 {chop})">' + el(0, 0, 29, 33, "#ffffff", 0, 'stroke="#2d1b33" stroke-opacity=".28" stroke-width="3"') + el(nhin, 5, 15, 17, "#2a1a1e", 0) + el(nhin - 5, -2, 5, 6, "#ffffff", 0) + mi + "</g>")
         return (f'<g transform="translate({cx} 0) scale(1 {chop})">' + el(0, 0, 19 * big, 25 * big, MUC, 0)
                 + el(-6 * big + lech[0], -9 * big + lech[1], 8 * big, 9 * big, "#fff", 0) + el(7 * big + lech[0], 9 * big + lech[1], 4 * big, 4 * big, "#fff", 0) + "</g>")
     if mood == "cuoi":
