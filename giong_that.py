@@ -15,13 +15,17 @@ import time
 
 # Giọng kể: (tên, giới tính). Hai giọng đầu là giọng tự động; giọng nào chọn được ở đâu thì xem VOICES, AUDIO_VOICES trong vps_bot.py
 VOICES = {"kimoanh": ("Kim Oanh", "female"), "maichi": ("Mai Chi", "female"), "hamy": ("Hà My", "female"), "baotrang": ("Bảo Trang", "female"),
-          "trucly": ("Trúc Ly", "female"),
+          "trucly": ("Trúc Ly", "female"), "doantrang": ("Đoan Trang", "female"),
           "quangminh": ("Quang Minh", "male"), "huuduc": ("Hữu Đức", "male"), "giahuy": ("Gia Huy", "male"), "tiendat": ("Tiến Đạt", "male")}
 OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat", "huuduc")}  # cho nhân vật trong truyện
-VIENEU = {"trucly": "Trúc Ly"}  # giọng của VieNeu, chỉ để kể chuyện
-QUICK = {"trucly"}
-PACE, BREATH = 1.04, 0.16       # tăng tốc và chỗ nghỉ dài nhất trong câu (giây) của các giọng đọc nhanh
-PER_MINUTE = {"trucly": 250, "toi": 165}  # số tiếng mỗi phút của truyện audio đọc bằng giọng này, giọng khác khoảng 200
+VIENEU = {"trucly": ("Trúc Ly", "Mai Anh"), "doantrang": ("Đoan Trang", "Đoan Trang")}  # (chất giọng, cách đọc mượn của giọng lên xuống nhiều hơn); giọng của VieNeu, chỉ để kể chuyện
+QUICK = {"trucly", "doantrang"}
+PACE = {"doantrang": 1.2}      # tăng tốc sau khi đọc, đúng như mẫu người dùng đã chọn
+BREATH = 0.3                   # chỗ nghỉ dài nhất trong câu (giây) của các giọng đọc nhanh
+# Nhấn nhá trong câu cho giọng đọc nhanh: chữ cần nhấn, và chỗ nên dừng một nhịp trước khi nói điều bất ngờ
+STRESS = r"không ai|không thể|không hề|không tin|chưa bao giờ|chưa từng|duy nhất|chỉ|chính|tất cả|rất|quá|cực kỳ|vô cùng|hoàn toàn|ngay|mãi mãi|hoá ra|hóa ra|thì ra|bất ngờ|đột nhiên|bỗng|sự thật"
+HOLD = r"(?<!\w)(hoá ra|hóa ra|thì ra|nào ngờ|không ngờ|đột nhiên|bỗng nhiên|sự thật là|vậy mà|thế nhưng)(?= \w)"
+PER_MINUTE = {"trucly": 230, "doantrang": 235, "toi": 165}  # số tiếng mỗi phút của truyện audio đọc bằng giọng này, giọng khác khoảng 200
 OWN_ENV = "GIONG_TOI"           # đường dẫn file giọng của chủ máy (giong_toi.py), có file thì có thêm giọng "toi"
 SR = 48000
 
@@ -32,7 +36,7 @@ EMOTION = {
     "shock": (1.2, 1.8, 1.04, 1.5, 1.2),
     "sad": (0.95, -1.0, 0.91, -1.5, 1.5),
 }
-LIFT = {"kimoanh": 1.2, "maichi": 1.15, "hamy": 1.15, "toi": 1.2}  # giọng nữ đọc đều hơn giọng nam nên tăng trầm bổng thêm
+LIFT = {"kimoanh": 1.2, "trucly": 1.3, "maichi": 1.15, "hamy": 1.15, "toi": 1.2}  # giọng nữ đọc đều hơn giọng nam nên tăng trầm bổng thêm
 # Bản thu của chủ máy hơi khàn và tối tiếng: bớt ù, thêm độ rõ (cùng với smooth())
 CLEAR = "highpass=f=75,equalizer=f=280:t=q:w=1:g=-2.5,equalizer=f=3200:t=q:w=0.8:g=5,treble=g=3:f=7000,deesser=i=0.3,"
 
@@ -163,7 +167,24 @@ def trim(x):
     return x[max(0, loud[0] - SR // 16): loud[-1] + SR // 12] if len(loud) else x
 
 
-def express(x, voice: str, emotion: str):
+def stressed(x, text: str) -> list:
+    """Chỗ (giây) của các chữ cần nhấn, tối đa 2 chữ một câu: ước theo số tiếng đứng trước, bỏ qua các chỗ nghỉ."""
+    words = [w for w in text.split() if re.search(r"\w", w)]
+    low, gaps = " ".join(words).lower(), quiet_gaps(x)
+    talk = len(x) - sum(b - a for a, b in gaps)
+    out = []
+    for m in list(re.finditer(rf"(?<!\w)(?:{STRESS})(?!\w)", low))[:2]:
+        first, size = len(low[:m.start()].split()), len(m.group().split())
+        at = (first + size / 2) / max(len(words), 1) * talk
+        for a, b in gaps:
+            if a > at:
+                break
+            at += b - a
+        out.append(at / SR)
+    return out
+
+
+def express(x, voice: str, emotion: str, text: str = ""):
     """Nhấn nhá theo cảm xúc: trầm bổng rõ hơn, buồn thì chậm và trầm, giật mình thì cao giọng, ngắt hơi lâu hơn."""
     import numpy as np
     import parselmouth
@@ -172,9 +193,14 @@ def express(x, voice: str, emotion: str):
     wide, up, speed, db, rest = EMOTION.get(emotion, EMOTION["normal"])
     wide *= LIFT.get(voice, 1.0)
     quick = voice in QUICK
-    if quick:
-        speed = (1 + speed) / 2  # buồn thì chỉ chậm lại một nửa, giữ nhịp nhanh của cả truyện
     x = np.asarray(x, "float64")
+    marks = stressed(x, text) if quick else []
+    end, ask = len(x) / SR, quick and text.rstrip(" \"”»").endswith("?")
+
+    def near(t: float) -> float:
+        """1 ở giữa chữ cần nhấn, về 0 cách đó khoảng 0,3 giây."""
+        return max((float(np.exp(-((t - m) / 0.14) ** 2)) for m in marks), default=0.0)
+
     if wide != 1 or up or speed != 1:
         man = call(parselmouth.Sound(x, SR), "To Manipulation", 0.01, 70, 500)
         tier = call(man, "Extract pitch tier")
@@ -184,14 +210,23 @@ def express(x, voice: str, emotion: str):
             mid = float(np.median([f for _, f in pts]))
             new = call("Create PitchTier", "p", 0, len(x) / SR)
             for t, f in pts:
-                st = float(np.clip(12 * np.log2(f / mid), -9, 9)) * wide + up
+                st = float(np.clip(12 * np.log2(f / mid), -9, 9)) * wide + up + 1.5 * near(t)
+                if ask:
+                    st += 2.0 * float(np.clip((t - end + 0.5) / 0.5, 0, 1))  # câu hỏi lên giọng ở cuối
                 call(new, "Add point", t, mid * 2 ** (st / 12))
             call([new, man], "Replace pitch tier")
-        if speed != 1:
+        if speed != 1 or quick:
             dur = call("Create DurationTier", "d", 0, len(x) / SR)
             call(dur, "Add point", 0, 1 / speed)
+            if quick:  # chữ cần nhấn đọc chậm lại một chút, cuối câu ngân nhẹ
+                for t in np.arange(0.05, end, 0.05):
+                    call(dur, "Add point", float(t), (1 + 0.15 * near(t) + 0.1 * float(np.clip((t - end + 0.35) / 0.35, 0, 1))) / speed)
             call([dur, man], "Replace duration tier")
         x = call(man, "Get resynthesis (overlap-add)").values[0]
+    if quick:  # chữ mạnh mạnh hơn, chữ nhẹ nhẹ hơn: nới độ to nhỏ thêm một phần tư
+        w = int(0.12 * SR)
+        loud = np.sqrt(np.convolve(x ** 2, np.hanning(w) / np.hanning(w).sum(), "same")) + 1e-6
+        x = x * np.clip(loud / np.percentile(loud, 75), 0.25, 2) ** 0.25
     out, last = [], 0
     for a, b in quiet_gaps(x):
         m = (a + b) // 2
@@ -234,6 +269,8 @@ def speak(tts, text: str, voice: str, emotion: str):
 
     if voice in VIENEU:  # có bộ đổi số, ngày giờ thành chữ riêng
         say = re.sub(r"\s+", " ", re.sub(r"[\"“”«»*_#()\[\]]", " ", text)).strip()
+        if voice in QUICK:
+            say = re.sub(HOLD, r"\1,", say, flags=re.I)
         read, want = lambda: tts.infer(say, voice=VIENEU[voice]), (0.25 if voice == "toi" else 0.19) * syllables(spoken(text)) + 0.2
     else:
         say = spoken(text)
@@ -249,7 +286,7 @@ def speak(tts, text: str, voice: str, emotion: str):
             break
     if off >= 0.55:
         print(f"Câu đọc dài ngắn lạ (lệch {off:.1f}): {text[:60]}", flush=True)
-    out = express(best, voice, emotion)
+    out = express(best, voice, emotion, text)
     return smooth(out) if voice == "toi" else out
 
 
@@ -350,6 +387,9 @@ def main(task: str, before: int = 0, total: int = 0):
         from vieneu import Vieneu
         each, workers = min(cores, 8), 1
         tts = Vieneu(backend="onnx", threads=each)
+        for v, name in VIENEU.items():
+            if isinstance(name, tuple):
+                VIENEU[v] = {"speaker_emb": tts._preset_voices[name[0]]["speaker_emb"], "codes": tts._preset_voices[name[1]]["codes"]}
         if "toi" in VIENEU:
             own = VIENEU["toi"]
             VIENEU["toi"] = {"speaker_emb": np.array(own["emb"], "float32"), "codes": np.array(own["codes"], "int64")}
@@ -363,7 +403,7 @@ def main(task: str, before: int = 0, total: int = 0):
     def one(x):
         wav = x["out"] + ".wav"
         sf.write(wav, speak(tts, x["text"], x["voice"], x["emotion"]), SR)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (f"atempo={PACE}," if x["voice"] in QUICK else CLEAR if x["voice"] == "toi" else "") + "alimiter=limit=0.95:level=0",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", (CLEAR if x["voice"] == "toi" else f"atempo={PACE[x['voice']]}," if x["voice"] in PACE else "") + "alimiter=limit=0.95:level=0",
                         "-ar", "44100", "-b:a", "160k", x["out"]], check=True)
         os.remove(wav)
         done.append(1)
