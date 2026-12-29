@@ -171,7 +171,8 @@ def vi_sao(chu: str) -> str:
         return "Mạng tới TikTok bị chậm hoặc đứt giữa chừng. Bạn chờ một phút rồi bấm Viết theo link này lần nữa nhé"
     if "403" in chu or "429" in chu or "challenge" in chu or "rehydration" in chu or "webpage request" in chu:
         return f"TikTok đang chặn máy chủ đọc video. {GUI_FILE}"
-    return f"Máy không đọc được link này. {GUI_FILE}"
+    goc = re.sub(r"https?://\S+|^error:|\[[^\]]*\]|\s+", " ", chu).strip()[:70]   # lỗi lạ: cho hiện luôn trong app, khỏi phải tìm trong nhật ký
+    return f"Máy không đọc được link này (lỗi: {goc}). {GUI_FILE}"
 
 
 def doc_link(link: str) -> dict:
