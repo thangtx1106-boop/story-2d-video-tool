@@ -17,12 +17,14 @@ from pathlib import Path
 
 import ban_hang_hinh as B
 import ban_hang_mem as M
+import ban_hang_vi
 
 W, H, FPS = 1080, 1920, 25
 XT = .28          # giây chuyển cảnh
 sin, pi = math.sin, math.pi
 CU_DONG = {"": "", "lac": "lắc lư", "nhay": "nhảy tưng tưng", "rung": "rung bần bật", "bay_vao": "bay từ ngoài vào", "roi": "rơi từ trên xuống", "phong_to": "to dần lên", "xoay": "xoay tròn", "troi": "trôi lơ lửng", "tan_cong": "lao vào hình chính"}
 CHUYEN = ("cat", "truot", "tron", "quet")
+B.VAT.update(ban_hang_vi.THEM)
 BAN = {"o_dan": "bẩn, ố dần trong lúc đọc", "sach_dan": "đang bẩn rồi sạch bóng khi đọc tới cụm chữ doi", "ban_san": "bẩn, ố sẵn suốt cảnh"}
 XAU = {"vet_ban", "vi_khuan", "bui", "con_gian", "con_muoi"}   # tự nó là thứ bẩn: "sạch dần" nghĩa là biến mất
 SP = ("ra_mat", "can_canh", "nhieu", "canh_vat", "dien")
@@ -274,7 +276,7 @@ class Canh:
         self.sk = []           # tiếng động: (giây, loại)
         self.dien = []
         dai = self.cuoi - self.dau
-        cho = [] if not c.get("hinh") else [(c["hinh"][0], 795, 930, 470, 0)] if c.get("sp") == "canh_vat" else bo_cuc(c, i)
+        cho = [] if not c.get("hinh") else self._quanh_sp() if B.But.mem and c.get("sp") in ("canh_vat", "dien") else [(c["hinh"][0], 795, 930, 470, 0)] if c.get("sp") == "canh_vat" else bo_cuc(c, i)
         for k, (v, x, y, khung, phu) in enumerate(cho):
             vao = max(self.dau, luc(v["luc"], self.dau + .12) - .08) if v.get("luc") else self.dau + k * min(.3, dai * .12)
             vao = min(vao, self.cuoi - .7) if dai > .8 else self.dau
@@ -295,6 +297,29 @@ class Canh:
             self.sk.append((min(self.dau + .3, self.cuoi), "sai"))
         if c.get("sp"):
             self.sk.append((self.dau + .1, "lung_linh"))
+
+    def _ngang(self) -> bool:
+        """Ảnh sản phẩm bè ngang thì chiếm nửa dưới khung, còn cao thì chiếm nửa trái."""
+        _, w, h, _ = self.kho["anh"][self.c.get("anh", 0) % len(self.kho["anh"])]
+        return w > .8 * h
+
+    def _goc(self) -> bool:
+        """Cảnh gương mặt phủ kín khung có sản phẩm ở góc phải dưới, nên nhãn phải né sang trái."""
+        return self.c.get("sp") == "dien" and any(v["loai"] == "nu_cuoi" for v in self.c.get("hinh") or [])
+
+    def _quanh_sp(self) -> list:
+        """Kiểu mềm: chỗ đứng của các hình đi cùng ảnh thật. Sản phẩm luôn là thứ to nhất, xem _san_pham."""
+        hinh = self.c["hinh"]
+        if any(v["loai"] == "nu_cuoi" for v in hinh):
+            return _bo_cuc_mem([v for v in sorted(hinh, key=lambda v: v["loai"] != "nu_cuoi") if v["loai"] != "nguoi"])
+        ng, vat = [v for v in hinh if v["loai"] == "nguoi"][:1], [v for v in hinh if v["loai"] != "nguoi"]
+        if self._ngang():
+            if ng:
+                return [(ng[0], 540, 700, .72, 0)] + [(v, x, 640, 270, 1) for v, x in zip(vat, (190, 890))]
+            return [(v, x, 640, (400, 380, 310)[len(vat) - 1], 0) for v, x in zip(vat, ((540,), (290, 790), (205, 540, 875))[min(3, len(vat)) - 1])]
+        if ng:
+            return [(ng[0], 800, 960, .8, 0)] + [(v, 850, 1290, 260, 2) for v in vat[:1]]
+        return [(v, 800, y, (430, 400, 300)[len(vat) - 1], 0) for v, y in zip(vat, ((900,), (700, 1140), (620, 930, 1240))[min(3, len(vat)) - 1])]
 
     # - từng loại hình
     def _nguoi(self, d, t, talk):
@@ -450,6 +475,8 @@ class Canh:
         c, n = self.c, self.c["sp"]
         uri, w, h, khung = self.kho["anh"][c.get("anh", 0) % len(self.kho["anh"])]
         qua, y = t - self.dau, 860
+        if B.But.mem and n != "ra_mat" and n != "keu_goi":
+            return self._sp_to(t, qua, uri, w, h, khung)
         if n == "nhieu":
             out, s = "", min(290 / w, 430 / h)
             for j in range(6):
@@ -462,23 +489,47 @@ class Canh:
             x0, y0 = (300, 930) if to else (865, 1500)
             return B.g(bong(w * .42, h / 2 + 8), x0, y0, s) + B.g(_anh_sp(uri, w, h, khung), x0, y0 + sin(t * 2.2) * 7, s * nay(.4 + qua / .35), sin(t * 1.4) * 1.5)
         if n == "keu_goi":
-            s = min(470 / w, 760 / h)
+            be = B.But.mem and self._ngang()
+            s = min(880 / w, 520 / h) if be else min((560 if B.But.mem else 470) / w, (860 if B.But.mem else 760) / h)
             sp = _anh_sp(uri, w, h, khung)
-            x0 = 305
-            out = B.g(B.HIEU_UNG["lap_lanh"][0](t, 330), x0, y) + B.g(bong(w * .42, h / 2 + 8), x0, y, s) + B.g(sp, x0, y + sin(t * 2.4) * 8, s * nay(.5 + qua / .35))
-            out += B.g(B.nguoi(self.kho.get("nguoi", "nu"), "cuoi", t, talk, "chi_san_pham"), 815, 1010 + (1 - em(qua / .4)) * 500, .82)
+            x0, y = (540, 740) if be else (305, y)
+            out = B.g(B.HIEU_UNG["lap_lanh"][0](t, 330), x0, y) + ("" if khung == "cat" else B.g(bong(w * .42, h / 2 + 8), x0, y, s)) + B.g(sp, x0, y + sin(t * 2.4) * 8, s * nay(.5 + qua / .35))
+            out += B.g(B.nguoi(self.kho.get("nguoi", "nu"), "cuoi", t, talk, "chi_san_pham"), 815, (1290 if be else 1010) + (1 - em(qua / .4)) * 500, .74 if be else .82)
             k = nay((qua - .35) / .35) * (1 + .035 * sin(t * 8))
             nut = M.nut("BẤM GIỎ HÀNG") if B.But.mem else B.nhan("BẤM GIỎ HÀNG", 84, "do", 760)[0] + B.g(B.gio_hang("#ffd23f"), 0, -150, .5, sin(t * 6) * 5)
-            return out + B.g(nut, 500, 1440, k)
+            return out + B.g(nut, 440 if be else 500, 1500 if be else 1440, k)
         to = n == "can_canh"
-        s = min((760 if to else 640) / w, (880 if to else 800) / h) * (1 + .05 * em(qua / 3))
+        s = min((760 if to else 900 if B.But.mem else 640) / w, (880 if to else 800) / h) * (1 + .05 * em(qua / 3))
         buc = "" if to else B.el(540, 1318, 370, 74, "#ffffff") + B.hop(170, 1318, 740, 64, 0, "#ffffff", 0) + B.el(540, 1382, 370, 74, B.nhat("#e9e2f5", .1)) + B.el(540, 1318, 370, 74, "#ffffff")
+        if B.But.mem and not to and w * s > 700:   # sản phẩm bè ngang thì bục cũng phải rộng ra
+            buc = B.g(buc, 540 * (1 - w * s / 640), 0, sx=w * s / 640)
         cy = y + 20 if to else 1322 - h * s / 2
         rot = (1 - em(qua / .5)) * -700 if n == "ra_mat" else 0
         sang = "".join(f'<circle r="{r}" fill="#ffffff" opacity=".16"/>' for r in (520, 430, 340))
         out = B.g(sang, 540, 860, 1 + .03 * sin(t * 2)) + buc
         out += B.g(B.HIEU_UNG["lap_lanh"][0](t, 430, 10), 540, 840)
         return out + B.g(_anh_sp(uri, w, h, khung), 540, cy + rot + (sin(t * 2.2) * 7 if to else 0), s * (1 if n == "ra_mat" else nay(.5 + qua / .35)), (sin(t * 1.4) * 1.2 if to else 0))
+
+    def _sp_to(self, t, qua, uri, w, h, khung) -> str:
+        """Kiểu mềm: ảnh thật chiếm phần lớn khung hình ở mọi cảnh sản phẩm."""
+        n, sp, ngang = self.c["sp"], _anh_sp(uri, w, h, khung), w > .8 * h
+        chan = "" if khung == "cat" else bong(w * .42, h / 2 + 8)
+        if n == "nhieu":
+            cho = [(290 + j % 2 * 500, 640 + j // 2 * 320) for j in range(6)] if ngang else [(200 + j % 3 * 340, 740 + j // 3 * 510) for j in range(6)]
+            s = min(470 / w, 290 / h) if ngang else min(320 / w, 480 / h)
+            return "".join(B.g(chan + sp, x, y + sin(t * 2 + j) * 8, s * nay((qua - j * .1) / .32), (B.rnd(j) - .5) * (0 if khung == "cat" else 7)) for j, (x, y) in enumerate(cho))
+        nhun = sin(t * 2.2) * 7
+        if n == "can_canh":
+            s = min(960 / w, 910 / h) * (1 + .05 * em(qua / 3))
+            sang = "".join(f'<circle r="{r}" fill="#ffffff" opacity=".16"/>' for r in (520, 430, 340))
+            return B.g(sang, 540, 940, 1 + .03 * sin(t * 2)) + B.g(B.HIEU_UNG["lap_lanh"][0](t, 430, 10), 540, 900) + B.g(chan + sp, 540, 940 + nhun, s * nay(.5 + qua / .35), sin(t * 1.4) * 1.2)
+        if any(v["loai"] == "nu_cuoi" for v in self.c.get("hinh") or []):   # gương mặt phủ kín khung: sản phẩm đứng góc dưới, chừa miệng
+            x, y, s = 805, 1500, min(500 / w, 560 / h)
+        elif ngang:
+            x, y, s = 540, 1085, min(920 / w, 620 / h)
+        else:
+            x, y, s = 320, 940, min(570 / w, 960 / h)
+        return B.g(chan, x, y, s) + B.g(sp, x, y + nhun, s * nay(.4 + qua / .35), sin(t * 1.4) * (.6 if ngang else 1.2))
 
     def ve(self, t, talk, logo="", trong=False) -> str:
         """trong: không vẽ phần nền đứng yên. logo: ở cảnh sản phẩm thì nằm sau sản phẩm, để không che nhãn."""
@@ -499,6 +550,8 @@ class Canh:
                 sau += s
         if c.get("sp"):
             canh = "".join(self._mot(d, t, talk) for d in self.dien) if c["sp"] in ("canh_vat", "dien") else ""
+            if B.But.mem and self._ngang() and any(v["loai"] == "nguoi" for v in c.get("hinh") or []) and canh:   # người đứng sau sản phẩm bè ngang: không để lộ chân bên dưới
+                canh = f'<clipPath id="sausp"><rect x="-100" y="-100" width="1280" height="1240"/></clipPath><g clip-path="url(#sausp)">{canh}</g>'
             giua = (canh + logo if c["sp"] == "dien" else logo + canh) + self._san_pham(t, talk)
         elif c.get("so_sanh"):
             giua = self._so_sanh(t, talk)
@@ -511,8 +564,8 @@ class Canh:
         for t0, t1, q in self.nhan:
             if t0 <= t < t1:
                 s = nay((t - t0) / .28)
-                nh = (M.nhan(q["chu"], 78, q["kieu"], 660 if c.get("sp") == "dien" else 940) if B.But.mem else B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900))[0]
-                out += B.g(nh, 395 if B.But.mem and c.get("sp") == "dien" else 540, 1500 if B.But.mem else 1425, s * (1 + .012 * sin(t * 6)), 0 if B.But.mem else -3 if self.i % 2 else 2.5)
+                nh = (M.nhan(q["chu"], 78, q["kieu"], 600 if self._goc() else 940) if B.But.mem else B.nhan(q["chu"], 104 if len(q["chu"]) < 13 else 88, q["kieu"], 900))[0]
+                out += B.g(nh, 330 if B.But.mem and self._goc() else 540, 1500 if B.But.mem else 1425, s * (1 + .012 * sin(t * 6)), 0 if B.But.mem else -3 if self.i % 2 else 2.5)
         return out
 
     def _thoai(self, d, t):
@@ -541,6 +594,12 @@ def kinh_lup(than, w, h) -> str:
 
 def _anh_sp(uri, w, h, khung) -> str:
     """Ảnh thật giữ nguyên. Ảnh không tách nền thì nằm trong khung bo góc."""
+    if khung == "cat":   # ảnh nguồn bị che hoặc cắt mất phần đáy: cho đứng sau thành một cái kệ, không để lộ vết cắt
+        r, cao = w * 1.1, max(h * .13, w * .07)
+        y = h / 2 - cao * .38
+        return (anh(uri, w, h) + f'<ellipse cx="0" cy="{y + cao * 1.08:.0f}" rx="{r * .5:.0f}" ry="{cao * .22:.0f}" fill="#2b1140" opacity=".2"/>'
+                '<linearGradient id="ke" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9d2ea"/></linearGradient>'
+                f'<rect x="{-r / 2:.0f}" y="{y:.0f}" width="{r:.0f}" height="{cao:.0f}" rx="{cao * .3:.0f}" fill="url(#ke)"/><rect x="{-r / 2 + cao * .2:.0f}" y="{y + cao * .1:.0f}" width="{r - cao * .4:.0f}" height="{cao * .12:.0f}" rx="{cao * .06:.0f}" fill="#ffffff"/>')
     if not khung:
         return anh(uri, w, h)
     b = max(w, h) * .03
@@ -622,7 +681,7 @@ class Phim:
         self.plan, self.dai = plan, plan["dai"]
         kho = {"anh": [], "ve": {}, "nguoi": plan.get("nguoi", "nu")}
         for p in plan["anh"]:
-            kho["anh"].append((*uri(p["file"], 1000, p.get("khung", False)), p.get("khung", False)))
+            kho["anh"].append((*uri(p["file"], 1000, p.get("khung", False)), p.get("khung", False) or ("cat" if cat_day(p["file"]) else False)))
         for ten, f in (plan.get("ve") or {}).items():
             kho["ve"][ten] = uri(f, 700)
         self.canh = [Canh(c, i, plan, kho) for i, c in enumerate(plan["canh"])]
@@ -693,6 +752,14 @@ class Phim:
         if not c.c.get("sp"):
             than += dau
         return f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">{than}{tren}</svg>'
+
+
+def cat_day(path: str) -> bool:
+    """Ảnh tách nền có được ghi dấu là sản phẩm bị cụt phần đáy không (xem ban_hang_viet.cut_day)."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        return im.info.get("day") == "cat"
 
 
 def uri(path: str, canh: int, nen: bool = False) -> tuple:

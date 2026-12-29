@@ -540,7 +540,7 @@ function saleOpts(o,set){
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
     lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),
-    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 58 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
+    h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 97 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
 }
 function drawNewSale(){
   $("h-dpics").replaceChildren(...NEWSP.mt.map((a,i)=>h("button",{type:"button","aria-label":`Bỏ ảnh mô tả ${i+1}`,onclick:()=>{NEWSP.mt.splice(i,1);drawNewSale()}},h("img",{src:a.url,alt:""}),"Bỏ")));
@@ -573,6 +573,7 @@ function saleCard(x){
   c.append(h("div",{class:"top"},h("h2",{},x.ten),!lock&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",{},()=>{delete BH[x.id]})}},"Xoá")),
     h("div",{class:"chs"},x.anh.map((a,k)=>h("div",{style:"flex:none;display:flex;flex-direction:column;align-items:center"},h("button",{type:"button","aria-label":`Ảnh ${k+1}`,onclick:()=>a.ban?toast("Đang tách nền ảnh này."):!a.tach?toast("Ảnh này không tách nền được nên video dùng ảnh gốc trong khung."):lock?toast("Chờ xong việc đang làm rồi đổi nhé."):go("anh",{k})},h("img",{src:a.img,alt:""}),a.ban?"Đang tách nền":a.khung?"Ảnh gốc":"Đã tách nền"),
       !lock&&!a.ban&&h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Bỏ ảnh này?"))go("bo_anh",{k})}},"Bỏ")))));
+    if(x.anh.some(a=>a.cut&&!a.khung))c.append(h("p",{class:"hint"},"Ảnh có sẵn bị che mất phần đáy sản phẩm, nên trong video sản phẩm đứng sau một cái kệ. Bạn tự chụp nguyên cả sản phẩm rồi thêm vào thì video đẹp hơn."));
   if(x.anh.some(a=>a.tach)&&!lock)c.append(h("p",{class:"hint"},"Ảnh sẽ hiện ở cuối video. Tách nền bị mất hình thì chạm vào ảnh để dùng ảnh gốc."));
   if(x.note)c.append(h("p",{class:"warn"},x.note));
   if(x.ban)return c.append(h("div",{class:"busy"},SBUSY[x.ban]||"Đang làm..."),h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn.")),c;

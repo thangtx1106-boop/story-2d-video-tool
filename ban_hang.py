@@ -21,7 +21,7 @@ NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
 TEN_TAM = ("Sản phẩm từ link", "Sản phẩm mới")   # tên tạm khi máy chưa đọc xong
 TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
-BAN_TACH = 2   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
+BAN_TACH = 3   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
 ANH_AI = 3   # số vật tối đa AI được vẽ thêm cho một video
 
 
@@ -55,6 +55,14 @@ def cat_man_hinh(im):
             return im.crop((0, tot[0], w, tot[1]))
     d = np.median(np.abs(np.diff(g, axis=0)), 1)[int(.9 * w):int(1.4 * w)]   # mép dưới của ảnh
     return im.crop((0, 0, w, int(.9 * w) + int(d.argmax()) + 1 if len(d) and d.max() > 6 else w))
+
+
+def cat_day(f: str) -> bool:
+    """Ảnh vừa tách có bị ghi dấu là sản phẩm cụt phần đáy không (ban_hang_viet.cut_day)."""
+    from PIL import Image
+
+    with Image.open(f) as im:
+        return im.info.get("day") == "cat"
 
 
 class BanHang:
@@ -100,7 +108,7 @@ class BanHang:
             out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
-                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
+                        "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
         return out
 
     @staticmethod
@@ -294,6 +302,7 @@ class BanHang:
                     a.pop("tach", None)
                 a.update({"tach": ra.name} if ok else {"khung": True})
                 a["ban_tach"] = BAN_TACH
+                a["cut"] = bool(ok) and cat_day(str(ra))
                 for n in (ra, self.nha / i / a["goc"]):
                     n.with_name(n.stem + "-nho.png").unlink(missing_ok=True)
                 self.luu(i)

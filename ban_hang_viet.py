@@ -166,7 +166,7 @@ KIỂU VIDEO NÀY: mỗi cảnh là một màn diễn nhỏ, hình đổi trạn
 - Chuyện về răng miệng: cảnh 1 là {"loai": "nu_cuoi", "ban": "ban_san", "vong_do": true}; cảnh kết quả là {"loai": "nu_cuoi", "ban": "sach_dan", "doi": "..."}; nu_cuoi không dùng quá 3 lần. Chuyện khác thì không dùng nu_cuoi.
 - ban_chai đứng thứ hai thì tự chà lên vật chính, có bọt.
 - Nhãn kieu "xanh_la" tự có dấu đúng, "do" tự có dấu sai: chỉ dùng cho điều đúng và điều sai. Còn lại dùng "vang", "trang", "toi".
-- Các đoạn [ẢNH THẬT] ở giữa (không phải đoạn đầu và đoạn cuối của chúng) chọn thêm "sp": "canh_vat" (sản phẩm đứng cạnh MỘT hình ở "hinh"), "dien" (hình ở "hinh" diễn giữa khung, sản phẩm nhỏ ở góc), "nhieu" (sáu sản phẩm xếp hàng), "can_canh" (sản phẩm thật to). Đoạn nói sản phẩm làm được gì thì dùng "canh_vat" hoặc "dien" với hình có "ban": "sach_dan", hoặc giot_khien, khien, la_cay. Chỉ diễn công dụng CÓ trong lời.
+- Các đoạn [ẢNH THẬT] ở giữa (không phải đoạn đầu và đoạn cuối của chúng) chọn thêm "sp": "canh_vat" (sản phẩm đứng cạnh MỘT hình ở "hinh"), "dien" (hình ở "hinh" diễn giữa khung, sản phẩm nhỏ ở góc), "nhieu" (sáu sản phẩm xếp hàng), "can_canh" (sản phẩm thật to). Đoạn nói sản phẩm làm được gì thì dùng "canh_vat" hoặc "dien" với hình có "ban": "sach_dan", hoặc giot_khien, khien. Đoạn nói mùi hương, thành phần thì hiện đúng những thứ được gọi tên. Chỉ diễn công dụng CÓ trong lời.
 - Màu nền đổi theo chuyện: nguyên nhân dùng tông ấm hoặc tối (cam, vang, den_roi), cách xử lý dùng tông mát (xanh_duong, ngoc), sản phẩm dùng tông gần màu bao bì.
 """
 
@@ -181,6 +181,7 @@ NGUYÊN TẮC
 - Cảnh 1 phải cho thấy ngay vấn đề, có nhãn lớn gây tò mò.
 - Câu khuyên "đừng làm A, hãy làm B" thì dùng so_sanh. Câu cấm thì dùng "cam": true trên vật.
 - Nhãn ("nhan") 1 đến 4 chữ, là ý chốt, KHÔNG chép lại phụ đề. Khoảng hai phần ba số cảnh có nhãn. Không bịa số liệu.
+- Câu gọi tên một thứ cụ thể (trái cây, mùi hương, thành phần, con vật, đồ dùng) thì phải hiện đúng thứ đó. Thứ đó không có trong danh sách vật thì KHÔNG lấy vật khác thay (không dùng chiếc lá cho mùi hương, không dùng giọt nước cho trái cây): ghi tên nó vào "khong_co": ["..."] của cảnh, diễn ý khác của câu, hoặc để "hinh" trống nếu là cảnh [ẢNH THẬT].
 - Không vẽ sản phẩm của shop trong các cảnh thường: ảnh thật của nó do máy tự đặt ở các cảnh ghi [ẢNH THẬT].
 
 MỖI CẢNH LÀ MỘT OBJECT
@@ -261,6 +262,37 @@ def che(canh: list, doan: list) -> list:
     return loi
 
 
+LA_THAT = re.compile(r"(?<!\w)(lá|thảo|cây|rau|thiên nhiên|tự nhiên|hữu cơ|thực vật|thuần chay)(?!\w)")
+
+
+def dung_ten(canh: list, doan: list, words: list) -> None:
+    """Câu gọi tên thứ gì (bưởi, bạc hà, con mèo...) thì cảnh phải hiện đúng thứ đó. Thứ không có hình thì thà để trống còn hơn hiện một hình khác thay vào."""
+    from ban_hang_vi import nhac_toi
+
+    for c, d in zip(canh, doan):
+        cau = " ".join(w["text"] for w in words[d["tu"]:d["den"]]).lower()
+        ten = [q for q in nhac_toi(cau) if q[0] in B.VAT]
+        hinh = [v for v in c.get("hinh") or [] if v["loai"] != "la_cay" or LA_THAT.search(cau)]
+        if d["sp"] and c.get("khong_co") and not ten:
+            hinh = []
+        co = {v["loai"] for v in hinh}
+        them = []
+        for k, (vat, chu, mau) in enumerate(ten[:3]):
+            if vat in co:
+                continue
+            truoc = cau[:cau.index(chu)].split()[-4:]
+            them.append({"loai": vat, "mood": "vui", **({"mau": mau} if mau else {}), **({"luc": chu} if k or not d["sp"] and hinh else {}), **({"cam": True} if "không" in truoc else {})})
+        if ten and d["sp"]:   # cạnh ảnh thật: chỉ những thứ được gọi tên
+            goi = [q[0] for q in ten]
+            hinh = sorted([v for v in hinh if v["loai"] in goi] + them, key=lambda v: goi.index(v["loai"]))
+            c["sp_chon"], c["ten_goi"] = "canh_vat", True
+        elif them and not c.get("so_sanh"):
+            nguoi = [v for v in hinh if v["loai"] == "nguoi"]
+            hinh = (nguoi + [v for v in hinh if v["loai"] != "nguoi"])[:4 - len(them)] + them
+        c["hinh"] = hinh
+        c.pop("khong_co", None)
+
+
 def len_canh(t: dict, doan: list, words: list) -> tuple:
     """(danh sách cảnh khớp với doan, {tên vật cần vẽ: mô tả})"""
     ve_ai = bool(t.get("ve_ai"))
@@ -279,6 +311,8 @@ def len_canh(t: dict, doan: list, words: list) -> tuple:
                 continue
             if 0 <= i < len(doan):
                 moi = D.sach_canh(q, ve)
+                if D._list(q.get("khong_co")):
+                    moi["khong_co"] = True
                 if doan[i]["sp"] or moi["hinh"] or moi.get("so_sanh") or not canh[i]:
                     canh[i] = moi
         loi = che(canh, doan)
@@ -288,6 +322,7 @@ def len_canh(t: dict, doan: list, words: list) -> tuple:
         if not loi:
             break
         hoi = user + "\nBản trước:\n" + json.dumps({"canh": [{"so": i + 1, **c} for i, c in enumerate(canh)]}, ensure_ascii=False) + "\nCần sửa: " + " ".join(loi) + '\nTrả về JSON {"canh": [chỉ những cảnh cần sửa, đủ "so"]' + (', "ve": [giữ các vật đã khai]' if ve_ai else "") + "}."
+    dung_ten(canh, doan, words)
     dung_ve = {v["ten"] for c in canh for v in [*(c.get("hinh") or []), *(q["hinh"] for q in c.get("so_sanh") or [])] if v["loai"] == "ve"}
     return canh, {k: v for k, v in ve.items() if k in dung_ve}
 
@@ -393,11 +428,39 @@ def tach_trang(im):
     return (np.clip(cv2.GaussianBlur(khoi * 255., (0, 0), 1.2), 0, 255)).astype(np.uint8)
 
 
+def cut_day(rgb, al) -> int:
+    """Hàng điểm ảnh mà sản phẩm trong ảnh nguồn bị cụt phần đáy, 0 nếu còn nguyên: đáy phẳng lì, và ngay đó là mép ảnh hoặc mép một dải quảng cáo chạy ngang qua."""
+    import numpy as np
+
+    h, w = al.shape
+    b = al > 128
+    cot = np.where(b.any(0))[0]
+    if len(cot) < 40:
+        return 0
+    day = h - 1 - b[::-1].argmax(0)
+    y = int(np.percentile(day[cot], 90))
+    if (np.abs(day[cot] - y) <= max(3, h * .008)).mean() < .6:
+        return 0
+    if y >= h * .985:
+        return y
+    k = max(4, h // 160)
+    if y - k < 0 or y + k >= h:
+        return y
+    g = rgb.astype(np.float32).mean(2)
+    ngoai = np.ones(w, bool)
+    ngoai[max(0, cot[0] - k):cot[-1] + k] = False
+    if ngoai.sum() < w * .06:
+        return 0
+    return y if (np.abs(g[y + k] - g[y - k])[ngoai] > 14).mean() > .7 else 0
+
+
 def tach_nen(vao: str, ra: str) -> bool:
     """Tách nền ảnh sản phẩm, giữ nguyên từng điểm ảnh của sản phẩm. False nếu không tách được cho ra hồn (nên dùng ảnh gốc)."""
     import cv2
     import numpy as np
     from PIL import Image, ImageOps
+
+    from PIL.PngImagePlugin import PngInfo
 
     im = ImageOps.exif_transpose(Image.open(vao)).convert("RGBA")
     im.thumbnail((1600, 1600), Image.LANCZOS)
@@ -429,7 +492,7 @@ def tach_nen(vao: str, ra: str) -> bool:
     to = st[1:, 4].max()
     giu = np.isin(lab, [k for k in range(1, n) if st[k, 4] > .5 * to])
     al = np.where(giu, al, 0).astype(np.uint8)
-    vien, _ = cv2.findContours((al > 60).astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[-2:]
+    vien, _ = cv2.findContours((al > 60).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2:]
     dac = np.zeros_like(al)
     cv2.drawContours(dac, [c for c in vien], -1, 255, -1)
     lo = (dac > 0) & (al < 60)
@@ -437,12 +500,24 @@ def tach_nen(vao: str, ra: str) -> bool:
     for k in range(1, n2):
         if st2[k, 4] < .02 * to:
             al[lab2 == k] = 255
+    # chữ trên bao bì hay bị mờ một phần: chỗ mờ nhỏ nằm trọn bên trong sản phẩm thì cho đặc lại
+    mo = (cv2.erode(dac, np.ones((9, 9), np.uint8)) > 0) & (al < 250)
+    n3, lab3, st3, _ = cv2.connectedComponentsWithStats(mo.astype(np.uint8))
+    for k in range(1, n3):
+        if st3[k, 4] < .02 * to:
+            al[lab3 == k] = 255
+    cut = cut_day(a[..., :3], al)
+    if cut:
+        al[cut + 1:] = 0
     phan = (al > 128).mean()
     ys, xs = np.where(al > 20)
     if not .02 < phan < .97 or xs.max() - xs.min() < 60 or ys.max() - ys.min() < 60:
         return False
     out = Image.fromarray(np.dstack([a[..., :3], al]), "RGBA").crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-    out.save(ra, "PNG")
+    dau = PngInfo()
+    if cut:
+        dau.add_text("day", "cat")
+    out.save(ra, "PNG", pnginfo=dau)
     return True
 
 
@@ -569,14 +644,17 @@ def xep_san_pham(canh: list, doan: list, so_anh: int, mem: bool = False):
     for k, i in enumerate(sp):
         c = canh[i]
         c.pop("so_sanh", None)
+        hinh0 = list(c.get("hinh") or [])[:3]
         giua = 0 < k < len(sp) - 1
         if giua and c.get("sp_chon") in ("canh_vat", "dien") and c.get("hinh"):
-            c["hinh"] = c["hinh"][:1 if c["sp_chon"] == "canh_vat" else 3]
+            c["hinh"] = c["hinh"][:1 if c["sp_chon"] == "canh_vat" and not c.get("ten_goi") else 3]
         else:
             c["hinh"] = []
             if c.get("sp_chon") in ("canh_vat", "dien") or mem and not giua:
                 c.pop("sp_chon", None)
         c["sp"] = "keu_goi" if k == len(sp) - 1 and k else c.get("sp_chon") or ("ra_mat" if k == 0 else "can_canh" if k % 2 else "nhieu" if mem else "ra_mat")
+        if mem and not k and c.get("ten_goi"):   # câu ra mắt nhắc luôn mùi hương, thành phần
+            c["sp"], c["hinh"] = ("canh_vat" if len(sp) > 1 else "ra_mat"), hinh0
         c["anh"] = 0 if c["sp"] == "keu_goi" or not k else k % so_anh
         if c["sp"] == "keu_goi":
             c["nhan"] = []
