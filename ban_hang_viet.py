@@ -109,8 +109,8 @@ def thong_tin(t: dict) -> str:
 
 
 def viet(t: dict) -> dict:
-    """Viết lời mới cho sản phẩm. t: ten, thong_tin, dan, cu (tiêu đề các lời đã viết, để khác đi)."""
-    user = thong_tin(t) + (f"\nLời cũ mở đầu bằng: \"{t['cu']}\". Lần này chọn góc khác hẳn." if t.get("cu") else "") + "\nViết lời đọc."
+    """Viết lời mới cho sản phẩm. t: ten, thong_tin, dan, cu (tiêu đề các lời đã viết, để khác đi), mau (cách làm học từ video khác, xem hoc_tiktok.py)."""
+    user = thong_tin(t) + (f"\nLời cũ mở đầu bằng: \"{t['cu']}\". Lần này chọn góc khác hẳn." if t.get("cu") else "") + (t.get("mau") or "") + "\nViết lời đọc."
     data = _ask(VIET, user, 0.95, 150)
     dong = sach_dong(data)
     for _ in range(2):

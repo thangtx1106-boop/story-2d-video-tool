@@ -84,6 +84,17 @@ def main(kieu: str) -> int:
         r = doc_link.tu_link({"link": "", "mo_ta": "", "anh_mo_ta": anh_thiet_ke()})
         print("ANH giây", round(time.time() - t0, 1), json.dumps(r, ensure_ascii=False, indent=1), flush=True)
         return 0
+    if kieu.startswith("hoc|"):   # viết theo cách làm của một video: chữ của nó dán sẵn sau dấu |, hoặc link TikTok
+        import hoc_tiktok as H
+
+        nguon = kieu.partition("|")[2]
+        if not H.la_link(nguon):
+            H.doc_link = lambda _: {"ten": "", "kenh": "video thử", "loi": nguon}
+        for sp in (MAU[2], MAU[0]):
+            t0 = time.time()
+            r = H.viet({**sp, "dan": "", "link": nguon})
+            print(f"HOC {sp['ten']}: {time.time() - t0:.0f} giây", json.dumps({k: v for k, v in r.items() if k != "dong"}, ensure_ascii=False), *(f"\n[{x['phan']}] {x['cau']}" for x in r.get("dong") or []), flush=True)
+        return 0
     if kieu.split("|")[0] == "link":   # đọc thử một link sản phẩm và một ảnh chụp mô tả tự dựng
         import doc_link
 

@@ -30,7 +30,7 @@ on:
         required: false
         default: ""
       thu_ban_hang:
-        description: "Thử mục Bán hàng với AI thật: so (chỉ in lời của vài sản phẩm mẫu) day_du (thêm giọng và chọn hình) link (đọc link sản phẩm và ảnh chụp mô tả) hoặc anh (đọc ảnh mô tả thiết kế). Không gửi Telegram"
+        description: "Thử mục Bán hàng với AI thật: so (chỉ in lời của vài sản phẩm mẫu) day_du (thêm giọng và chọn hình) link (đọc link sản phẩm và ảnh chụp mô tả) anh (đọc ảnh mô tả thiết kế) hoặc hoc|lời của một video (viết theo cách làm của nó). Không gửi Telegram"
         required: false
         default: ""
 
@@ -81,7 +81,7 @@ jobs:
           ASSETS: ${{ github.workspace }}/assets
           TEST_SALE: ${{ inputs.thu_ban_hang }}
         run: |
-          if [ -n "$TEST_SALE" ]; then sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-vie >/dev/null; pip install -q zerotts==0.1.5 tokenizers==0.22.1 soundfile praat-parselmouth resvg_py==0.6.0; python thu_ban_hang.py "$TEST_SALE"; else python local_run.py; fi
+          if [ -n "$TEST_SALE" ]; then sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-vie >/dev/null; pip install -q zerotts==0.1.5 tokenizers==0.22.1 soundfile praat-parselmouth resvg_py==0.6.0 sherpa-onnx==2.0.4; python thu_ban_hang.py "$TEST_SALE"; else python local_run.py; fi
       - name: Lưu kho cho lần sau
         if: always()
         uses: actions/cache/save@v4

@@ -19,6 +19,7 @@ PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người x
 KIEU = {"mem": "Mềm, đổ bóng (mới)", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
+MAX_VIDEO = 200 * 2 ** 20
 TEN_TAM = ("Sản phẩm từ link", "Sản phẩm mới")   # tên tạm khi máy chưa đọc xong
 TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
 BAN_TACH = 3   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
@@ -80,6 +81,8 @@ class BanHang:
                         x["kieu"] = "mem"
                         (f.parent / "canh.json").unlink(missing_ok=True)
                     x["kieu_moi"] = True
+                if not x.get("nhac_moi"):    # người dùng không cần nhạc nền ở video bán hàng: sản phẩm cũ cũng tắt, một lần
+                    x["nhac"], x["nhac_moi"] = "off", True
                 self.sp[f.parent.name] = x
 
     # - giữ dữ liệu
@@ -105,7 +108,7 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
@@ -151,7 +154,7 @@ class BanHang:
 
     # - thao tác từ trang
     def lam(self, q: dict):
-        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
+        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
         if not viec:
             raise LoiBanHang("Thao tác không đúng.")
         with self.khoa:
@@ -179,7 +182,7 @@ class BanHang:
         except LoiBanHang:
             shutil.rmtree(nha, ignore_errors=True)
             raise
-        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "nguoi": "nu", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
         self.nhan_chon(x, q)
         self.sp[i] = x
         self.luu(i)
@@ -203,7 +206,7 @@ class BanHang:
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "auto", "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link
@@ -308,8 +311,8 @@ class BanHang:
                 self.luu(i)
 
     def tach_lai(self):
-        """Lúc khởi động: tải sẵn bộ đọc chữ trong ảnh, tách lại những ảnh tách bằng bản cũ, và những ảnh đang tách dở lúc máy tắt."""
-        threading.Thread(target=lambda: subprocess.run([sys.executable, str(HERE / "doc_anh.py"), "--tai"], env=self.b.child_env(), timeout=3600), daemon=True).start()
+        """Lúc khởi động: tải sẵn bộ đọc chữ trong ảnh và bộ nghe tiếng Việt, tách lại những ảnh tách bằng bản cũ, và những ảnh đang tách dở lúc máy tắt."""
+        threading.Thread(target=lambda: [subprocess.run([sys.executable, str(HERE / f), "--tai"], cwd=HERE, env=self.b.child_env(), timeout=3600) for f in ("doc_anh.py", "hoc_tiktok.py")], daemon=True).start()
         lam = []
         with self.khoa:
             for i, x in self.sp.items():
@@ -400,10 +403,11 @@ class BanHang:
 
     def nhan_loi(self, x: dict, r: dict):
         x.update(dong=r["dong"], tieu_de=r["tieu_de"], da_soat=r.get("da_soat") or [])
-        if "suc_khoe" in r:
-            x["suc_khoe"] = r["suc_khoe"]
+        if "suc_khoe" in r:    # lời viết mới từ đầu, không phải bản sửa
+            x["suc_khoe"], x["hoc"] = r["suc_khoe"], r.get("hoc")
 
-    def viet(self, q: dict):
+    def viet_duoc(self, q: dict) -> tuple:
+        """(mã, sản phẩm) đã đủ ảnh, tên và thông tin để viết lời."""
         i = str(q.get("id"))
         self.ranh(i)
         self.tin(q)
@@ -414,6 +418,47 @@ class BanHang:
             raise LoiBanHang("Bạn ghi tên sản phẩm nhé.")
         if len(x["thong_tin"]) < 10:
             raise LoiBanHang("Chưa có thông tin sản phẩm. Bạn thêm ảnh mô tả hoặc gõ vài dòng công dụng nhé.")
+        return i, x
+
+    def hoc(self, q: dict):
+        """Viết lời mới theo cách làm của một video TikTok bán hàng: từ link, hoặc từ file người dùng vừa gửi lên."""
+        import hoc_tiktok
+
+        link, f = hoc_tiktok.tim_link(str(q.get("link") or "")[:2000]), self.nha / str(q.get("id")) / "doi-thu.mp4"
+        if not q.get("tu_file") and not link:
+            raise LoiBanHang("Đây không phải link TikTok. Bạn mở video, bấm Chia sẻ rồi Sao chép liên kết nhé.")
+        i, x = self.viet_duoc(q)
+        if q.get("tu_file") and not f.exists():
+            raise LoiBanHang("Máy chưa nhận đủ video, bạn chọn lại video nhé.")
+        self.chay(i, "hoc", {"task": "ban_hang_hoc", **({"file": str(f)} if q.get("tu_file") else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
+
+    def nhan_video(self, i: str, size: int, at: int, data: bytes) -> dict:
+        """Một mẩu video đối thủ người dùng gửi từ máy. Trả về đã nhận tới đâu, để mất mạng thì gửi tiếp."""
+        self.ranh(i)
+        self.lay(i)
+        if not 0 < size <= MAX_VIDEO:
+            raise LoiBanHang(f"Video nặng quá {MAX_VIDEO // 2 ** 20} MB, bạn chọn video ngắn hơn nhé.")
+        f, dau = self.nha / i / "doi-thu.mp4", self.nha / i / f"doi-thu-{size}.part"
+        with self.khoa:
+            if not data:
+                for cu in (self.nha / i).glob("doi-thu*"):
+                    if cu != dau:
+                        cu.unlink(missing_ok=True)
+                if shutil.disk_usage(self.nha).free < size + 2 ** 30:
+                    raise LoiBanHang("Máy sắp hết chỗ trống, bạn xoá bớt video cũ nhé.")
+                dau.touch()
+            co = dau.stat().st_size if dau.exists() else 0
+            if data and at == co and co + len(data) <= size:
+                with open(dau, "ab") as o:
+                    o.write(data)
+                co += len(data)
+            if co == size:
+                dau.replace(f)
+                return {"at": size, "done": True}
+        return {"at": co}
+
+    def viet(self, q: dict):
+        i, x = self.viet_duoc(q)
         self.chay(i, "viet", {"task": "ban_hang_viet", "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
 
     def sua(self, q: dict):
