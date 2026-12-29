@@ -305,6 +305,7 @@ class Bot:
         self.covers = {}  # ảnh bìa đang làm: {mã video: ""}, hoặc lý do lần vẽ gần nhất chưa được như ý
         self.youtube = youtube_post.YouTube(self, DATA, VIDEOS, read_json, write_json)
         self.tiktok = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json)
+        self.tiktok_ban = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json, "tiktok_ban", "mục Bán hàng", self.tiktok, auto=True)   # kênh riêng cho video bán hàng
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
         self.reader = doi_thu.Reader(DATA, read_json, write_json)
         self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
@@ -858,6 +859,8 @@ class Bot:
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise youtube_post.YouTubeError("Video này không còn trong máy.")
+        if (info.get("script") or {}).get("ban_hang"):
+            raise youtube_post.YouTubeError("Video bán hàng chỉ đăng lên kênh TikTok bán hàng, không lên YouTube.")
         self.youtube.add(vid, info, pick)
 
     # --- ảnh bìa YouTube -------------------------------------------------
@@ -915,11 +918,15 @@ class Bot:
             text = f"TikTok: {t.conf['name']}\n{how}. Đổi trong app, mục Video."
         self.say(text, **({"reply_markup": self.web.button()} if self.web.url else {}))
 
+    def tiktok_cua(self, info: dict):
+        """Kết nối TikTok dùng cho video này: video bán hàng chỉ lên kênh bán hàng, video khác không bao giờ lên kênh đó."""
+        return self.tiktok_ban if (info.get("script") or {}).get("ban_hang") else self.tiktok
+
     def post_tiktok(self, vid: str, pick: str = ""):
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise tiktok_post.TikTokError("Video này không còn trong máy.")
-        self.tiktok.add(vid, info, pick)
+        self.tiktok_cua(info).add(vid, info, pick)
 
     # --- Facebook --------------------------------------------------------
 
@@ -935,6 +942,8 @@ class Bot:
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise facebook_post.FacebookError("Video này không còn trong máy.")
+        if (info.get("script") or {}).get("ban_hang"):
+            raise facebook_post.FacebookError("Video bán hàng chỉ đăng lên kênh TikTok bán hàng, không lên Facebook.")
         self.facebook.add(vid, info, pick)
 
     # --- giờ đăng chọn từ lúc tạo video ----------------------------------
@@ -1315,19 +1324,22 @@ class Bot:
         caption = (res["description"] + (f"\n{credit}" if credit else "") + "\n\n" + " ".join(res["hashtags"])).strip()
         copy = [[{"text": label, "copy_text": {"text": t}}] for label, t in
                 (("Chép tiêu đề + hashtag YouTube", res["youtube"]), ("Chép mô tả và hashtag", caption)) if len(t) <= 256]
-        if vid and self.youtube.connected and "yt" not in to and (plan or script.get("ban_hang") or not self.youtube.conf["auto"]):
+        ban, tk = bool(script.get("ban_hang")), self.tiktok_cua({"script": script})
+        if ban:
+            copy = copy[-1:] if len(caption) <= 256 else []
+        if vid and not ban and self.youtube.connected and "yt" not in to and (plan or not self.youtube.conf["auto"]):
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.tiktok.connected and "tk" not in to and (plan or script.get("ban_hang") or not self.tiktok.conf["auto"]) and not script.get("audio"):
+        if vid and tk.connected and "tk" not in to and (plan or not tk.conf["auto"]) and not script.get("audio"):
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and self.facebook.connected and "fb" not in to:
+        if vid and not ban and self.facebook.connected and "fb" not in to:
             copy.append([{"text": "Đăng Facebook ngay", "callback_data": f"fb:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and not script.get("ban_hang") and (not series or series.get("last")):  # tập giữa truyện thì đã có lời mời viết tập sau
             copy.append([{"text": "Viết tập tiếp theo của video này", "callback_data": f"tt:{vid}"}])
         self.say("Nội dung đăng, chạm vào chữ để chép:\n\n"
-                 f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n"
+                 + ("" if ban else f"Tiêu đề + hashtag YouTube ({len(res['youtube'])}/100 ký tự):\n<code>{html.escape(res['youtube'])}</code>\n\n") +
                  f"Mô tả và hashtag:\n<code>{html.escape(caption)}</code>",
                  parse_mode="HTML", reply_markup={"inline_keyboard": copy})
         return {"title": res["title"], "youtube": res["youtube"], "caption": caption, **({"credit": credit} if credit else {})}
@@ -1624,7 +1636,8 @@ class Bot:
                                 **({"plan": plan} if plan else {}))
                 if plan:  # đã chọn nơi đăng cho riêng video này nên không theo lựa chọn tự đăng chung
                     self.run_plan(vid)
-                if job.get("ban_hang"):  # video bán hàng phải gắn giỏ hàng bằng tay nên không tự đăng theo lựa chọn chung
+                if job.get("ban_hang"):  # chỉ lên kênh TikTok bán hàng, không theo lựa chọn tự đăng của kênh truyện
+                    self.ban_hang.tu_dang(job["ban_hang"], vid)
                     return
                 if not plan and self.youtube.connected and self.youtube.conf["auto"]:
                     try:
@@ -1665,6 +1678,7 @@ class Bot:
         threading.Thread(target=self.writer, daemon=True).start()
         self.youtube.start()
         self.tiktok.start()
+        self.tiktok_ban.start()
         self.facebook.start()
         self.kitchen.start()
         self.own.start()

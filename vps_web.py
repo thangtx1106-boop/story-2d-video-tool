@@ -173,7 +173,7 @@ class Web:
                             "sid": info["sid"] if info["sid"] in self.b.stories else "",
                             "yt": self.b.youtube.status(f.stem), "cover": self.cover(f.stem),
                             "fb": self.b.facebook.status(f.stem),
-                            "tk": self.b.tiktok.status(f.stem),
+                            "tk": (self.b.tiktok_ban if info["ban"] else self.b.tiktok).status(f.stem),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
 
@@ -239,12 +239,13 @@ class Web:
                     "next": y.next_at(), "choices": youtube_post.PRIVACY, "setup": youtube_post.SETUP_URL,
                     "client": bool(y.conf.get("client_id")), "api": y.api_url(), "login": y.login_url()}
 
-    def tiktok(self) -> dict:
+    def tiktok(self, t=None) -> dict:
         """Tình trạng kết nối TikTok qua Buffer. Không bao giờ gửi khoá ra trang."""
-        t = self.b.tiktok
+        t = t or self.b.tiktok
         with t.cv:
             return {"on": t.connected, "channel": t.conf.get("name", ""), "auto": t.conf["auto"], "times": t.conf["times"],
-                    "ai": t.conf["ai"], "next": t.next_at(), "keys": tiktok_post.KEY_URL, "channels": tiktok_post.CHANNELS_URL}
+                    "ai": t.conf["ai"], "next": t.next_at(), "keys": tiktok_post.KEY_URL, "channels": tiktok_post.CHANNELS_URL,
+                    "tim": t.tim.get("kenh") or [], "co_khoa": bool(t.kia.conf.get("key")), "kia": t.kia.conf.get("name", "")}
 
     def facebook(self) -> dict:
         """Tình trạng kết nối Facebook. Không bao giờ gửi mã bí mật ra trang."""
@@ -277,7 +278,7 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j), "plan": self.plan(j), "length": j["opts"]["length"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link),
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "tiktok_ban": self.tiktok(self.b.tiktok_ban), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link),
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
@@ -559,10 +560,10 @@ class Web:
 
     def on_tiktok(self, q: dict):
         """Kết nối TikTok qua Buffer, chọn cách đăng, đăng hoặc bỏ hẹn một video."""
-        t, what = self.b.tiktok, q.get("action")
+        t, what = self.b.tiktok_ban if q.get("kenh") == "ban" else self.b.tiktok, q.get("action")
         try:
             if what == "connect":
-                t.connect(str(q.get("key") or "")[:600])
+                t.connect(str(q.get("key") or "")[:600], str(q.get("channel") or "")[:100])
             elif what == "opts":
                 t.set_opts(q.get("auto"), q.get("times"), q.get("ai"))
             elif what == "disconnect":
@@ -570,7 +571,8 @@ class Web:
             elif what == "post":
                 self.b.post_tiktok(str(q.get("id")), str(q.get("when") or ""))
             elif what == "cancel":
-                t.cancel(str(q.get("id")))
+                vid = str(q.get("id"))
+                (self.b.tiktok_ban if vid in self.b.tiktok_ban.posts else self.b.tiktok).cancel(vid)
             else:
                 raise Bad("Thao tác không đúng.")
         except tiktok_post.TikTokError as e:

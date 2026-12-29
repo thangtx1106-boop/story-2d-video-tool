@@ -49,6 +49,11 @@ else
   apt_run update || true   # không làm mới được danh sách thì vẫn thử cài
   apt_run install -y "${MISSING[@]}"
 fi
+if ! installed tesseract-ocr-vie; then   # đọc chữ trong ảnh chụp mô tả sản phẩm (mục Bán hàng)
+  say "Cài bộ đọc chữ tiếng Việt..."
+  apt_run update || true
+  apt_run install -y tesseract-ocr tesseract-ocr-vie || echo "   Chưa cài được bộ đọc chữ, các phần khác vẫn dùng bình thường."
+fi
 FONT=/usr/share/fonts/truetype/bvp/BeVietnamPro-ExtraBold.ttf
 if [ ! -s "$FONT" ]; then
   mkdir -p "$(dirname "$FONT")"
