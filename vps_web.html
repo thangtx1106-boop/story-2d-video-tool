@@ -520,7 +520,7 @@ function draftCard(d){
 }
 
 // --- mục Bán hàng: ảnh và thông tin sản phẩm -> lời đọc -> video hoạt hình, cuối clip là ảnh thật
-const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"off",nguoi:"nu",ve_ai:false,logo:false};
+const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"off",nguoi:"nam",ve_ai:false,logo:false};
 let saleSeen=false;
 const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {phần: chữ}, sua, hinh, tin}}
 async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ
@@ -536,7 +536,7 @@ async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đ�
 function saleOpts(o,set){
   const lb=t=>h("span",{class:"lb"},t),sel=h("select",{"aria-label":"Nhạc nền",onchange:e=>set({nhac:e.target.value})},S.musics.map(([v,n])=>h("option",{value:v},n)));
   sel.value=S.musics.some(m=>m[0]===o.nhac)?o.nhac:"auto";
-  return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
+  return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),h("p",{class:"hint"},"Tự động là giọng nam Adam."),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
     lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),

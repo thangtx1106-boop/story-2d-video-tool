@@ -83,6 +83,10 @@ class BanHang:
                     x["kieu_moi"] = True
                 if not x.get("nhac_moi"):    # người dùng không cần nhạc nền ở video bán hàng: sản phẩm cũ cũng tắt, một lần
                     x["nhac"], x["nhac_moi"] = "off", True
+                if not x.get("giong_moi"):   # giọng tự động nay là giọng nam: người giới thiệu mặc định đổi theo, một lần
+                    if x.get("giong") == "auto" and x.get("nguoi") == "nu":
+                        x["nguoi"] = "nam"
+                    x["giong_moi"] = True
                 self.sp[f.parent.name] = x
 
     # - giữ dữ liệu
@@ -119,7 +123,7 @@ class BanHang:
         """Dấu của lời và giọng hiện tại, để biết bản nghe thử hay cảnh cũ còn khớp không."""
         import hashlib
 
-        return hashlib.sha1(json.dumps([x.get("giong"), x.get("dong")], ensure_ascii=False).encode()).hexdigest()[:10]
+        return hashlib.sha1(json.dumps(["nhip 2", x.get("giong"), x.get("dong")], ensure_ascii=False).encode()).hexdigest()[:10]
 
     def anh_file(self, ten: str) -> tuple:
         """(file ảnh nhỏ, kiểu) cho trang."""
@@ -182,7 +186,7 @@ class BanHang:
         except LoiBanHang:
             shutil.rmtree(nha, ignore_errors=True)
             raise
-        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "nguoi": "nu", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
         self.nhan_chon(x, q)
         self.sp[i] = x
         self.luu(i)
@@ -206,7 +210,7 @@ class BanHang:
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "nguoi": "nu", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link
@@ -473,7 +477,7 @@ class BanHang:
         self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
 
     def giong(self, x: dict) -> str:
-        return "kimoanh" if x["giong"] not in sys.modules[type(self.b).__module__].AUDIO_VOICES or x["giong"] == "auto" else x["giong"]
+        return "adam" if x["giong"] not in sys.modules[type(self.b).__module__].AUDIO_VOICES or x["giong"] == "auto" else x["giong"]
 
     def nghe(self, q: dict):
         i = str(q.get("id"))

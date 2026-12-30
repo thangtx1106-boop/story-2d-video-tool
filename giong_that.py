@@ -248,8 +248,11 @@ def express(x, voice: str, emotion: str, text: str = ""):
     return x.astype("float32")
 
 
-def smooth(x, up: float = 1.0, near: float = 0.025):
-    """Dựng lại giọng với cao độ trơn và cao hơn `up` nửa cung (một phím đàn): bớt rung, bớt khàn."""
+LIVELY = {"adam": (156, 1.35, 1.6)}  # lời bán hàng: (cao độ giữa của giọng, nới lên xuống, nâng nửa cung), theo nhịp mẫu người dùng gửi. Mọi câu dùng chung một mốc để cả bài là một giọng
+
+
+def smooth(x, up: float = 1.0, near: float = 0.025, mid: float = 0, wide: float = 1.0):
+    """Dựng lại giọng với cao độ trơn và cao hơn `up` nửa cung (một phím đàn): bớt rung, bớt khàn. Có mid thì nới lên xuống quanh mốc đó."""
     import numpy as np
     import parselmouth
     from parselmouth.praat import call
@@ -263,7 +266,10 @@ def smooth(x, up: float = 1.0, near: float = 0.025):
     hz = np.array([call(tier, "Get value at index", i) for i in range(1, n + 1)])
     new = call("Create PitchTier", "p", 0, len(x) / SR)
     for t in at:
-        call(new, "Add point", t, float(np.median(hz[np.abs(at - t) <= near])) * 2 ** (up / 12))
+        f = float(np.median(hz[np.abs(at - t) <= near]))
+        if mid:
+            f = mid * 2 ** (float(np.clip(12 * np.log2(f / mid), -9, 9)) * wide / 12)
+        call(new, "Add point", t, f * 2 ** (up / 12))
     call([new, man], "Replace pitch tier")
     return call(man, "Get resynthesis (overlap-add)").values[0].astype("float32")
 
@@ -293,8 +299,9 @@ def speak(tts, text: str, voice: str, emotion: str):
     if off >= 0.55:
         print(f"Câu đọc dài ngắn lạ (lệch {off:.1f}): {text[:60]}", flush=True)
     out = express(best, voice, emotion, text)
-    if voice == "adam":  # giọng gốc hơi khè: làm trơn, không nâng
-        return smooth(out, 0.0, 0.02)
+    if voice == "adam":  # giọng gốc hơi khè: làm trơn
+        mid, wide, up = LIVELY["adam"] if emotion == "ban" else (0, 1.0, 0.0)
+        return smooth(out, up, 0.02, mid, wide)
     return smooth(out) if voice == "toi" else out
 
 

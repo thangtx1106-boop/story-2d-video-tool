@@ -662,7 +662,7 @@ def _do_to(raw, sr: int) -> list:
         return app.audio_envelope(f.name)
 
 
-NHANH_RIENG = {"maichi": 1.04, "quoctuan": .95, "adam": 1.0, "trucly": 1.0, "doantrang": 1.0}   # giọng vốn đã đọc nhanh: giữ cho tròn tiếng
+NHANH_RIENG = {"maichi": 1.04, "quoctuan": .95, "adam": 1.06, "trucly": 1.0, "doantrang": 1.0}   # giọng vốn đã đọc nhanh: giữ cho tròn tiếng
 
 
 def noi_loi(dong: list, tieng: list, out: str, giong: str = "") -> tuple:
