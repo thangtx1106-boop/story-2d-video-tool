@@ -16,16 +16,17 @@ import time
 # Giọng kể: (tên, giới tính). Hai giọng đầu là giọng tự động; giọng nào chọn được ở đâu thì xem VOICES, AUDIO_VOICES trong vps_bot.py
 VOICES = {"kimoanh": ("Kim Oanh", "female"), "maichi": ("Mai Chi", "female"), "hamy": ("Hà My", "female"), "baotrang": ("Bảo Trang", "female"),
           "trucly": ("Trúc Ly", "female"), "doantrang": ("Đoan Trang", "female"),
-          "quangminh": ("Quang Minh", "male"), "huuduc": ("Hữu Đức", "male"), "giahuy": ("Gia Huy", "male"), "tiendat": ("Tiến Đạt", "male")}
+          "quangminh": ("Quang Minh", "male"), "huuduc": ("Hữu Đức", "male"), "adam": ("Adam", "male"), "quoctuan": ("Quốc Tuấn", "male"), "giahuy": ("Gia Huy", "male"), "tiendat": ("Tiến Đạt", "male")}
 OTHERS = {"female": ("maichi", "baotrang", "hamy"), "male": ("giahuy", "tiendat", "huuduc")}  # cho nhân vật trong truyện
-VIENEU = {"trucly": ("Trúc Ly", "Mai Anh"), "doantrang": ("Đoan Trang", "Đoan Trang")}  # (chất giọng, cách đọc mượn của giọng lên xuống nhiều hơn); giọng của VieNeu, chỉ để kể chuyện
-QUICK = {"trucly", "doantrang"}
+VIENEU = {"trucly": ("Trúc Ly", "Mai Anh"), "doantrang": ("Đoan Trang", "Đoan Trang"), "quoctuan": ("Quốc Tuấn", "Quốc Tuấn"),
+          "adam": ("Adam bựa", "Thiền Tâm Đức")}  # (chất giọng, cách đọc mượn của giọng lên xuống nhiều hơn); giọng của VieNeu, chỉ để kể chuyện
+QUICK = {"trucly", "doantrang", "quoctuan", "adam"}
 PACE = {"doantrang": 1.2}      # tăng tốc sau khi đọc, đúng như mẫu người dùng đã chọn
 BREATH = 0.3                   # chỗ nghỉ dài nhất trong câu (giây) của các giọng đọc nhanh
 # Nhấn nhá trong câu cho giọng đọc nhanh: chữ cần nhấn, và chỗ nên dừng một nhịp trước khi nói điều bất ngờ
 STRESS = r"không ai|không thể|không hề|không tin|chưa bao giờ|chưa từng|duy nhất|chỉ|chính|tất cả|rất|quá|cực kỳ|vô cùng|hoàn toàn|ngay|mãi mãi|hoá ra|hóa ra|thì ra|bất ngờ|đột nhiên|bỗng|sự thật"
 HOLD = r"(?<!\w)(hoá ra|hóa ra|thì ra|nào ngờ|không ngờ|đột nhiên|bỗng nhiên|sự thật là|vậy mà|thế nhưng)(?= \w)"
-PER_MINUTE = {"trucly": 230, "doantrang": 235, "toi": 165}  # số tiếng mỗi phút của truyện audio đọc bằng giọng này, giọng khác khoảng 200
+PER_MINUTE = {"trucly": 230, "doantrang": 235, "quoctuan": 240, "adam": 225, "toi": 165}  # số tiếng mỗi phút của truyện audio đọc bằng giọng này, giọng khác khoảng 200
 OWN_ENV = "GIONG_TOI"           # đường dẫn file giọng của chủ máy (giong_toi.py), có file thì có thêm giọng "toi"
 SR = 48000
 
@@ -190,6 +191,10 @@ def express(x, voice: str, emotion: str, text: str = ""):
     import parselmouth
     from parselmouth.praat import call
 
+    if emotion == "ban":  # lời bán hàng: giữ nguyên giọng gốc, chỉ cho các câu to bằng nhau. Nâng giọng theo từng câu làm giọng khè và mỗi câu một kiểu
+        x = np.asarray(x, "float64")
+        on = np.abs(x) > np.abs(x).max() * 0.05
+        return (x * 0.12 / max(float(np.sqrt((x[on] ** 2).mean())), 1e-6)).astype("float32")
     wide, up, speed, db, rest = EMOTION.get(emotion, EMOTION["normal"])
     wide *= LIFT.get(voice, 1.0)
     quick = voice in QUICK
@@ -243,13 +248,16 @@ def express(x, voice: str, emotion: str, text: str = ""):
     return x.astype("float32")
 
 
-def smooth(x):
-    """Dựng lại giọng với cao độ trơn và cao hơn nửa cung (một phím đàn): bớt rung, bớt khàn."""
+LIVELY = {"adam": (156, 1.35, 1.6)}  # lời bán hàng: (cao độ giữa của giọng, nới lên xuống, nâng nửa cung), theo nhịp mẫu người dùng gửi. Mọi câu dùng chung một mốc để cả bài là một giọng
+
+
+def smooth(x, up: float = 1.0, near: float = 0.025, mid: float = 0, wide: float = 1.0):
+    """Dựng lại giọng với cao độ trơn và cao hơn `up` nửa cung (một phím đàn): bớt rung, bớt khàn. Có mid thì nới lên xuống quanh mốc đó."""
     import numpy as np
     import parselmouth
     from parselmouth.praat import call
 
-    man = call(parselmouth.Sound(x.astype("float64"), SR), "To Manipulation", 0.01, 65, 350)
+    man = call(parselmouth.Sound(x.astype("float64"), SR), "To Manipulation", 0.01, 65, 400 if near < 0.025 else 350)
     tier = call(man, "Extract pitch tier")
     n = call(tier, "Get number of points")
     if n < 5:
@@ -258,7 +266,10 @@ def smooth(x):
     hz = np.array([call(tier, "Get value at index", i) for i in range(1, n + 1)])
     new = call("Create PitchTier", "p", 0, len(x) / SR)
     for t in at:
-        call(new, "Add point", t, float(np.median(hz[np.abs(at - t) <= 0.025])) * 2 ** (1 / 12))
+        f = float(np.median(hz[np.abs(at - t) <= near]))
+        if mid:
+            f = mid * 2 ** (float(np.clip(12 * np.log2(f / mid), -9, 9)) * wide / 12)
+        call(new, "Add point", t, f * 2 ** (up / 12))
     call([new, man], "Replace pitch tier")
     return call(man, "Get resynthesis (overlap-add)").values[0].astype("float32")
 
@@ -271,7 +282,8 @@ def speak(tts, text: str, voice: str, emotion: str):
         say = re.sub(r"\s+", " ", re.sub(r"[\"“”«»*_#()\[\]]", " ", text)).strip()
         if voice in QUICK:
             say = re.sub(HOLD, r"\1,", say, flags=re.I)
-        read, want = lambda: tts.infer(say, voice=VIENEU[voice]), (0.25 if voice == "toi" else 0.19) * syllables(spoken(text)) + 0.2
+        more = {"temperature": 0.5} if emotion == "ban" else {}  # bớt ngẫu nhiên cho các câu giống giọng nhau
+        read, want = lambda: tts.infer(say, voice=VIENEU[voice], **more), (0.25 if voice == "toi" else 0.19) * syllables(spoken(text)) + 0.2
     else:
         say = spoken(text)
         read, want = lambda: tts.synthesize(say, voice=voice), 0.23 * syllables(say) + 0.25
@@ -287,6 +299,9 @@ def speak(tts, text: str, voice: str, emotion: str):
     if off >= 0.55:
         print(f"Câu đọc dài ngắn lạ (lệch {off:.1f}): {text[:60]}", flush=True)
     out = express(best, voice, emotion, text)
+    if voice == "adam":  # giọng gốc hơi khè: làm trơn
+        mid, wide, up = LIVELY["adam"] if emotion == "ban" else (0, 1.0, 0.0)
+        return smooth(out, up, 0.02, mid, wide)
     return smooth(out) if voice == "toi" else out
 
 

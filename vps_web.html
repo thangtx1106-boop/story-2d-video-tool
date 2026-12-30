@@ -520,7 +520,7 @@ function draftCard(d){
 }
 
 // --- mục Bán hàng: ảnh và thông tin sản phẩm -> lời đọc -> video hoạt hình, cuối clip là ảnh thật
-const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"off",nguoi:"nu",ve_ai:false,logo:false};
+const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"mem",nhac:"off",nguoi:"nam",ve_ai:false,logo:false};
 let saleSeen=false;
 const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {phần: chữ}, sua, hinh, tin}}
 async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ
@@ -536,7 +536,7 @@ async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đ�
 function saleOpts(o,set){
   const lb=t=>h("span",{class:"lb"},t),sel=h("select",{"aria-label":"Nhạc nền",onchange:e=>set({nhac:e.target.value})},S.musics.map(([v,n])=>h("option",{value:v},n)));
   sel.value=S.musics.some(m=>m[0]===o.nhac)?o.nhac:"auto";
-  return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
+  return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),h("p",{class:"hint"},"Tự động là giọng nam Adam."),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
     lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),
@@ -580,7 +580,7 @@ function saleCard(x){
   if(x.viec)return c.append(h("div",{class:"busy"},x.viec==="lam"?"Đang làm video, xem tiến độ ở đầu trang.":"Đang chờ tới lượt làm video.")),c;
   if(x.sua_duoc)c.append(saleFix(x,t,go));
   if(x.dong.length){
-    const count=h("p",{class:"hint"}),tick=()=>{const n=Object.values(loi()).reduce((a,s)=>a+saleWords(s),0);count.textContent=`${n} chữ, video khoảng ${Math.round(n/3.45)} giây.`+(n>150?" Hơi dài, nên khoảng 110 đến 135 chữ.":n<80?" Hơi ngắn, nên khoảng 110 đến 135 chữ.":"")};
+    const count=h("p",{class:"hint"}),tick=()=>{const n=Object.values(loi()).reduce((a,s)=>a+saleWords(s),0);count.textContent=`${n} chữ, video khoảng ${Math.round(n/3.45)} giây.`+(n>150?" Hơi dài, nên khoảng 115 đến 140 chữ.":n<80?" Hơi ngắn, nên khoảng 115 đến 140 chữ.":"")};
     c.append(h("p",{class:"hint"},"Mỗi dòng là một câu. Bạn sửa thẳng vào ô, rồi bấm Làm video."));
     for(const [p,name] of Object.entries(S.ban_phan)){
       const a=h("textarea",{class:"s","aria-label":name,maxlength:3000,oninput:e=>{t.loi[p]=e.target.value;tick()}});a.value=part(p);a.rows=Math.max(2,part(p).split("\n").reduce((n,s)=>n+Math.ceil((s.length||1)/38),0));a.style.minHeight="0";

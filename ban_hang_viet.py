@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 import traceback
@@ -18,20 +19,26 @@ import ban_hang_dung as D
 import ban_hang_hinh as B
 
 PHAN = {"mo": "Mở đầu", "lat": "Gỡ lỗi", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Sản phẩm"}
-IT, NHIEU = 100, 142          # số chữ của lời cho khoảng 40 giây
+IT, NHIEU = 105, 148          # số chữ của lời cho khoảng 40 giây
 LUU_Y = {"suc_khoe": "Hình minh hoạ · Không thay thế tư vấn y tế", "": "Hình minh hoạ"}
 
-VIET = """Bạn viết lời đọc cho video bán hàng dọc 40 giây có nhân vật hoạt hình, đăng TikTok. Người xem lướt rất nhanh, nên lời phải như một người bạn mách mẹo, không như quảng cáo.
+VIET = """Bạn viết lời đọc cho video bán hàng dọc 40 giây có nhân vật hoạt hình, đăng TikTok. Người xem lướt rất nhanh, nên lời phải như một người bạn mách mẹo, không như quảng cáo, và nghe xong thấy muốn có món đó.
 
 KHUNG BẮT BUỘC, đúng thứ tự, mỗi câu gắn một "phan":
 1. "mo" (1-2 câu): một câu hỏi gây tò mò về chuyện khó chịu hằng ngày mà ai cũng gặp, tốt nhất là nghịch lý (đã làm đúng mà vẫn bị). KHÔNG nhắc sản phẩm.
 2. "lat" (1 câu): nói đó không phải lỗi của người xem.
 3. "nguyen_nhan" (3-4 câu): thủ phạm thật là gì, nó làm gì, vì sao cách thường làm không ăn thua. Dùng vật cụ thể vẽ được thành hình (vi khuẩn, bụi, sợi tóc, dạ dày, dầu mỡ...).
 4. "cach" (2-3 câu): mẹo làm được ngay, có ích kể cả khi không mua gì.
-5. "san_pham" (4-5 câu, 40 đến 58 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu. Mỗi câu sau nói một điều nhìn thấy được mà sản phẩm làm, nối với nguyên nhân ở trên, và phải CÓ TRONG THÔNG TIN SHOP ĐƯA; shop đưa ít thì viết 2-3 câu thôi. Câu cuối mời nhẹ nhàng kiểu "xem kỹ nhãn rồi bấm giỏ hàng nha".
+5. "san_pham" (4-5 câu, 40 đến 58 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu. Mỗi câu sau nói một điều nhìn thấy được mà sản phẩm làm, nối với nguyên nhân ở trên, và phải CÓ TRONG THÔNG TIN SHOP ĐƯA; shop đưa ít thì viết 2-3 câu thôi. Câu cuối là lời mời ấm áp, tươi vui, 8 đến 13 chữ: nhắc lại đúng chuyện khó chịu ở câu mở đầu rồi rủ bấm giỏ hàng.
+
+TRUYỀN CẢM HỨNG MUA
+- Nói lợi ích thay vì tính năng: từ điều shop đưa, cho người xem thấy lúc dùng nó tiện, dễ chịu ra sao, không thêm công dụng mới. Ví dụ shop ghi "nắp bật, 50 gam" thì viết "Nắp bật một tay, nhỏ gọn bỏ túi là đi".
+- Phần "san_pham" vui và chắc hơn phần trước, câu sau hấp dẫn hơn câu trước, điều đáng giá nhất của sản phẩm đứng ngay trước lời mời.
+- Lời mời nói với đúng người đang gặp chuyện đó, kiểu "Ai hay gặp cảnh này thì bấm giỏ hàng xem thử nha", tự viết câu riêng cho sản phẩm. Không giục giã giả ("chỉ hôm nay", "sắp hết hàng"), không doạ.
 
 CÁCH VIẾT
-- Tổng cộng 110 đến 135 chữ (đếm từng tiếng). Mỗi câu 5 đến 13 chữ, câu ngắn, động từ mạnh, vật cụ thể. Không gạch đầu dòng, không emoji.
+- Mỗi câu là một hơi nói liền: một ý, nhiều nhất một dấu phẩy, không xếp nhiều cụm rời cạnh nhau.
+- Tổng cộng 115 đến 140 chữ (đếm từng tiếng). Mỗi câu 5 đến 13 chữ, câu ngắn, động từ mạnh, vật cụ thể. Không gạch đầu dòng, không emoji.
 - Giọng nói miệng thân mật miền Nam hoặc trung tính, xưng "mình", gọi "bạn". Không dùng "siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất".
 - Số viết bằng chữ (một lít tám, ba mươi mi li). Chữ nước ngoài hay tên riêng khó đọc thì viết ngay sau nó cách đọc tiếng Việt trong ngoặc nhọn, ví dụ: Vaseline {va dơ lin}, SunMilk {san miu}. Chữ gốc luôn phải đứng trước ngoặc. Chữ tiếng Việt thì không cần.
 - Câu mở đầu phải nói rõ chuyện gì, đọc một lần là hiểu và thấy đúng chuyện của mình. Các câu nối nhau có lý: câu sau trả lời câu trước.
@@ -119,9 +126,9 @@ def viet(t: dict) -> dict:
             thieu.append(f"tên sản phẩm \"{t['ten']}\" trong phần san_pham")
         if IT <= n <= NHIEU and not thieu:
             break
-        loi = (f"Lời đang có {n} chữ, cần 110 đến 135 chữ: " + ("viết thêm chi tiết cụ thể." if n < IT else "cắt bớt.") if not IT <= n <= NHIEU else "") + (f" Thiếu: {', '.join(thieu)}." if thieu else "")
+        loi = (f"Lời đang có {n} chữ, cần 115 đến 140 chữ: " + ("viết thêm chi tiết cụ thể." if n < IT else "cắt bớt.") if not IT <= n <= NHIEU else "") + (f" Thiếu: {', '.join(thieu)}." if thieu else "")
         moi = _ask(VIET, user + f"\nBản trước:\n{json.dumps(dong, ensure_ascii=False)}\n{loi} Sửa lại và trả về trọn bản mới.", 0.7)
-        if (d := sach_dong(moi)) and (abs(dem(d) - 122) < abs(n - 122) or thieu):
+        if (d := sach_dong(moi)) and (abs(dem(d) - 127) < abs(n - 127) or thieu):
             dong, data = d, {**data, **{k: moi[k] for k in ("tieu_de", "suc_khoe") if k in moi}}
     if len(dong) < 4:
         raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
@@ -213,7 +220,7 @@ Trả về JSON: {"canh": [đủ mọi đoạn, đúng thứ tự]""" + (', "ve"
 
 
 def chia_doan(words: list, dong: list) -> list:
-    """Chia lời thành các đoạn 1,3 tới khoảng 4 giây, mỗi đoạn một cảnh, không vắt qua hai phần thường / sản phẩm."""
+    """Chia lời thành các đoạn khoảng 1,2 tới 4 giây, mỗi đoạn một cảnh, không vắt qua hai phần thường / sản phẩm."""
     doan = []
     for x in dong:
         a, b = x["tu"], x["den"]
@@ -222,7 +229,7 @@ def chia_doan(words: list, dong: list) -> list:
         dai = lambda m: words[m[1] - 1]["end"] - words[m[0]]["start"]  # noqa: E731
         k = 0
         while k < len(manh):  # vế quá ngắn thì nhập vào vế bên cạnh
-            if len(manh) > 1 and dai(manh[k]) < 1.3:
+            if len(manh) > 1 and dai(manh[k]) < 1.15:
                 j = k + 1 if k + 1 < len(manh) and (k == 0 or dai(manh[k + 1]) < dai(manh[k - 1])) else k - 1
                 a1, b1 = min(j, k), max(j, k)
                 manh[a1:b1 + 1] = [[manh[a1][0], manh[b1][1]]]
@@ -230,12 +237,12 @@ def chia_doan(words: list, dong: list) -> list:
                 continue
             k += 1
         for m in manh:
-            n = max(1, round(dai(m) / 3)) if dai(m) > 4.2 else 1
+            n = max(1, round(dai(m) / 2.8)) if dai(m) > 3.9 else 1
             moc = [m[0] + round((m[1] - m[0]) * q / n) for q in range(n + 1)]
             doan += [{"tu": moc[q], "den": moc[q + 1], "sp": x["phan"] == "san_pham"} for q in range(n) if moc[q + 1] > moc[q]]
     gon = []
-    for d in doan:  # câu cụt dưới một giây thì đi chung cảnh với câu trước
-        if gon and gon[-1]["sp"] == d["sp"] and words[d["den"] - 1]["end"] - words[d["tu"]]["start"] < .9:
+    for d in doan:  # câu cụt dưới 0,8 giây thì đi chung cảnh với câu trước
+        if gon and gon[-1]["sp"] == d["sp"] and words[d["den"] - 1]["end"] - words[d["tu"]]["start"] < .8:
             gon[-1]["den"] = d["den"]
         else:
             gon.append(d)
@@ -559,11 +566,11 @@ def doc_loi(dong: list, giong: str, kho: Path) -> list:
     import app
 
     kho.mkdir(parents=True, exist_ok=True)
-    out = [kho / (hashlib.sha1(f"{giong}|{x['cam_xuc']}|{doc(x['cau'])}".encode()).hexdigest()[:16] + ".mp3") for x in dong]
+    out = [kho / (hashlib.sha1(f"{giong}|ban|{doc(x['cau'])}".encode()).hexdigest()[:16] + ".mp3") for x in dong]
     can = [i for i, f in enumerate(out) if not f.exists()]
     if can:
         tam = kho / f"tam{os.getpid()}"
-        story = {"characters": [], "shots": [{"voice_text": doc(dong[i]["cau"]), "speaker": "narrator", "emotion": dong[i]["cam_xuc"]} for i in can]}
+        story = {"characters": [], "shots": [{"voice_text": doc(dong[i]["cau"]), "speaker": "narrator", "emotion": "ban"} for i in can]}
         zero = giong in __import__("giong_that").VOICES
         tts = app.make_tts({"tts_provider": "zero" if zero else "edge", "tts_voice": giong})
         try:
@@ -581,7 +588,7 @@ def nghe(t: dict) -> dict:
     """Đọc thử cả lời. Các câu đã đọc được giữ lại, làm video khỏi đọc lần nữa."""
     nha, dong = Path(t["thu_muc"]), [dict(x) for x in t["dong"]]
     wav = nha / "nghe.wav"
-    _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav))
+    _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav), t["giong"])
     D.ghep_ff("lưu bản nghe thử", "-i", str(wav), "-b:a", "96k", str(nha / "nghe.mp3"))
     wav.unlink()
     return {"ok": True, "dai": round(dai, 1)}
@@ -605,10 +612,60 @@ def bai_dang(script: dict) -> dict:
 
 
 NGHI, DAU, CUOI = .15, .08, 1.0   # nghỉ giữa hai câu, lặng đầu, giữ hình cuối (giây)
-NHANH = 1.08   # giọng bán hàng nhanh hơn giọng gốc một chút, giữ cao độ. Phụ đề và hình tính giờ theo giọng đã tăng tốc nên vẫn khớp
+NHANH = 1.12   # giọng bán hàng nhanh hơn giọng gốc một chút, giữ cao độ. Phụ đề và hình tính giờ theo giọng đã tăng tốc nên vẫn khớp
 
 
-def noi_loi(dong: list, tieng: list, out: str) -> tuple:
+NGHI_PHAY, NGHI_GIUA = .17, .06   # chỗ nghỉ dài nhất ở dấu phẩy, và ở giữa cụm từ (giây)
+
+
+def lien_mach(raw, cau: str, sr: int):
+    """Bỏ chỗ khựng: máy đọc hay nghỉ 0,2 đến 0,4 giây giữa cụm từ ("bạn ... giặt gối"). Chỗ có dấu phẩy vẫn nghỉ nhẹ, khép môi tự nhiên (dưới 0,1 giây) thì để yên."""
+    import numpy as np
+
+    hop = sr // 200
+    x = raw.astype(np.float32)
+    e = np.sqrt((x[:len(x) // hop * hop].reshape(-1, hop) ** 2).mean(1))
+    on = np.flatnonzero(e > max(e.max() * .035, 30))
+    lang = [(int(a + 1) * hop, int(b) * hop) for a, b in zip(on, on[1:]) if (b - a - 1) * hop >= .1 * sr]
+    chu = cau.split()
+    noi, phay = len(x) - sum(b - a for a, b in lang), set()
+    for i, w in enumerate(chu[:-1]):
+        if w[-1] in ",;:.!?…" and lang:   # chỗ lặng gần dấu câu nhất, chỗ dài được ưu tiên
+            dich = (i + 1) / len(chu) * noi
+            q = min(range(len(lang)), key=lambda j: abs(lang[j][0] - sum(b - a for a, b in lang[:j]) - dich) / sr - (lang[j][1] - lang[j][0]) / sr)
+            phay.add(q)
+    ra, dau, mo = [], 0, int(.006 * sr)
+    for j, (a, b) in enumerate(lang):
+        giu = int((NGHI_PHAY if j in phay else NGHI_GIUA) * sr)
+        if b - a <= giu + 2 * mo:
+            continue
+        t, p = x[dau:a + giu // 2 + mo].copy(), b - giu // 2 - mo
+        t[-mo:] = t[-mo:] * np.linspace(1, 0, mo) + x[p:p + mo] * np.linspace(0, 1, mo)
+        ra.append(t)
+        dau = p + mo
+    return np.concatenate([*ra, x[dau:]]).astype(np.int16)
+
+
+def _do_to(raw, sr: int) -> list:
+    """Độ to từng 1/100 giây, từ 0 đến 1, như app.audio_envelope."""
+    import wave
+
+    import app
+
+    with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+        with wave.open(f, "wb") as o:
+            o.setnchannels(1)
+            o.setsampwidth(2)
+            o.setframerate(sr)
+            o.writeframes(raw.tobytes())
+        f.flush()
+        return app.audio_envelope(f.name)
+
+
+NHANH_RIENG = {"maichi": 1.04, "quoctuan": .95, "adam": 1.06, "trucly": 1.0, "doantrang": 1.0}   # giọng vốn đã đọc nhanh: giữ cho tròn tiếng
+
+
+def noi_loi(dong: list, tieng: list, out: str, giong: str = "") -> tuple:
     """Nối các câu thành một giọng liền, bỏ lặng thừa hai đầu câu. Trả về (words, env, độ dài); ghi tu/den vào từng dòng."""
     import wave
 
@@ -616,6 +673,7 @@ def noi_loi(dong: list, tieng: list, out: str) -> tuple:
 
     import app
 
+    nhanh = NHANH_RIENG.get(giong, NHANH)
     sr, words, khuc, t = 44100, [], [np.zeros(int(DAU * 44100), np.int16)], DAU
     for k, (x, f) in enumerate(zip(dong, tieng)):
         raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"], capture_output=True, check=True).stdout, np.int16)
@@ -623,8 +681,10 @@ def noi_loi(dong: list, tieng: list, out: str) -> tuple:
         co = [i for i, e in enumerate(env) if e > .06] or [0, len(env) - 1]
         a, b = max(0, co[0] - 4), min(len(env), co[-1] + 9)
         raw, env = raw[int(a * .01 * sr):int(b * .01 * sr)], env[a:b]
+        raw = lien_mach(raw, doc(x["cau"]), sr)
+        env = _do_to(raw, sr)
         chu, goc = app.pick_words(hien(x["cau"]), [], env, len(raw) / sr), len(raw)
-        raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={NHANH}", "-f", "s16le", "-"], input=raw.tobytes(), capture_output=True, check=True).stdout, np.int16)
+        raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={nhanh}", "-f", "s16le", "-"], input=raw.tobytes(), capture_output=True, check=True).stdout, np.int16)
         dai, x["tu"], co_lai = len(raw) / sr, len(words), len(raw) / goc   # mốc từng chữ co lại đúng bằng giọng
         for w in chu:
             words.append({"text": w["text"], "start": round(t + w["start"] * co_lai, 3), "end": round(t + min(w["end"] * co_lai, dai), 3)})
@@ -708,7 +768,7 @@ def lam(viec: dict) -> dict:
     try:
         print("TIENDO đang đọc giọng", flush=True)
         tieng = doc_loi(dong, viec["giong"], nha / "giong")
-        words, env, dai = noi_loi(dong, tieng, str(lam_viec / "giong.wav"))
+        words, env, dai = noi_loi(dong, tieng, str(lam_viec / "giong.wav"), viec["giong"])
         print(f"Đã đọc {len(dong)}/{len(dong)} câu, lời dài {dai:.1f} giây", flush=True)
         doan = chia_doan(words, dong)
         dau_van = hashlib.sha1(json.dumps([[d["sp"], *(w["text"] for w in words[d["tu"]:d["den"]])] for d in doan], ensure_ascii=False).encode()).hexdigest()
