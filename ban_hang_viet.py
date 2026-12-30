@@ -561,26 +561,16 @@ def ve_them(can: dict, kho: Path) -> dict:
 
 # --- giọng và cả video ----------------------------------------------------------------
 
-def kieu_doc(dong: list, i: int) -> str:
-    """Cách đọc một câu bán hàng (giong_that.EMOTION): mở đầu tươi để giữ người xem, than thở thì trầm, lợi ích thì rõ, câu cuối mời mua."""
-    x = dong[i]
-    if i == len(dong) - 1:
-        return "ban_moi"
-    if x["cam_xuc"] == "sad" or x["phan"] == "lat":
-        return "ban_than"
-    return {"mo": "ban_mo", "san_pham": "ban_loi"}.get(x["phan"], "ban_mo" if x["cam_xuc"] in ("shock", "angry") else "ban")
-
-
 def doc_loi(dong: list, giong: str, kho: Path) -> list:
     """Đọc từng câu bằng giọng của tool. Câu đã đọc rồi (cùng chữ, cùng giọng) thì lấy lại. Trả về đường dẫn từng câu."""
     import app
 
     kho.mkdir(parents=True, exist_ok=True)
-    out = [kho / (hashlib.sha1(f"{giong}|{kieu_doc(dong, k)}|{doc(x['cau'])}".encode()).hexdigest()[:16] + ".mp3") for k, x in enumerate(dong)]
+    out = [kho / (hashlib.sha1(f"{giong}|ban|{doc(x['cau'])}".encode()).hexdigest()[:16] + ".mp3") for x in dong]
     can = [i for i, f in enumerate(out) if not f.exists()]
     if can:
         tam = kho / f"tam{os.getpid()}"
-        story = {"characters": [], "shots": [{"voice_text": doc(dong[i]["cau"]), "speaker": "narrator", "emotion": kieu_doc(dong, i)} for i in can]}
+        story = {"characters": [], "shots": [{"voice_text": doc(dong[i]["cau"]), "speaker": "narrator", "emotion": "ban"} for i in can]}
         zero = giong in __import__("giong_that").VOICES
         tts = app.make_tts({"tts_provider": "zero" if zero else "edge", "tts_voice": giong})
         try:
@@ -598,7 +588,7 @@ def nghe(t: dict) -> dict:
     """Đọc thử cả lời. Các câu đã đọc được giữ lại, làm video khỏi đọc lần nữa."""
     nha, dong = Path(t["thu_muc"]), [dict(x) for x in t["dong"]]
     wav = nha / "nghe.wav"
-    _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav))
+    _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav), t["giong"])
     D.ghep_ff("lưu bản nghe thử", "-i", str(wav), "-b:a", "96k", str(nha / "nghe.mp3"))
     wav.unlink()
     return {"ok": True, "dai": round(dai, 1)}
@@ -672,7 +662,10 @@ def _do_to(raw, sr: int) -> list:
         return app.audio_envelope(f.name)
 
 
-def noi_loi(dong: list, tieng: list, out: str) -> tuple:
+NHANH_RIENG = {"maichi": 1.04, "quoctuan": .95, "adam": 1.0, "trucly": 1.0, "doantrang": 1.0}   # giọng vốn đã đọc nhanh: giữ cho tròn tiếng
+
+
+def noi_loi(dong: list, tieng: list, out: str, giong: str = "") -> tuple:
     """Nối các câu thành một giọng liền, bỏ lặng thừa hai đầu câu. Trả về (words, env, độ dài); ghi tu/den vào từng dòng."""
     import wave
 
@@ -680,6 +673,7 @@ def noi_loi(dong: list, tieng: list, out: str) -> tuple:
 
     import app
 
+    nhanh = NHANH_RIENG.get(giong, NHANH)
     sr, words, khuc, t = 44100, [], [np.zeros(int(DAU * 44100), np.int16)], DAU
     for k, (x, f) in enumerate(zip(dong, tieng)):
         raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"], capture_output=True, check=True).stdout, np.int16)
@@ -690,7 +684,7 @@ def noi_loi(dong: list, tieng: list, out: str) -> tuple:
         raw = lien_mach(raw, doc(x["cau"]), sr)
         env = _do_to(raw, sr)
         chu, goc = app.pick_words(hien(x["cau"]), [], env, len(raw) / sr), len(raw)
-        raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={NHANH}", "-f", "s16le", "-"], input=raw.tobytes(), capture_output=True, check=True).stdout, np.int16)
+        raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={nhanh}", "-f", "s16le", "-"], input=raw.tobytes(), capture_output=True, check=True).stdout, np.int16)
         dai, x["tu"], co_lai = len(raw) / sr, len(words), len(raw) / goc   # mốc từng chữ co lại đúng bằng giọng
         for w in chu:
             words.append({"text": w["text"], "start": round(t + w["start"] * co_lai, 3), "end": round(t + min(w["end"] * co_lai, dai), 3)})
@@ -774,7 +768,7 @@ def lam(viec: dict) -> dict:
     try:
         print("TIENDO đang đọc giọng", flush=True)
         tieng = doc_loi(dong, viec["giong"], nha / "giong")
-        words, env, dai = noi_loi(dong, tieng, str(lam_viec / "giong.wav"))
+        words, env, dai = noi_loi(dong, tieng, str(lam_viec / "giong.wav"), viec["giong"])
         print(f"Đã đọc {len(dong)}/{len(dong)} câu, lời dài {dai:.1f} giây", flush=True)
         doan = chia_doan(words, dong)
         dau_van = hashlib.sha1(json.dumps([[d["sp"], *(w["text"] for w in words[d["tu"]:d["den"]])] for d in doan], ensure_ascii=False).encode()).hexdigest()
