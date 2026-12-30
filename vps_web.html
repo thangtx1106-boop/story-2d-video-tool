@@ -580,7 +580,7 @@ function saleCard(x){
   if(x.viec)return c.append(h("div",{class:"busy"},x.viec==="lam"?"Đang làm video, xem tiến độ ở đầu trang.":"Đang chờ tới lượt làm video.")),c;
   if(x.sua_duoc)c.append(saleFix(x,t,go));
   if(x.dong.length){
-    const count=h("p",{class:"hint"}),tick=()=>{const n=Object.values(loi()).reduce((a,s)=>a+saleWords(s),0);count.textContent=`${n} chữ, video khoảng ${Math.round(n/3.2)} giây.`+(n>150?" Hơi dài, nên khoảng 110 đến 135 chữ.":n<80?" Hơi ngắn, nên khoảng 110 đến 135 chữ.":"")};
+    const count=h("p",{class:"hint"}),tick=()=>{const n=Object.values(loi()).reduce((a,s)=>a+saleWords(s),0);count.textContent=`${n} chữ, video khoảng ${Math.round(n/3.45)} giây.`+(n>150?" Hơi dài, nên khoảng 110 đến 135 chữ.":n<80?" Hơi ngắn, nên khoảng 110 đến 135 chữ.":"")};
     c.append(h("p",{class:"hint"},"Mỗi dòng là một câu. Bạn sửa thẳng vào ô, rồi bấm Làm video."));
     for(const [p,name] of Object.entries(S.ban_phan)){
       const a=h("textarea",{class:"s","aria-label":name,maxlength:3000,oninput:e=>{t.loi[p]=e.target.value;tick()}});a.value=part(p);a.rows=Math.max(2,part(p).split("\n").reduce((n,s)=>n+Math.ceil((s.length||1)/38),0));a.style.minHeight="0";
