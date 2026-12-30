@@ -1,7 +1,7 @@
 """Giao diện web của bot, mở ngay trong Telegram bằng nút "Mở app" cạnh ô nhập chữ (Telegram Mini App).
 
-- Máy chủ web chỉ nghe trên 127.0.0.1; vps_tunnel.py đưa nó ra internet bằng địa chỉ https://....trycloudflare.com,
-  nên VPS vẫn không mở cổng nào. Địa chỉ đổi thì bot tự gắn lại vào nút.
+- Máy chủ web chỉ nghe trên 127.0.0.1; vps_tunnel.py đưa nó ra internet bằng một địa chỉ cố định (cổng 443) và một đường
+  hầm dự phòng của Cloudflare. Địa chỉ đổi thì bot tự gắn lại vào nút.
 - Ai biết địa chỉ cũng tải được trang trống, nhưng mọi dữ liệu và thao tác đều cần chữ ký do Telegram cấp cho đúng
   TELEGRAM_CHAT_ID (login bên dưới). Ảnh và video dùng link có chữ ký riêng, có hạn.
 """
@@ -83,7 +83,8 @@ class Web:
         self.secret = secrets.token_bytes(32)  # khởi động lại thì phiên cũ hết hiệu lực
         self.act_lock = threading.Lock()
         self.seen = 0.0
-        self.url, self.error = "", "đang bật, chờ khoảng một phút"
+        self.url, self.tunnel, self.error = "", "", "đang bật, chờ khoảng một phút"
+        self.shown = None  # hai địa chỉ đang nằm trên tin có nút mở app
         self.sdk = b""
         self.port = 0
         self.infos = {}                  # thông tin video đã đọc: {tên: (dấu của file, thông tin)}, khỏi đọc lại mỗi lần hỏi
@@ -743,13 +744,23 @@ class Web:
     def button(self) -> dict:
         return {"inline_keyboard": [[{"text": "Mở app", "web_app": {"url": self.url + "/"}}]]}
 
+    def open_buttons(self) -> dict:
+        """Nút của tin /app: thêm đường thứ hai để dùng khi mạng điện thoại không vào được đường thứ nhất."""
+        rows = self.button()["inline_keyboard"]
+        if self.tunnel and self.tunnel != self.url:
+            rows.append([{"text": "Mở app (đường dự phòng)", "web_app": {"url": self.tunnel + "/"}}])
+        return {"inline_keyboard": rows}
+
     def send_button(self):
         """Gửi nút mở app xuống cuối chat (lệnh /app, hoặc khi địa chỉ đổi), xoá tin có nút cũ."""
         b, url = self.b, self.url
         if not url:
             b.say(self.help())
             return
-        r = b.say("Bấm nút dưới đây để mở app.", reply_markup=self.button(), disable_notification=True)
+        spare = self.tunnel and self.tunnel != url
+        shown = (url, self.tunnel)
+        r = b.say("Bấm nút dưới đây để mở app." + (" Nếu nút đầu không mở được thì bấm nút dự phòng." if spare else ""),
+                  reply_markup=self.open_buttons(), disable_notification=True)
         if not r.get("ok"):
             return
         if b.app_msg:
@@ -757,6 +768,7 @@ class Web:
         with b.cv:
             b.app_msg, b.app_url = (r.get("result") or {}).get("message_id"), url
             b.save()
+        self.shown = shown
 
     def start(self):
         try:
@@ -798,14 +810,20 @@ class Web:
         """Theo dõi địa chỉ do vps_tunnel.py ghi ra; có địa chỉ mới thì gắn vào nút."""
         while True:
             st = self.vb.read_json(self.vb.DATA / vps_tunnel.STATE, {})
-            url = st.get("url", "")
+            self.tunnel = st.get("url", "")
+            url = st.get("direct") or self.tunnel
+            self.error = st.get("error") or "đang kết nối, chờ khoảng một phút"
             if not url:
-                self.url, self.error = "", st.get("error") or "đang kết nối, chờ khoảng một phút"
+                self.url = ""
             elif url != self.url:
                 try:
                     self.publish(url)
                 except Exception as e:  # không để luồng này chết, nếu không nút sẽ kẹt ở địa chỉ cũ
                     print("Lỗi gắn nút:", type(e).__name__, flush=True)
+            elif self.tunnel and self.shown != (url, self.tunnel) and self.b.app_msg:
+                self.shown = (url, self.tunnel)  # đường hầm đổi địa chỉ: sửa nút dự phòng ngay trên tin cũ
+                self.vb.tg_call(self.b.token, "editMessageReplyMarkup", chat_id=self.b.chat, message_id=self.b.app_msg,
+                                reply_markup=self.open_buttons())
             time.sleep(3 if self.url == url else 20)
 
     def publish(self, url: str):

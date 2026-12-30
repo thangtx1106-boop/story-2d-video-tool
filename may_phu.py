@@ -227,7 +227,7 @@ class Helper:
                 print("Máy phụ:", type(e).__name__, str(e)[:200], flush=True)
 
     def announce(self):
-        url, (last, at) = self.b.web.url, self.told
+        url, (last, at) = self.b.web.tunnel, self.told
         if not self.paired or not url or (url == last and time.time() - at < KEEP_BACK):
             return
         if time.time() - at < 60:
