@@ -63,8 +63,8 @@ def doc(path: Path, default):
     return pickle.loads(raw) if path.suffix == ".pkl" else json.loads(raw)
 
 
-def du_lieu(data: Path) -> dict:
-    """{tên: bytes} của mọi dữ liệu chữ."""
+def du_lieu(data: Path, hong: list) -> dict:
+    """{tên: bytes} của mọi dữ liệu chữ. File lẻ của một sản phẩm không đọc được thì bỏ qua và ghi tên vào hong."""
     out = {"stories.json": doc(data / "stories.json", {})}
     for name, keys in CAI_DAT.items():
         out[name] = {k: v for k, v in doc(data / name, {}).items() if k in keys}
@@ -76,6 +76,8 @@ def du_lieu(data: Path) -> dict:
                 out[name] = json.loads(f.read_bytes())
             except FileNotFoundError:  # vừa bị xoá trong app
                 continue
+            except (OSError, ValueError):
+                hong.append(name)
     return {k: json.dumps(v, ensure_ascii=False).encode() for k, v in out.items()}
 
 
@@ -185,7 +187,8 @@ class SaoLuu:
 
     def lam(self, bat_buoc: bool = False) -> bool:
         """Sao lưu một lần. False nếu không có gì mới từ lần trước. Gọi khi đang giữ self.khoa."""
-        st, chu = self.st, du_lieu(self.data)
+        st, hong = self.st, []
+        chu = du_lieu(self.data, hong)
         for k in ("files", "goi"):
             st.setdefault(k, {})
         for g, fid in list(st["goi"].items()):  # gói cũ không còn tải được thì gửi lại các hình trong đó
@@ -224,6 +227,9 @@ class SaoLuu:
                         raw = f.read_bytes()
                     except FileNotFoundError:
                         continue
+                    except OSError:  # chỗ hỏng trên ổ đĩa: một hình hỏng không được chặn cả bản sao lưu
+                        hong.append(name)
+                        continue
                     z.writestr(name, raw)
                     vao[name] = [s.st_size, s.st_mtime_ns, hashlib.sha256(raw).hexdigest()]
             if not vao:
@@ -233,7 +239,9 @@ class SaoLuu:
             st["goi"][g] = m["document"]["file_id"]
             st["files"].update({n: [*v, g] for n, v in vao.items()})
             self.nho()  # đứt giữa chừng thì lần sau chỉ gửi phần còn thiếu
-        st["to"] = to
+        st["to"], st["hong"] = to, len(hong)
+        if hong:
+            print("Sao lưu bỏ qua file không đọc được:", ", ".join(hong[:20]), flush=True)
         dung = {v[3] for v in st["files"].values()}
         ds = {n: [v[2], v[3]] for n, v in sorted(st["files"].items())}
         dau = hashlib.sha256(json.dumps([ds, {k: hashlib.sha256(v).hexdigest() for k, v in sorted(chu.items())}]).encode()).hexdigest()
@@ -287,8 +295,8 @@ class SaoLuu:
                     self.hong = 0
             except Exception as e:
                 self.hong, nghi = self.hong + 1, 1800
-                print("Sao lưu lỗi:", type(e).__name__, e if isinstance(e, (LoiSaoLuu, ConnectionError)) else "", flush=True)
-                if self.hong % 48 == 3:
+                print("Sao lưu lỗi:", type(e).__name__, "" if isinstance(e, requests.RequestException) else str(e)[:200], flush=True)
+                if self.hong % 48 == (3 if self.st.get("luc") else 1):  # chưa có bản nào thì báo ngay lần hỏng đầu
                     self.b.say(f"Mình chưa sao lưu được dữ liệu hôm nay{self.vi_sao(e)}. Mình vẫn đang tự thử lại. Lần gần nhất: "
                                + (ngay(self.st["luc"]) if self.st.get("luc") else "chưa có") + ".")
             time.sleep(nghi)
@@ -305,9 +313,10 @@ class SaoLuu:
             return
         cu = self.st.get("lich_su") or []
         rows = [[{"text": "Sao lưu ngay", "callback_data": "sl:ngay"}]] + ([[{"text": "Khôi phục dữ liệu", "callback_data": "sl:chon"}]] if cu else [])
-        to = self.st.get("to")
+        to, hong = self.st.get("to"), self.st.get("hong")
         self.b.say((f"Lần sao lưu gần nhất: {ngay(self.st['luc'])}, có {ke(cu[-1]['dem'])}." if cu and self.st.get("luc") else "Chưa sao lưu lần nào.")
                    + (f" Có {to} file quá 18 MB nên không sao lưu được." if to else "")
+                   + (f" Có {hong} file bị hỏng trên ổ đĩa, không đọc được nên bỏ qua." if hong else "")
                    + "\nMỗi ngày khoảng 3 giờ 30 sáng mình tự sao lưu vào chat này. Bản sao lưu không có key, mã đăng nhập các kênh, giọng của bạn, "
                    "video đã làm và video nền.", reply_markup={"inline_keyboard": rows})
 
@@ -356,7 +365,7 @@ class SaoLuu:
         try:
             viec(*args)
         except Exception as e:
-            print("Sao lưu lỗi:", type(e).__name__, e if isinstance(e, (LoiSaoLuu, ConnectionError)) else "", flush=True)
+            print("Sao lưu lỗi:", type(e).__name__, "" if isinstance(e, requests.RequestException) else str(e)[:200], flush=True)
             self.b.say(f"Chưa làm được{self.vi_sao(e)}. Dữ liệu trong máy vẫn như cũ, bạn thử lại sau nhé.")
         finally:
             self.khoa.release()
