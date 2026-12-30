@@ -127,6 +127,7 @@ Environment=HOME=$DIR/data DATA_DIR=$DIR/data PYTHONDONTWRITEBYTECODE=1
 ExecStart=$DIR/venv/bin/python $DIR/app/vps_tunnel.py
 Restart=always
 RestartSec=10
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -136,12 +137,29 @@ ReadWritePaths=$DIR/data
 [Install]
 WantedBy=multi-user.target
 UNIT
+# Địa chỉ cố định của app đi thẳng vào cổng 443; tường lửa của Ubuntu đang bật thì mở cổng đó
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  ufw allow 443/tcp >>"$LOG" 2>&1 || true
+fi
 systemctl daemon-reload >>"$LOG" 2>&1
 systemctl enable "$SVC" "$TUN" >>"$LOG" 2>&1
 systemctl restart "$SVC" >>"$LOG" 2>&1
 [ "$same_tunnel" = 1 ] || systemctl restart "$TUN" >>"$LOG" 2>&1
 sleep 4
 systemctl is-active --quiet "$SVC" || { journalctl -u "$SVC" -n 15 --no-pager; die "Tool chưa chạy được. Chụp màn hình này gửi mình."; }
+
+echo "   Đang xin địa chỉ cố định cho app (tối đa 90 giây)..."
+DIRECT=""
+for _ in $(seq 30); do
+  DIRECT="$(grep -oE '"direct": "https://[^"]+' "$DIR/data/tunnel.json" 2>/dev/null || true)"
+  [ -z "$DIRECT" ] || break
+  sleep 3
+done
+if [ -n "$DIRECT" ]; then
+  echo "   App đã có địa chỉ cố định. Mở Telegram, bấm nút Mở app mới nhất."
+else
+  printf '\n\033[1;33mApp chưa có địa chỉ cố định (thường do nhà bán VPS chặn cổng 443), tạm dùng đường dự phòng. Chụp màn hình này gửi mình.\033[0m\n'
+fi
 
 if [ "$rc" = 2 ]; then
   printf '\n\033[1;33mCài xong nhưng có key bị LỖI ở trên. Chụp màn hình gửi mình.\033[0m\n'
