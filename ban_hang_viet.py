@@ -604,7 +604,8 @@ def bai_dang(script: dict) -> dict:
     return story_task.clean_post(data, script.get("title") or script["ban_hang"]["ten"], extra=["#meohay", "#hoathinh", "#review", "#muasam", "#xuhuong"])
 
 
-NGHI, DAU, CUOI = .16, .08, 1.0   # nghỉ giữa hai câu, lặng đầu, giữ hình cuối (giây)
+NGHI, DAU, CUOI = .15, .08, 1.0   # nghỉ giữa hai câu, lặng đầu, giữ hình cuối (giây)
+NHANH = 1.08   # giọng bán hàng nhanh hơn giọng gốc một chút, giữ cao độ. Phụ đề và hình tính giờ theo giọng đã tăng tốc nên vẫn khớp
 
 
 def noi_loi(dong: list, tieng: list, out: str) -> tuple:
@@ -622,9 +623,11 @@ def noi_loi(dong: list, tieng: list, out: str) -> tuple:
         co = [i for i, e in enumerate(env) if e > .06] or [0, len(env) - 1]
         a, b = max(0, co[0] - 4), min(len(env), co[-1] + 9)
         raw, env = raw[int(a * .01 * sr):int(b * .01 * sr)], env[a:b]
-        dai, x["tu"] = len(raw) / sr, len(words)
-        for w in app.pick_words(hien(x["cau"]), [], env, dai):
-            words.append({"text": w["text"], "start": round(t + w["start"], 3), "end": round(t + min(w["end"], dai), 3)})
+        chu, goc = app.pick_words(hien(x["cau"]), [], env, len(raw) / sr), len(raw)
+        raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={NHANH}", "-f", "s16le", "-"], input=raw.tobytes(), capture_output=True, check=True).stdout, np.int16)
+        dai, x["tu"], co_lai = len(raw) / sr, len(words), len(raw) / goc   # mốc từng chữ co lại đúng bằng giọng
+        for w in chu:
+            words.append({"text": w["text"], "start": round(t + w["start"] * co_lai, 3), "end": round(t + min(w["end"] * co_lai, dai), 3)})
         x["den"] = len(words)
         nghi = 0 if k == len(dong) - 1 else NGHI + (.16 if dong[k + 1]["phan"] != x["phan"] else 0)
         khuc += [raw, np.zeros(int(nghi * sr), np.int16)]
