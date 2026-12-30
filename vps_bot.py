@@ -39,6 +39,7 @@ import tien_do
 import tiktok_post
 import tim_video
 import ban_hang
+import sao_luu
 import vps_web
 import facebook_post
 import giong_that
@@ -87,6 +88,7 @@ HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tư
         "/facebook: đăng video lên Trang Facebook của bạn\n"
         "/ytuong: gợi ý 5 ý tưởng, thêm chủ đề phía sau cũng được (/ytuong công sở)\n"
         "/maytinh: cho máy Windows ở nhà cùng làm video\n"
+        "/saoluu: sao lưu dữ liệu, hoặc lấy lại dữ liệu từ bản sao lưu\n"
         "/trangthai: xem máy đang làm gì\n/huy: dừng việc đang làm và xoá hàng chờ")
 
 ANY_TOPIC = "Chủ đề bất kỳ, chọn đề tài đời thường dễ thu hút người xem Việt Nam"
@@ -325,6 +327,7 @@ class Bot:
         self.ban_hang = ban_hang.BanHang(self, DATA, ASSETS, read_json, write_json)
         giong_toi.nap(ASSETS)
         voices_changed()
+        self.sao_luu = sao_luu.SaoLuu(self, DATA, read_json, write_json, TG_API)
         self.web = vps_web.Web(self)
         self.helper = may_phu.Helper(self, DATA, ASSETS, VIDEOS, read_json, write_json)
 
@@ -648,6 +651,11 @@ class Bot:
             elif n != "thoi":
                 self.say("Nút này đã dùng rồi. Bạn gửi lại video nhé.")
             return
+        if act == "sl":
+            if mid:
+                self.strip(mid)
+            self.sao_luu.nut(n, arg)
+            return
         if act == "tt":
             self.continue_video(n)
             return
@@ -835,6 +843,8 @@ class Bot:
             gone = giong_toi.xoa(ASSETS)
             voices_changed()
             self.say("Đã xoá giọng của bạn khỏi máy này." if gone else "Trong máy không có giọng của bạn.")
+        elif cmd == "/saoluu":
+            self.sao_luu.the()
         elif cmd == "/logo":
             self.send_logo()
         elif cmd == "/youtube":
@@ -1407,6 +1417,8 @@ class Bot:
             self.on_button(cq)
         elif msg and (msg.get("text") or "").strip():
             self.on_text(msg["text"].strip(), (msg.get("reply_to_message") or {}).get("message_id"))
+        elif msg and self.sao_luu.nhan_file(msg):
+            pass
         elif msg and (msg.get("audio") or str((msg.get("document") or {}).get("mime_type")).startswith("audio/")):
             self.add_music(msg.get("audio") or msg["document"])
         elif msg and str((msg.get("document") or {}).get("file_name")).lower().endswith(".json"):
@@ -1708,6 +1720,7 @@ class Bot:
             {"command": "tiktok", "description": "Tự đăng video lên TikTok"},
             {"command": "facebook", "description": "Đăng video lên Trang Facebook"},
             {"command": "maytinh", "description": "Cho máy Windows ở nhà cùng làm video"},
+            {"command": "saoluu", "description": "Sao lưu hoặc lấy lại dữ liệu"},
             {"command": "trangthai", "description": "Xem máy đang làm gì"},
             {"command": "huy", "description": "Dừng việc đang làm"}])
         if self.interrupted:
@@ -1724,6 +1737,7 @@ class Bot:
         self.web.start()
         threading.Thread(target=self.resume_plans, daemon=True).start()
         threading.Thread(target=self.helper.watch, daemon=True).start()
+        threading.Thread(target=self.sao_luu.loop, daemon=True).start()
         if not self.logo_told:
             self.say("Mới: từ giờ mọi video đều có logo của bạn chạy trong khung. Xem trước, đổi cỡ, đổi chỗ hoặc tắt bằng "
                      "lệnh /logo.")
@@ -1758,7 +1772,11 @@ def main() -> int:
     if any(not read_json(KEYS_FILE, {}).get(k) for k in REQUIRED):
         print("Chưa có key. Chạy lại lệnh cài đặt.")
         return 1
-    Bot().run()
+    note = sao_luu.ap_dung(DATA, write_json)  # trước khi bot đọc dữ liệu
+    bot = Bot()
+    if note:
+        bot.say(note)
+    bot.run()
     return 0
 
 
