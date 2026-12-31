@@ -1,7 +1,7 @@
 """Mục Bán hàng trong app: giữ từng sản phẩm (ảnh, thông tin, lời đọc, lựa chọn) và giao việc cho ban_hang_viet.py.
 
 Mỗi sản phẩm một thư mục DATA/ban_hang/<mã>/: tin.json, ảnh gốc và ảnh tách nền, giọng đã đọc (giong/), hình đã chọn cho từng câu (canh.json).
-Các bước: gửi ảnh và thông tin -> AI viết lời -> người dùng duyệt, sửa, nghe thử -> làm video qua hàng chờ chung (chỉ trên VPS) -> sửa hình nếu muốn.
+Các bước: gửi ảnh và thông tin -> AI viết lời -> người dùng duyệt, sửa, nghe thử -> làm video qua hàng chờ chung (VPS hoặc máy Windows) -> sửa hình nếu muốn.
 """
 import base64
 import io
@@ -131,6 +131,8 @@ class BanHang:
         """"cho" nếu đang xếp hàng, "lam" nếu đang làm video."""
         b = self.b
         if b.current and b.current.get("ban_hang") == i:
+            return "lam"
+        if any(x["job"].get("ban_hang") == i for x in b.remote.values()):   # máy Windows đang làm
             return "lam"
         return "cho" if any(j.get("ban_hang") == i for j in b.queue) else ""
 
@@ -581,9 +583,10 @@ class BanHang:
         shutil.rmtree(self.nha / i, ignore_errors=True)
 
     # - vps_bot.py gọi
-    def lenh(self, job: dict, vid: str, tmp: Path, videos: Path) -> list:
+    def lenh(self, job: dict, vid: str, tmp: Path, videos: Path, goi: str = "") -> list:
+        """Lệnh làm video. goi: chỉ đọc giọng và chọn cảnh, gói vào file này cho máy Windows dựng hình."""
         f = tmp / "viec.json"
-        f.write_text(json.dumps({**job["viec"], "ra": str(videos / f"{vid}.mp4")}, ensure_ascii=False), encoding="utf-8")
+        f.write_text(json.dumps({**job["viec"], "ra": str(videos / f"{vid}.mp4"), **({"goi": goi} if goi else {})}, ensure_ascii=False), encoding="utf-8")
         return [sys.executable, str(HERE / "ban_hang_viet.py"), str(f)]
 
     def tu_dang(self, i: str, vid: str):

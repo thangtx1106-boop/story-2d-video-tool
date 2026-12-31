@@ -4,6 +4,7 @@ VPS vẫn là máy chính: nhận lệnh, viết kịch bản, giữ hàng chờ
 về qua đường hầm của giao diện web, nhận cả một video để làm rồi nộp lại, nên máy phụ không phải mở cổng nào.
 - Ghép máy bằng mã một lần (lệnh /maytinh). Sau đó mỗi lần gọi đều kèm mã bí mật riêng của máy phụ.
 - Kho nhân vật, tranh, nhạc, logo được chép qua lại theo danh sách ở /may/kho.
+- Video bán hàng: VPS đọc giọng, chọn cảnh rồi đóng gói (soan), máy phụ chỉ dựng hình, nên khoá Saydi và khoá AI không rời VPS.
 - Máy phụ tắt giữa chừng thì sau LOST giây việc được trả về hàng chờ, VPS tự làm.
 - Địa chỉ đường hầm đổi thì VPS để lại địa chỉ mới (đã mã hoá) trên ntfy.sh cho máy phụ đọc.
 """
@@ -16,6 +17,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 import zipfile
@@ -24,7 +26,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
+import ban_hang
 import doi_thu
+import giong_saydi
 import tien_do
 from kho import FileDict
 
@@ -39,6 +43,7 @@ LOST = 240                   # mất liên lạc quá lâu thì coi như máy ph
 WAIT = 20                    # máy phụ hỏi việc: chưa có thì chờ ngần này giây rồi mới trả lời
 UPDATE_WAIT = 180          # máy phụ có ngần này giây để lên bản mới, quá thì VPS không chờ nó nữa
 PART = 16 * 1024 * 1024      # Cloudflare chỉ nhận mỗi lần tối đa 100 MB
+SOAN_MAX = 30 * 60          # đọc giọng và chọn cảnh cho một video bán hàng, quá ngần này giây thì dừng
 MAX_FILE = 4 * 1024 ** 3
 SKIP = {".lock", ".tmp", ".part", ".pkl"}
 KEEP_BACK = 8 * 3600         # ntfy.sh giữ tin 12 giờ, nên nhắc lại địa chỉ trước đó
@@ -133,6 +138,7 @@ class Helper:
         self.cache = {}
         self.cache_lock, self.up_lock = threading.Lock(), threading.Lock()
         self.told = ("", 0.0)
+        self.soan_dang = {}                # video bán hàng VPS đang đọc giọng và chọn cảnh: {mã video: tiến trình, None khi chưa bật}
         self.reads = {}                    # video YouTube nhờ máy phụ đọc lời: {mã video: {"given", "res"}}
 
     # --- ghép máy ----------------------------------------------------------
@@ -194,14 +200,14 @@ class Helper:
     def room(self) -> int:
         return self.free if self.online else 0
 
-    def release(self, vid: str, why: str = ""):
-        """Trả một việc của máy phụ về đầu hàng chờ."""
+    def release(self, vid: str, why: str = "", lost: int = 1):
+        """Trả một việc của máy phụ về đầu hàng chờ. lost: tính là hỏng mấy lần, đủ 2 thì chỉ VPS làm."""
         b = self.b
         with b.cv:
             slot = b.remote.pop(vid, None)
             if not slot:
                 return
-            b.queue.insert(0, {**slot["job"], "lost": slot["job"].get("lost", 0) + 1})
+            b.queue.insert(0, {**slot["job"], "lost": slot["job"].get("lost", 0) + lost})
             b.save()
             b.cv.notify_all()
         self.clean(vid)
@@ -270,6 +276,8 @@ class Helper:
                     self.free -= 1
                     b.save()
                     b.cv.notify_all()
+                    if job.get("ban_hang"):
+                        return {"job": {"vid": vid, "env": {}, "script": {"title": job["script"]["title"]}, "goi": True}}
                     env = {**b.job_env(job, self.name), **{k: b.keys[k] for k in JOB_KEYS if b.keys.get(k)}}
                     return {"job": {"vid": vid, "env": env, "script": job["script"]}}
                 left = end - time.time()
@@ -309,6 +317,8 @@ class Helper:
             if not slot:
                 return {"go": False}
             step = str(q.get("step") or "")[:200]
+            if vid in self.soan_dang:
+                step = tien_do.last(tien_do.tail(self.inbox / f"{vid}.soan.txt")) or step
             if step != slot["step"]:
                 slot["step_at"] = time.time()  # đồng hồ máy phụ có thể lệch, nên tính theo lúc VPS nhận
             slot["beat"], slot["step"] = time.time(), step
@@ -319,6 +329,55 @@ class Helper:
         for m in fresh[:20]:
             b.say(m)
         return {"go": True}
+
+    def goi(self, q: dict) -> dict:
+        """Máy phụ hỏi gói dựng hình của một video bán hàng. Chưa ai soạn (kể cả khi bot vừa khởi động lại) thì soạn ngay."""
+        vid = str(q.get("vid"))
+        with self.b.cv:
+            slot = self.b.remote.get(vid)
+            if not slot or not slot["job"].get("ban_hang"):
+                raise Denied("Việc này không còn nữa.", 409)
+            if (self.inbox / f"{vid}.goi.zip").exists():
+                return {"co": True}
+            if vid not in self.soan_dang:
+                self.soan_dang[vid] = None
+                threading.Thread(target=self.soan, args=(vid, slot["job"]), daemon=True).start()
+        return {"co": False}
+
+    def soan(self, vid: str, job: dict):
+        """Chạy phần đọc giọng và chọn cảnh trên VPS. Hỏng thì báo như một video hỏng, có lý do."""
+        b, tmp, log, rc = self.b, self.inbox / f"{vid}.soan", self.inbox / f"{vid}.soan.txt", 1
+        khoa = None if job["viec"]["giong"] in giong_saydi.VOICES else b.ban_hang.may   # giọng của tool: một lúc chỉ một bộ đọc
+        if khoa:
+            khoa.acquire()
+        try:
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            env = {**b.child_env(), "TMPDIR": str(tmp), "NHAT_KY": str(log)}
+            with open(log, "w", encoding="utf-8") as f:
+                with b.cv:
+                    if vid not in b.remote:   # vừa bị dừng
+                        return
+                    p = self.soan_dang[vid] = subprocess.Popen(["nice", "-n", "10", *b.ban_hang.lenh(job, vid, tmp, self.videos, str(self.inbox / f"{vid}.goi.zip"))],
+                                                               cwd=HERE, env=env, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+                try:
+                    rc = p.wait(SOAN_MAX)
+                except subprocess.TimeoutExpired:
+                    b.kill(p)
+                    p.wait()
+        except Exception as e:
+            print("Lỗi soạn video bán hàng:", type(e).__name__, str(e)[:200], flush=True)
+        finally:
+            if khoa:
+                khoa.release()
+            shutil.rmtree(tmp, ignore_errors=True)
+            with b.cv:
+                self.soan_dang.pop(vid, None)
+                con = vid in b.remote
+            if con and rc:
+                self.finish(vid, rc if rc > 0 else 1, {"soan": tien_do.tail(log)})
+            elif not con:
+                self.clean(vid)
 
     def finish(self, vid: str, rc: int, chat=None) -> bool:
         b = self.b
@@ -332,8 +391,17 @@ class Helper:
         return True
 
     def wrap_up(self, vid: str, slot: dict, rc: int, chat):
-        b = self.b
+        b, log = self.b, None
         try:
+            if slot["job"].get("ban_hang"):
+                log = str((chat or {}).get("soan") or "")
+                full = self.inbox / f"{vid}.full.mp4"
+                if rc != -100 and "soan" not in (chat or {}) and (rc or not chat or not full.exists()):   # máy phụ không dựng được: VPS tự làm, giọng đã đọc vẫn dùng lại
+                    print(f"Máy phụ không dựng được video bán hàng, mã {rc}", flush=True)
+                    with b.cv:
+                        b.remote[vid] = slot
+                        self.release(vid, lost=2)
+                    return
             if rc == 0:
                 full, clip = self.inbox / f"{vid}.full.mp4", self.inbox / f"{vid}.tg.mp4"
                 if not full.exists() or not chat:
@@ -341,9 +409,10 @@ class Helper:
                 else:
                     self.videos.mkdir(parents=True, exist_ok=True)
                     os.replace(full, self.videos / f"{vid}.mp4")
-                    b.send_video(self.videos / f"{vid}.mp4" if chat.get("same") else clip, str(chat.get("caption") or ""),
+                    sent = b.send_video(self.videos / f"{vid}.mp4" if chat.get("same") else clip, str(chat.get("caption") or ""),
                                  chat.get("size") or [1080, 1920])
-            b.after_job(slot["job"], vid, slot["started"], rc, times={**tien_do.clean_times((chat or {}).get("times")), "where": "máy Windows"})
+                    log = log if log is None else ban_hang.DA_GUI + "\n" if sent else ""
+            b.after_job(slot["job"], vid, slot["started"], rc, times={**tien_do.clean_times((chat or {}).get("times")), "where": "máy Windows"}, log=log)
         except Exception as e:
             print("Lỗi nhận video từ máy phụ:", type(e).__name__, str(e)[:200], flush=True)
         self.clean(vid)
@@ -355,12 +424,14 @@ class Helper:
             self.b.save()
         self.clean(vid)
         if slot:
-            threading.Thread(target=self.b.after_job, args=(slot["job"], vid, slot["started"], -1, True), daemon=True).start()
+            threading.Thread(target=self.b.after_job, args=(slot["job"], vid, slot["started"], -1, True, None, ""), daemon=True).start()
         return bool(slot)
 
     def clean(self, vid: str):
+        self.b.kill(self.soan_dang.get(vid))
         for f in self.inbox.glob(f"{vid}.*"):
-            f.unlink(missing_ok=True)
+            if f.is_file():   # thư mục nháp thì soan() tự dọn
+                f.unlink(missing_ok=True)
 
     # --- kho và file -------------------------------------------------------
 
@@ -430,6 +501,12 @@ class Helper:
             if method == "GET" and u.path == "/may/file":
                 h.reply(200, shared_file(self.assets, q.get("name", "")).read_bytes(), "application/octet-stream")
                 return
+            if method == "GET" and u.path == "/may/goi":
+                f = self.inbox / f"{q.get('vid')}.goi.zip"
+                if q.get("vid") not in self.b.remote:
+                    raise Denied("Việc này không còn nữa.", 409)
+                h.reply(200, f.read_bytes(), "application/zip")
+                return
             if method != "POST":
                 raise Denied("Không có", 404)
             if up:
@@ -440,7 +517,7 @@ class Helper:
             if u.path == "/may/xong":
                 h.json({"go": self.finish(str(d.get("vid")), int(d.get("rc") or 0), d.get("chat"))})
                 return
-            act = {"/may/ghep": self.pair, "/may/viec": self.take, "/may/bao": self.beat, "/may/doc": self.read_done, "/may/kho": lambda _: self.store(),
+            act = {"/may/ghep": self.pair, "/may/viec": self.take, "/may/bao": self.beat, "/may/doc": self.read_done, "/may/goi": self.goi, "/may/kho": lambda _: self.store(),
                    "/may/gop": self.merge}.get(u.path)
             if not act:
                 raise Denied("Không có", 404)

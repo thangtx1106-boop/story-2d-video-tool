@@ -881,8 +881,8 @@ def nhac_nen(chon: str, dai: float, workdir: str) -> str:
         return ""
 
 
-def lam(viec: dict) -> dict:
-    """Làm một video. viec: thu_muc (nơi giữ giọng và cảnh của sản phẩm này), ra (file mp4), ten, tieu_de, dong, giong, kieu, nhac, ve_ai, suc_khoe,
+def lam(viec: dict, goi: str = "") -> dict:
+    """Làm một video. goi: chỉ đọc giọng và chọn cảnh rồi gói vào file zip này, để máy Windows dựng hình (dung_goi). viec: thu_muc (nơi giữ giọng và cảnh của sản phẩm này), ra (file mp4), ten, tieu_de, dong, giong, kieu, nhac, ve_ai, suc_khoe,
     nguoi, anh [{file, khung}], sua (lời dặn sửa hình, trống nếu làm mới)."""
     import local_run
     import tien_do
@@ -892,15 +892,17 @@ def lam(viec: dict) -> dict:
     lam_viec = Path(os.environ.get("TMPDIR") or "/tmp", f"ban-hang-{os.getpid()}")
     lam_viec.mkdir(parents=True, exist_ok=True)
     truyen = viec.get("kieu") == K.KIEU
-    dong = [dict(x) if truyen or x["phan"] != "ket" else {**x, "phan": "san_pham"} for x in viec["dong"]]
+    dong = [dict(x) for x in viec["dong"]]
     do = None
     if log := os.environ.get("NHAT_KY"):
         do = tien_do.Follow(log, tien_do.Meter({"shots": [{"text": hien(x["cau"])} for x in dong]}, "ban-hang", "ban-hang", Path(local_run.ASSETS, tien_do.RATES)))
     ok = False
     try:
         print("TIENDO đang đọc giọng", flush=True)
-        tieng = doc_loi(dong, viec["giong"], nha / "giong")
+        tieng = doc_loi(dong, viec["giong"], nha / "giong")   # đúng lời như lúc nghe thử, để không phải trả tiền đọc lại
         words, env, dai = noi_loi(dong, tieng, str(lam_viec / "giong.wav"), viec["giong"])
+        for x in dong if not truyen else ():   # kiểu cũ không có phần kết
+            x["phan"] = "san_pham" if x["phan"] == "ket" else x["phan"]
         print(f"Đã đọc {len(dong)}/{len(dong)} câu, lời dài {dai:.1f} giây", flush=True)
         doan = chia_doan(words, dong)
         dau_van = hashlib.sha1(json.dumps([[d["sp"], *(w["text"] for w in words[d["tu"]:d["den"]])] for d in doan], ensure_ascii=False).encode()).hexdigest()
@@ -940,21 +942,16 @@ def lam(viec: dict) -> dict:
             kich = {**kich, "vai": {k: {**v, "ma": k} if k in ve else {"loai": "bui", **({"ten": v["ten"]} if v.get("ten") else {})} if v["loai"] == "ve" else v for k, v in kich["vai"].items()}}
         else:
             D.hoan_thien(canh)
-        plan = {"canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
+        plan = {"tieu_de": viec["tieu_de"], "canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
         if truyen:
             plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec))
-        moc = [c["den_giay"] * D.FPS for c in canh]
-        print(f"TIENDO đang dựng hình 0/{len(canh)}", flush=True)
-        noi = [0]
-
-        def tell(xong, tong, _):
-            k = round(xong / tong * len(moc))   # các tiến trình vẽ nhiều khúc cùng lúc, nên tính theo số khung chứ không theo cảnh nào
-            if k > noi[0]:
-                noi[0] = k
-                print(f"TIENDO đang dựng hình {k}/{len(moc)}", flush=True)
+        nhac = nhac_nen(viec.get("nhac") or "", dai, str(lam_viec))
+        if goi:
+            dong_goi(plan, str(lam_viec / "giong.wav"), nhac, [hien(x["cau"]) for x in dong], time.time() - t0, goi)
+            return {"ok": True}
         tam = str(lam_viec / "ra.mp4")
-        D.dung(plan, str(lam_viec / "giong.wav"), nhac_nen(viec.get("nhac") or "", dai, str(lam_viec)), tam, str(lam_viec), tell)
+        D.dung(plan, str(lam_viec / "giong.wav"), nhac, tam, str(lam_viec), bao_tien_do(len(canh)))
         print("TIENDO đang gửi video", flush=True)
         shutil.move(tam, viec["ra"])
         ok = True
@@ -966,12 +963,66 @@ def lam(viec: dict) -> dict:
         shutil.rmtree(lam_viec, ignore_errors=True)
 
 
+def bao_tien_do(so_canh: int):
+    """Hàm nhận số khung đã vẽ rồi in ra đang dựng tới cảnh nào."""
+    print(f"TIENDO đang dựng hình 0/{so_canh}", flush=True)
+    noi = [0]
+
+    def tell(xong, tong, _):
+        k = round(xong / tong * so_canh)   # các tiến trình vẽ nhiều khúc cùng lúc, nên tính theo số khung chứ không theo cảnh nào
+        if k > noi[0]:
+            noi[0] = k
+            print(f"TIENDO đang dựng hình {k}/{so_canh}", flush=True)
+    return tell
+
+
+def dong_goi(plan: dict, giong: str, nhac: str, loi: list, da: float, ra: str):
+    """Gói mọi thứ cần để dựng hình ở máy khác: cảnh, giọng, nhạc, ảnh. da: đã làm bao nhiêu giây. Trong gói không có khoá nào."""
+    import zipfile
+
+    with zipfile.ZipFile(f"{ra}.tam", "w", zipfile.ZIP_STORED) as z:
+        def bo(f, ten):
+            ten += Path(f).suffix.lower()
+            z.write(f, ten)
+            return ten
+        p = {**plan, "anh": [{**a, "file": bo(a["file"], f"anh{k}")} for k, a in enumerate(plan["anh"])], "ve": {t: bo(f, f"ve{k}") for k, (t, f) in enumerate(plan["ve"].items())}}
+        goi = {"plan": p, "giong": bo(giong, "giong"), "nhac": bo(nhac, "nhac") if nhac else "", "loi": loi, "da": da}
+        z.writestr("goi.json", json.dumps(goi, ensure_ascii=False))
+    os.replace(f"{ra}.tam", ra)
+
+
+def dung_goi(nha: Path, ra: str, assets: str):
+    """Dựng video từ gói đã mở vào thư mục nha (may_windows.py gọi, VPS đã đọc giọng và chọn cảnh)."""
+    import tien_do
+
+    goi = json.loads((nha / "goi.json").read_text(encoding="utf-8"))
+    plan, lam_viec = goi["plan"], nha / "lam"
+    lam_viec.mkdir(exist_ok=True)
+    plan.update(assets=assets, anh=[{**a, "file": str(nha / a["file"])} for a in plan["anh"]], ve={t: str(nha / f) for t, f in plan["ve"].items()})
+    if "kho_nen" in plan:
+        plan["kho_nen"] = str(lam_viec)
+    m = tien_do.Meter({"shots": [{"text": x} for x in goi["loi"]]}, "ban-hang", "ban-hang", Path(assets, tien_do.RATES), now=time.time() - goi["da"])
+    m.steps["giong"].start = m.steps["giong"].end = m.t0   # giọng đã đọc xong ở VPS
+    do, ok = tien_do.Follow(os.environ["NHAT_KY"], m), False
+    try:
+        D.dung(plan, str(nha / goi["giong"]), str(nha / goi["nhac"]) if goi["nhac"] else "", ra, str(lam_viec), bao_tien_do(len(plan["canh"])))
+        ok = True
+    finally:
+        do.close(ok)
+    Path(os.environ["MAY_OUT"], "tg.json").write_text(json.dumps({"caption": plan["tieu_de"], "size": [D.W, D.H], "same": True}), encoding="utf-8")
+
+
 def main() -> int:
+    if sys.argv[1] == "--dung":   # máy Windows
+        dung_goi(Path(sys.argv[2]), os.environ["VIDEO_OUT"], os.environ["ASSETS"])
+        return 0
     if sys.argv[1] == "--tach":
         return 0 if tach_nen(sys.argv[2], sys.argv[3]) else 3
     viec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
-        r = lam(viec)
+        r = lam(viec, viec.get("goi") or "")
+        if viec.get("goi"):
+            return 0
         tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
         if tok and chat:
             import app
