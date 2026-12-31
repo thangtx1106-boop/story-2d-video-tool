@@ -12,6 +12,9 @@ import ban_hang_truyen_ve as V
 CHU = [(re.compile(rf"\b(?:{a})\b"), b) for a, b in (
     ("đau cổ|mỏi cổ|vẹo cổ|cứng cổ|cứng đơ|gáy|cái cổ|cổ (?!họng|tay|chân|điển|phiếu|áo)", ("xoa_co",)),
     ("đau đầu|nhức đầu|chóng mặt|mệt|kiệt sức|buồn ngủ|mất ngủ|thở dài", ("dau_dau",)),
+    ("ngó|nhìn lên|trên trần", ("chi",)),
+    ("kéo khoá|kéo khóa|mặc vào|khoác|cài nút", ("dat_nguc",)),
+    ("túi", ("dut_tui",)),
     ("đau bụng|cái bụng|dạ dày|đói|no căng|buồn nôn", ("om_bung",)),
     ("hôi|thối|nặng mùi|bốc mùi|có mùi", ("bit_mui",)),
     ("trời ơi|hết hồn|giật mình|á á|cứu", ("tay_ngang", "om_dau")),
