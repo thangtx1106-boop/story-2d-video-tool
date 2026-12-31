@@ -410,7 +410,8 @@ VAI_SP = {"canh_sat": "cảnh sát phân luồng: thổi còi, vung gậy", "sie
 
 def san_pham(anh, w, h, vai="sieu_nhan", t=0.0, vay=0.0, coi=False, di=0.0, dang="", dinh=None):
     """Ảnh thật của sản phẩm (anh đã vẽ quanh gốc, rộng w cao h) thành nhân vật. Chân đứng ở y = h/2 + 96. dinh: (x, y, bề ngang) chỗ cao nhất của sản phẩm, để đội mũ."""
-    dx, dy, dw = dinh or (0, -h / 2, w)
+    dx, dy, dw, *neo = dinh or (0, -h / 2, w)
+    vt, vp, ct, cp = neo or (-w * .42, w * .42, h / 2 - 16, h / 2 - 16)   # chỗ tay trái, tay phải, chân trái, chân phải mọc ra, theo đúng dáng sản phẩm
     y, X = h / 2, w / 2
     k = min(1.25, max(.75, h / 620))
     n, m = sin(t * 9), sin(t * 5)
@@ -421,7 +422,7 @@ def san_pham(anh, w, h, vai="sieu_nhan", t=0.0, vay=0.0, coi=False, di=0.0, dang
     b = sin(t * 12) * di
     for d in (-1, 1):
         x = d * min(X * .42, 74)
-        s += tay(f"M{x:.0f},{y - 16:.0f} L{x + d * 8 + d * b * 30:.0f},{y + 66 - max(0, d * b) * 30:.0f}", O, 15, 0)
+        s += tay(f"M{x:.0f},{min(ct if d < 0 else cp, y - 16):.0f} L{x + d * 8 + d * b * 30:.0f},{y + 66 - max(0, d * b) * 30:.0f}", O, 15, 0)
         s += g(p("M-26,-4 h44 q30,4 30,30 h-76Z" if d > 0 else "M26,-4 h-44 q-30,4 -30,30 h76Z", G("#ff7b6e", "#d63e52"), 6), x + d * 10 + d * b * 30, y + 66 - max(0, d * b) * 30)
     va = -y * .06   # vai
     px, py = X + 78 * k, va - 60 * k + n * vay * 46
@@ -446,7 +447,7 @@ def san_pham(anh, w, h, vai="sieu_nhan", t=0.0, vay=0.0, coi=False, di=0.0, dang
             trai = g(p("M0,-130 C50,-100 90,-96 110,-96 C116,20 70,110 0,150 C-70,110 -116,20 -110,-96 C-90,-96 -50,-100 0,-130Z", G("#8fd0ff", "#2b6fc0")) + p("M0,-88 C34,-70 60,-66 74,-66 C78,14 46,76 0,106Z", "#fff", 0, o=.4) + l("M-40,0 L-8,36 L48,-40", 20, "#fff"), 0, 0, .95)
     q = 14 * n * vay
     for d, (hx, hy), vat in ((1, (px, py), cam), (-1, (tx, ty), trai)):
-        v = tay(f"M{d * X * .84:.0f},{va:.0f} Q{(d * X + hx) / 2 + d * 24:.0f},{(va + hy) / 2 + 30:.0f} {hx:.0f},{hy:.0f}", O, 18, 0)
+        v = tay(f"M{vt if d < 0 else vp:.0f},{va:.0f} Q{(d * X + hx) / 2 + d * 24:.0f},{(va + hy) / 2 + 30:.0f} {hx:.0f},{hy:.0f}", O, 18, 0)
         tay_ = gang() if vai != "vo_si" else g(p("M-46,30 C-64,-20 -50,-70 0,-70 C50,-70 62,-20 44,30Z", G("#ff6b6e", "#b51f3c")) + r(-40, 24, 80, 30, "#fff", 8, 6) + l("M-20,-46 q16,-10 30,-4", 8, "#fff", .7), 0, 0, 1.05)
         s += v + g(vat + g(tay_, 0, 0, 1, {"gio_cao": 0, "chong_nanh": -40 * d, "chi": 60 * d}.get(dang, -24 if d < 0 else 0)), hx, hy, k, q if d > 0 else 0)
     s += anh

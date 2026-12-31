@@ -24,6 +24,8 @@ THỨ TỰ, mỗi câu gắn một "phan":
 5. "san_pham" (3-4 câu, 32 đến 50 chữ): sản phẩm vào vai, câu đầu nói đúng TÊN và nghề của nó trong chuyện. Các câu sau mỗi câu một điều CÓ TRONG THÔNG TIN SHOP, kể bằng việc nhân vật đó làm, không đọc như nhãn chai.
 6. "ket" (3-4 câu): tưởng xong mà CHƯA: một chi tiết bất ngờ nhưng có lý, đã nằm sẵn trong đời thật của người xem, quay lại đúng phép ví. Rồi rủ gửi cho một người có tật cụ thể, ai nghe cũng nghĩ ra ngay một cái tên. Câu cuối cùng, 6 đến 11 chữ, chỉ giỏ hàng ở góc dưới bên trái.
 
+- KHÔNG lấy chuyện thuê phòng, khu trọ, chủ trọ làm phép ví: đã có kênh khác làm nổi tiếng.
+
 CÁCH VIẾT
 - Cả bài 120 đến 150 chữ (đếm từng tiếng), 13 đến 16 câu. Mỗi câu 4 đến 13 chữ, một hơi là xong, một hình ảnh, vẽ được thành cảnh.
 - Kể như đang tám chuyện, tỉnh bơ, có duyên. Xưng "mình" hoặc không xưng, gọi "bạn". Dùng được: nè, luôn, ủa, trời, y chang, xí chỗ. Không chửi thề, không chê người xem, không đùa về ngoại hình, bệnh tật, vùng miền.
@@ -61,7 +63,7 @@ YÊU CẦU
 - Phép ví phải khớp cả với cơ chế thật: vì sao thủ phạm tới, vì sao nó ở lại, vì sao sản phẩm giúp được. Khớp càng nhiều chi tiết thì càng vui.
 - Nghe một lần là hiểu, vẽ ra được bằng nhân vật và đồ vật. Không cần kiến thức riêng.
 - Không đùa về ngoại hình, bệnh tật, vùng miền, tôn giáo, chuyện người lớn. Không hứa quá công dụng shop ghi.
-- Không dùng ý này, nơi này đã quá quen: thuê phòng trọ, đám cưới trong ống nước, muỗi ăn buffet.
+- Không dùng ý này, nơi này đã quá quen: thuê phòng, khu trọ, chủ trọ, đám cưới trong ống nước, muỗi ăn buffet.
 
 Trả về JSON: {"y": [{"the_gioi": "", "phan_dien": "", "qua_da": ["", "", ""], "hieu_lam": "", "san_pham": "", "lat_cuoi": "", "cau_mo": ""}]}"""
 
@@ -158,6 +160,11 @@ C. MỖI CẢNH LÀ MỘT OBJECT
 "bang": 0 đến 2 bảng chữ to [{{"chu": "ĐỪNG CHÀ", "mau": {" | ".join(T.MAU_BANG)}, "luc": "cụm chữ"}}], 1 đến 4 chữ, là ý chốt hoặc câu đùa, KHÔNG chép lại phụ đề. Khoảng một nửa số cảnh có bảng. Không bịa số liệu, công dụng.
 
 D. CÁCH CHỌN
+- Tắt tiếng đi vẫn phải thấy đúng động tác trong câu: nói nằm thì người nằm (nam_ngu), nói đau cổ thì cổ đỏ lên, nói lăn thì lăn. Không thay bằng người đứng cạnh bảng chữ.
+- Người chính sống ở nơi thật (phòng, phố), KHÔNG đứng trong thế giới nhỏ. Trong thế giới nhỏ chỉ có đồ vật, phản diện. Xen kẽ hai nơi: không quá 3 cảnh liền ở cùng một bối cảnh.
+- "xe" chỉ dùng ở hem, pho, dem. Trong hang, rừng, nhà thì không có xe.
+- "bang_tin" nhiều nhất một lần cả phim, chỉ cho câu hướng dẫn dùng hoặc thông tin có số.
+- Người luôn có "dang" hợp câu nói, không để buông tay.
 - Diễn đúng điều câu đang nói, đúng kẻ nào làm gì. Mỗi cảnh một việc xảy ra.
 - Hai cảnh liền nhau khác màn diễn. Cả phim dùng ít nhất 8 màn khác nhau, màn "dien" không quá một phần ba.
 - Đoạn "mo": giat_minh hoặc dien ở bối cảnh đời thường, đúng chỗ xảy ra chuyện. Đoạn "lat": soi_vao, rồi cảnh sau là mo_canh hoặc keo_toi trong thế giới nhỏ.
@@ -211,7 +218,9 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
     trum = _phan_dien(vai, canh)
     loi_het = D.bot_dau(" ".join(w["text"] for w in words) + " " + t.get("ten", "") + " " + (t.get("thong_tin") or ""))
     truoc, nho, sp_dau = {"nen": "phong_khach"}, {}, True
-    khoe = 0
+    khoe, co_bang = 0, False
+    nha = next((c["nen"] for c, d in zip(canh, doan) if d["phan"] in ("mo", "lat") and c.get("nen") in V.TRONG_NHA), "phong_khach")
+    the_gioi = {"hang", "rung"} | {c["nen"] for c, d in zip(canh, doan) if c.get("bien") and c.get("nen") and c["nen"] not in V.TRONG_NHA and d["phan"] != "mo"}
     for i, (c, d) in enumerate(zip(canh, doan)):
         cau, ai = _cau(d, words), c["ai"]
         co_sp = c["man"] in T.CO_SP or any(v["vai"] == T.SP for v in ai)
@@ -239,10 +248,34 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
             if c["man"] in ("chan_duong", "so_sanh", "doi_thoai"):
                 c["man"] = "dien"
             c["ai"] = c["ai"] or [{"vai": trum if d["phan"] in ("nguyen_nhan", "san_pham") else chinh}]
+        loai = [vai.get(v["vai"], {}).get("loai") for v in c["ai"]]
+        if c["man"] in ("cuu", "dep_loan", "duoi_chay") and loai[:1] == ["nguoi"] and vai.get(trum, {}).get("loai") != "nguoi":   # kẻ bị dẹp là phản diện, không phải người mua
+            c["ai"] = [{"vai": trum, "mood": "gian"}] + [v for v, q in zip(c["ai"], loai) if q != "nguoi" and v["vai"] != trum]
+        if c["man"] == "bang_tin" and (co_bang or d["phan"] in ("mo", "lat", "nguyen_nhan")):
+            c["man"], c["ai"] = "dien", [{"vai": chinh, "mood": "dau" if d["phan"] == "nguyen_nhan" else "vui"}] + [{"vai": trum, "mood": "cuoi"}] * (d["phan"] == "nguyen_nhan" and trum != chinh)
+        co_bang |= c["man"] == "bang_tin"
+        if c["man"] in ("dien", "giat_minh", "bang_tin", "lam_sai", "cam_dung") and re.search(r"\b(nằm|trở mình|trằn trọc)\b", cau.lower()) and i and d["phan"] != "ket":
+            goi_ = next((k for k, v in vai.items() if v["loai"] == "goi"), None)
+            tot = d["phan"] == "san_pham"
+            c["man"], c["ai"] = "nam_ngu", [{"vai": chinh, "mood": "cuoi" if tot else "dau"}] + ([{"vai": T.SP}] if tot and re.search(r"\b(gối|nệm|đệm)\b", t.get("ten", "").lower()) else [{"vai": goi_}] if goi_ and not tot else [])
+            c.pop("cho", None)
+        if c["man"] == "nam_ngu":
+            c["nen"], c["bien"] = "phong_ngu", ""
         if c["man"] == "dien" and not c["ai"]:
             c["ai"] = [{"vai": chinh}]
         if c["man"] == "soi_vao" and (i + 1 == len(canh) or d["phan"] in ("san_pham", "ket")):
             c["man"] = "giat_minh"
+        # người chính ở nơi thật, thế giới nhỏ là của đồ vật
+        doi_nha = c["man"] in ("dien", "giat_minh", "lam_sai", "lam_dung", "cam_dung", "bang_tin", "doi_thoai", "thanh_thoi") and any(v["vai"] == chinh for v in c["ai"]) and (c.get("nen") or truoc["nen"]) in the_gioi
+        if doi_nha:
+            c["nen"], c["bien"], c["mau"] = nha, "", ""
+        if (c.get("nen") or truoc["nen"]) not in ("hem", "pho", "dem", "cho"):   # trong hang, trong nhà không có xe máy, cũng không có đoàn người lái xe
+            c.pop("xe", None)
+            dan = {"keo_toi": 0, "chan_duong": 1, "phinh_to": 1, "dep_loan": 1, "cuu": 1, "am_muu": 1, "cang_lam_cang_te": 1}.get(c["man"])
+            if dan is not None and len(c["ai"]) > dan and vai.get(c["ai"][dan]["vai"], {}).get("loai") == "nguoi":
+                c["ai"].pop(dan)
+                if len(c["ai"]) < T.MAN[c["man"]][0]:
+                    c["man"], c["ai"] = "am_muu" if vai.get(trum, {}).get("loai") != "nguoi" else "dien", [{"vai": trum, "mood": "cuoi"}]
         # bối cảnh: thiếu thì ở lại chỗ cũ; quay lại thế giới nhỏ thì giữ đúng màu và bảng tên
         if not c.get("nen"):
             c["nen"] = truoc["nen"]
@@ -254,7 +287,7 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
                 c[k] = cu.get(k, c.get(k) or "")
         elif c["man"] not in T.FULL:
             c["bien"] = c["mau"] = ""
-        if c["man"] not in (*T.FULL, "so_sanh", "gio_hang"):
+        if c["man"] not in (*T.FULL, "so_sanh", "gio_hang", "nam_ngu") and not doi_nha:
             truoc = c
         # bảng chữ ở phần sản phẩm phải là điều có thật
         if d["phan"] == "san_pham":

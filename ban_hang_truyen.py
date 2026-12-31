@@ -19,6 +19,7 @@ W, H, FPS = 1080, 1920, 25
 NZ = 1.5                       # nền vẽ sẵn to hơn khung hình bấy nhiêu lần, để máy quay tới gần vẫn nét
 MAU = {**{k: (v[1], v[2]) for k, v in B.MAU.items()}, "da": ("#f9bf9c", "#d9785f")}
 SP = "san_pham"
+DANG_MOOD = {"vui": ("chi", "chong_nanh"), "cuoi": ("vay", "thich"), "dau": ("om_dau", "om_ma"), "lo": ("om_ma", "gai"), "met": ("gai", "nghi"), "gian": ("chong_nanh", "chi"), "ngac": ("nhun_vai", "om_ma"), "buon": ("nghi", "nhun_vai")}
 LAM = {"": "đứng tại chỗ", "nhay": "nhảy tưng tưng", "chay_vao": "chạy từ ngoài vào", "roi_xuong": "rơi từ trên xuống", "hien_ra": "bật ra", "bo_chay": "hoảng hốt chạy ra ngoài", "rung": "run cầm cập", "nga": "ngã lăn ra", "bay": "bay lơ lửng", "di_lai": "đi đi lại lại", "lac": "lắc lư"}
 CHO = {"mat": (0, 0), "mui": (0, 50), "mieng": (0, 96), "da_mat": (84, 66), "mat_nhin": (62, 0), "toc": (0, -180), "tai": (152, 26), "nach": (150, 340), "bung": (0, 470), "co": (0, 200), "tay": (246, 610), "chan": (86, 860), "ao": (-90, 420), "lung": (0, 400)}
 DANG_VAT = {"hoan_ho": "gio_tay", "om_dau": "lam_xau", "om_ma": "lam_xau", "gio_len": "gio_tay", "thich": "chi", "nhun_vai": "chan", "cam": "", "chi_xuong": "chi", "nghi": "chong_nanh"}
@@ -45,6 +46,7 @@ MAN = {   # tên: (cần mấy vai trong "ai", lời giải thích cho AI)
     "khoe": (0, "SẢN PHẨM thật to giữa nền tia sáng, các bảng chữ bật ra từng ý"),
     "thanh_phan": (1, "SẢN PHẨM ở giữa, các vai là thành phần, mùi hương bay vòng quanh rồi chui vào"),
     "cam_dung": (1, "vai 1 (người) cầm sản phẩm trên tay giới thiệu hoặc đang dùng"),
+    "nam_ngu": (1, "nhìn từ trên xuống giường: vai 1 (người) nằm, đầu gối lên vai 2 (cái gối, hoặc sản phẩm nếu nó là gối, nệm). mood dau, met, lo thì trằn trọc, chỗ đau (cho) đỏ lên; mood vui, cuoi thì ngủ ngon. BẮT BUỘC dùng khi câu nói về nằm, ngủ, trở mình"),
     "so_sanh": (2, "màn hình chia đôi: vai 1 bên trái (sai, đỏ), vai 2 bên phải (đúng, xanh); chu: hai cụm chữ của hai bên"),
     "bang_tin": (0, "bảng phấn ghi từng dòng trong chu (2 đến 4 dòng, có thật trong lời), vai 1 (nếu có) đứng chỉ"),
     "gio_hang": (0, "câu mời xem giỏ hàng: sản phẩm trong giỏ, mũi tên chỉ góc dưới bên trái. Chỉ dùng ở câu nhắc giỏ hàng"),
@@ -191,6 +193,9 @@ class Canh:
             return g(V.san_pham(anh, w, h, self.phim.plan.get("vai_sp") or "sieu_nhan", t, kw.get("vay", .25), kw.get("coi", False), di, dang, dinh), 0, -h / 2 - 96)
         if vai["loai"] == "nguoi":
             be = vai["kieu"] == "be"
+            if not cam and not di and dang in ("", "buong"):   # không đứng buông tay: dáng theo tâm trạng, vài giây đổi một lần
+                ds = DANG_MOOD.get(mood) or DANG_MOOD["vui"]
+                dang = ds[(self.i + int((t - self.a) / 1.6)) % len(ds)]
             return g(V.nguoi(vai["kieu"], mood, t, dang, di, cam, (sin(t * 1.3 + self.i) * .5, .1) if "nhin" not in kw else kw["nhin"], kw.get("them", ""), "", talk), 0, -(652 if be else 900) * .78, .78 * (1.06 if be else 1))
         return g(self.phim.vat(vai, mood, t, DANG_VAT.get(dang, dang), chan, di, talk), 0, -74 if chan else 0, k_vat)
 
@@ -224,7 +229,7 @@ class Canh:
         elif lam == "nga":
             tl = self.T(v.get("luc") or self.c.get("luc") or "", .5)
             u = em((t - tl) / .4)
-            q, dy, mood = phia * 84 * u, -120 * k * u, "dau" if u > .3 else mood
+            q, dy, mood = (-phia if self.phim.vai(v["vai"])["loai"] == "nguoi" else phia) * 84 * u, -120 * k * u, "dau" if u > .3 else mood
             self.keu(tl + .3, "bup")
         elif lam == "bay":
             dy = -150 * k + sin(t * 3) * 30
@@ -308,6 +313,8 @@ class Canh:
 
     def m_giat_minh(self, t):
         v, tl, a, b = self.ai[0], self.luc(.6), self.a, self.b
+        if not self.i:   # cảnh mở đầu phải có chuyện ngay trong hơn một giây
+            tl = min(tl, a + 1.2)
         ng = self.phim.vai(v["vai"])["loai"] == "nguoi"
         m = (v.get("mood2") or "ngac") if t >= tl else v.get("mood") or "vui"
         k = 1.0 if ng else 1.9
@@ -335,6 +342,9 @@ class Canh:
         ve = cl((t - a) / .5)
         s += l(f"M{gx + 92:.0f},{gy:.0f} a92,92 0 1 1 -184,0 a92,92 0 1 1 184,0", 12, "#ff3b45", round(ve * cl((b - .5 - t) / .2), 2), f'stroke-dasharray="{ve * 580:.0f} 700"')
         self.keu(a + .1, "pop")
+        sau = self.phim.canh[self.i + 1].c if self.i + 1 < len(self.phim.canh) else {}
+        if not sau.get("bien"):   # cảnh sau không phải thế giới bên trong: chỉ nhìn gần, không chui vào
+            return s, [(a, 540, 1020, 1.0), (a + .45, gx * .5 + 270, gy * .5 + 520, 1.25), (b, gx * .5 + 270, gy * .5 + 540, 1.4)]
         self.keu(b - .6, "chum")
         self.chui = (gx, gy)
         s += e(gx, gy, 7, 7, "#3a1428", 1.2, "#7a3040", round(cl((t - b + .7) / .3), 2))
@@ -423,7 +433,7 @@ class Canh:
         a, b, ai, tl = self.a, self.b, self.ai, self.luc(.3)
         xe = self.c.get("xe") or self.phim.vai(ai[1]["vai"])["loai"] == "nguoi"
         q = em((t - tl + .25) / .5)
-        x = 1350 - 810 * q
+        x = 1700 - 1160 * q
         s = g(self.ve(ai[0], t, self.mood(ai[0], t, "gian"), ai[0].get("dang") or "chan"), x, 1430 - abs(sin(t * 10)) * 40 * (1 - q), 1.75)
         s += self.the(ai[0], 540, 760, t, tl + .3)
         s += g(self.dan(ai[1], t, 7, xe, "gian" if t > tl + .4 and int(t * 2) % 3 else "ngac"), 0, 110)
@@ -486,19 +496,20 @@ class Canh:
 
     def m_cuu(self, t):
         a, b, v = self.a, self.b, self.ai[0]
-        tl = min(self.luc(.4), a + (b - a) * .6)
+        tl = min(self.luc(.4), a + (b - a) * .6, a + 1.1)
+        ng = self.phim.vai(v["vai"])["loai"] == "nguoi"   # người cao gấp đôi đồ vật: thu nhỏ để không che chữ
         q = cl((t - tl) / .3)
         s = f_("M300,-900 H540 L800,1700 H40Z", "#fff3b8", round(.4 * em((t - tl + .3) / .3), 2))
         x = 850
         dan = self.ai[1:2]
         s += g(self.dan(dan[0], t, 4, self.c.get("xe"), "ngac" if t > tl else "lo"), 0, -40, 1) if dan else ""
-        s += g(self.ve(v, t, self.mood(v, t, "gian") if t < tl + .1 else "ngac", "lam_xau"), x if t > tl else 540 + 310 * em((t - tl + .35) / .3), self.chan - 70, 1.35, 0 if t < tl + .1 else 7 * sin(t * 30))
-        k = 1.12
+        s += g(self.ve(v, t, self.mood(v, t, "gian") if t < tl + .1 else "ngac", "lam_xau"), x if t > tl else 540 + 310 * em((t - tl + .35) / .3), self.chan - 70, .8 if ng else 1.35, 0 if t < tl + .1 else 7 * sin(t * 30))
+        k = min(1.12, 400 / (self.phim.sp[0][1] / 2 + 130))
         lun = 1 - .14 * sin(pi * cl((t - tl - .3) / .28))
         if q > 0:
-            s += g(self.ve({"vai": SP}, t, dang="chong_nanh" if t < tl + .8 else "", vay=1, coi=t > tl + .8), 420, self.chan + 60 - 1900 * (1 - q * q), k, 0, k * lun)
+            s += g(self.ve({"vai": SP}, t, dang="chong_nanh" if t < tl + .8 else "", vay=1, coi=t > tl + .8), 450, self.chan + 60 - 1900 * (1 - q * q), k, 0, k * lun)
         u = (t - tl - .3) / .5
-        s += "".join(e(420 + d * (90 + 330 * cl(u)), self.chan + 60 - 30 * i, (60 + 30 * i) * (1 - cl(u)), (40 + 20 * i) * (1 - cl(u)), "#fff", 6, "#cfc6e6") for d in (-1, 1) for i in (0, 1)) if 0 < u < 1 else ""
+        s += "".join(e(450 + d * (90 + 330 * cl(u)), self.chan + 60 - 30 * i, (60 + 30 * i) * (1 - cl(u)), (40 + 20 * i) * (1 - cl(u)), "#fff", 6, "#cfc6e6") for d in (-1, 1) for i in (0, 1)) if 0 < u < 1 else ""
         self.keu(tl, "vut")
         self.keu(tl + .28, "do")
         self.keu(tl + .5, "lung_linh")
@@ -512,7 +523,7 @@ class Canh:
         q, u = em((t - tl) / 1.0), cl((t - tl - .4) / .9)
         s = self.dan(ai[1], t, 6, self.c.get("xe") or self.phim.vai(ai[1]["vai"])["loai"] == "nguoi", "ngac" if t < tl else "cuoi", 0, em((t - tl - .2) / 1.4)) if len(ai) > 1 else ""
         s += g(self.ve(ai[0], t, self.mood(ai[0], t, "gian") if t < tl else "lo", "lam_xau" if t < tl else "", float(u > 0)), 770 + 700 * u ** 1.5, self.chan - 100, 1.5 * (1 - .55 * q), 8 * sin(t * 30) * (q > 0))
-        s += g(self.ve({"vai": SP}, t, vay=1.4, coi=True), 370, self.chan + 70, 1.1)
+        s += g(self.ve({"vai": SP}, t, vay=1.4, coi=True), 430, self.chan + 70, min(1.1, 400 / (self.phim.sp[0][1] / 2 + 130)))
         s += "".join(l(f"M{560 + i * 40},{1060 + i * 150} q{120 + 40 * i},{-40} {260 * em((t - tl) / .4):.0f},0", 14, "#fff", round(.8 * cl(1 - (t - tl) / .7), 2)) for i in range(4)) if tl < t < tl + .7 else ""
         self.keu(tl, "tuyt" if self.phim.plan.get("vai_sp") == "canh_sat" else "vut")
         self.keu(tl + .1, "bup")
@@ -532,12 +543,12 @@ class Canh:
 
     def m_thanh_thoi(self, t):
         a, b, ai = self.a, self.b, self.ai[:3]
-        cho = {1: (540,), 2: (330, 760), 3: (230, 550, 870)}[len(ai)]
+        cho = {1: (540,), 2: (350, 770), 3: (230, 550, 870)}[len(ai)]
         s = ""
         for j, (v, x) in enumerate(zip(ai, cho)):
             ng, sp = self.phim.vai(v["vai"])["loai"] == "nguoi", v["vai"] == SP
             m = self.mood(v, t, "cuoi" if j % 2 == 0 else "vui")
-            k = 1.0 if ng else .95 if sp else 1.35
+            k = 1.0 if ng else (.95 if len(ai) == 1 else .74) if sp else 1.35
             if ng or sp:
                 s += self.dat({**v, "mood": m, "lam": v.get("lam") if v.get("lam") in ("lac", "nhay") else ""}, x, self.chan, k, t, cam=g(V.tra_da(), 0, 0, 2.0) if ng and not v.get("dang") else "", vay=0)
             else:
@@ -553,7 +564,7 @@ class Canh:
         a, b = self.a, self.b
         sp = self.phim.sp[self.c.get("anh", 0) % len(self.phim.sp)]
         k = 1.36 * (.5 + .5 * nay((t - a) / .35))
-        k *= min(1, 760 / (sp[1] + 150), 800 / (sp[2] + 96)) * 1.06
+        k *= min(1, 680 / (sp[1] + 150), 800 / (sp[2] + 96)) * 1.06
         anh, w, h, dinh = sp[:4]
         s = e(540, 1590, 380, 60, O, 0, o=.2) + g(V.san_pham(anh, w, h, self.phim.plan.get("vai_sp") or "sieu_nhan", t, .3, False, 0, ("", "gio_cao", "chi")[self.i % 3], dinh), 540, 1590 - (h / 2 + 96) * k, k, 1.5 * sin(t * 2.4))
         s += "".join(g(p("M0,-42 Q7,-7 42,0 Q7,7 0,42 Q-7,7 -42,0 Q-7,-7 0,-42Z", "#fff6c0", 5), 540 + cos(i * .79 + .4) * 440, 1130 + sin(i * .79 + .4) * 420, .5 + .5 * abs(sin(t * 2.4 + i * 1.7))) for i in range(8))
@@ -588,6 +599,45 @@ class Canh:
         self.keu(a + .05, "lung_linh")
         return s, [(a, 540, 1010, 1.05), (b, 540, 1040, 1.2)]
 
+    def m_nam_ngu(self, t):
+        """Nhìn từ trên xuống: người nằm trên giường, gối dưới đầu, chăn ngang bụng."""
+        a, b, v = self.a, self.b, self.ai[0]
+        if self.phim.vai(v["vai"])["loai"] != "nguoi":
+            v = {**v, "vai": self.phim.chinh()}
+        m, day = self.mood(v, t, "met"), 1700
+        kho = m in ("dau", "met", "lo", "gian", "buon")
+        lan = sum(c.c["man"] == "nam_ngu" for c in self.phim.canh[:self.i])   # nằm nhiều lần: mỗi lần một góc máy, một màu chăn
+        c1, c2 = (("#6f9bff", "#3f5fd0"), ("#ff9db4", "#d9527a"), ("#7fd8bd", "#2f9a80"))[lan % 3]
+        s = '<rect x="-900" y="-900" width="2900" height="3800" fill="#5b4a92"/>' + e(540, 1180, 620, 760, "#7a66b8", 0) + e(540, 1180, 540, 680, "#8b78c8", 0)
+        s += r(120, 470, 840, 150, V.G("#d98a4a", "#9a5a2a"), 50, 10) + r(150, 540, 780, 1290, V.G("#ffffff", "#dfe4fa"), 60, 10)
+        goi_ = next((q for q in self.ai[1:] if self.phim.vai(q["vai"])["loai"] != "nguoi"), None)
+        ng = 5 * sin(t * 1.1)
+        if goi_ and goi_["vai"] == SP:
+            s += g(self.phim.anh_sp(600), 540, 800, 1, ng * .3)
+        elif goi_ and self.phim.vai(goi_["vai"])["loai"] == "goi":
+            mau = self.phim.vai(goi_["vai"]).get("mau") or "#cbb8f2"
+            s += g(p("M-330,-150 Q0,-196 330,-150 Q368,0 330,150 Q0,196 -330,150 Q-368,0 -330,-150Z", V.G(B.mix(mau, "#ffffff", .45), mau), 10) + l("M-290,-112 l54,34 M290,-112 l-54,34 M-290,112 l54,-34 M290,112 l-54,-34", 7, B.dam(mau, .25)), 540, 800, 1, ng)
+        else:
+            s += r(250, 660, 580, 300, V.G("#cfe0ff", "#9db6ee"), 90, 9)
+        q = (13 * sin(t * 3.1) + 3 * sin(t * 9)) if kho else 3 * sin(t * 1.4)   # trằn trọc, hay thở đều
+        s += f'<g transform="rotate({q:.2f} 540 1300)">' + g(self.ve(v, t, m, v.get("dang") or ("om_dau" if kho and int((t - a) / 1.4) % 2 else "buong_nam")), 540, day, 1.12) + "</g>"
+        ho = 10 * sin(t * (7 if kho else 1.6))
+        s += p(f"M130,{1290 + ho:.0f} Q330,{1240 - ho:.0f} 540,{1290 + ho:.0f} Q760,{1330 + ho:.0f} 950,{1270 - ho:.0f} L970,1850 H110Z", V.G(c1, c2), 10) + l(f"M136,{1350 + ho:.0f} Q330,{1300 - ho:.0f} 540,{1350 + ho:.0f} Q760,{1390 + ho:.0f} 946,{1330 - ho:.0f}", 16, "#dbe6ff", .8)
+        if kho:
+            tl = self.luc(.35)
+            x, y = CHO.get(self.c.get("cho") or "co", (0, 200))
+            x, y = 540 + x * .87, day - (900 - y) * .87
+            if t > tl:
+                s += e(x, y, 120, 90, V.R("#ff3b30", "#ff3b30", .5, .5, .5, round(.6 + .25 * sin(t * 11), 2), 0), 0) + no(x, y, (t - tl) * 1.6 % 1, "#ffe06a", 10, 170)
+            self.keu(tl, "rinh")
+        else:
+            s += "".join(g(chu("Z", 0, 0, 90, "#fff"), 760 + 44 * i + 10 * sin(t * 2 + i), 900 - 70 * i, .6 + .3 * i, 10, None, abs(sin(t * 1.5 - i * .7))) for i in range(3))
+        if lan % 3 == 1:   # cận mặt và cổ
+            return s, [(a, 540, 1010, 1.35), (b, 540, 950, 1.6)]
+        if lan % 3 == 2:   # giường nghiêng
+            return f'<g transform="rotate(-11 540 1100)">{s}</g>', [(a, 540, 1090, 1.08), (b, 540, 1040, 1.2)]
+        return s, [(a, 540, 1130, 1.0), (b, 540, 1070, 1.14)]
+
     def m_so_sanh(self, t):
         a, b, s = self.a, self.b, ""
         chu_ = (self.c.get("chu") or []) + ["", ""]
@@ -615,7 +665,7 @@ class Canh:
         for j, d in enumerate(ds):
             tj = self.T(d, 0) if D._tim(d, self.phim.plan["words"], self.c["tu"], self.c["den"]) is not None else a + .25 + j * (b - a - .6) / len(ds)
             size = min(74, 74 * 620 / B.rong_chu(d, 74))
-            y = y0 + 124 + j * 150
+            y, d = y0 + 124 + j * 150, d[:1].upper() + d[1:]
             s += g(e(216, y - 14, 34, 34, "#ffe06a", 7) + chu(str(j + 1), 216, y + 4, 48, O) + chu(d, 276, y + 8, size, "#fff", "start"), 0, 0, 1, 0, None, cl((t - tj) / .2))
             self.keu(tj, "pop")
         if self.ai:
@@ -661,7 +711,7 @@ class Canh:
             if self.c["man"] in ("khoe", "thanh_phan", "cam_dung"):
                 x_, y_, qq, co = ((540, 610, -3, 92), (300, 1640, 3, 70), (790, 1560, -4, 70))[j] if self.c["man"] == "khoe" else ((540, 1650, -3, 78), (540, 1520, 3, 66), (540, 1390, -2, 66))[j]
             else:
-                x_, y_, qq, co = 540, (1650 if self.c.get("nen") and not self.trong_nha or self.c["man"] in ("so_sanh", "bang_tin", "lam_sai", "lam_dung", "giat_minh") else 560) + (j * 130 if self.trong_nha else -j * 130), -3 + 6 * (j % 2), 84
+                x_, y_, qq, co = 540, (1650 if self.c.get("nen") and not self.trong_nha or self.c["man"] in ("so_sanh", "bang_tin", "lam_sai", "lam_dung", "giat_minh", "nam_ngu") else 560) + (j * 130 if self.trong_nha else -j * 130), -3 + 6 * (j % 2), 84
             het = self.T(bang_[j + 1].get("luc") or "", .2 + (j + 1) * .3) if j + 1 < len(bang_) and self.c["man"] not in ("khoe", "thanh_phan", "cam_dung") else 1e9
             nua = min(430, (B.rong_chu(q["chu"], co) + co * .9) / 2) + 24
             x_ = max(nua, min(W - nua, x_))
@@ -765,6 +815,10 @@ class PhimTruyen:
         hang = np.flatnonzero(al.max(1) > 90)
         cot = np.flatnonzero(al[hang[0]:hang[0] + max(4, int(h0 * .05))].max(0) > 90)
         dinh = ((cot[0] + cot[-1]) / 2 * k - w / 2, hang[0] * k - h / 2, (cot[-1] - cot[0]) * k)
+        ngang = np.flatnonzero(al[int(h0 * .44):int(h0 * .5)].max(0) > 90)   # tay và chân bám vào chỗ có hình, không bám khung ảnh
+        doc = [np.flatnonzero(al[:, int(w0 / 2 + d * min(w * .21, 74) / k)] > 90) for d in (-1, 1)]
+        if tach and len(ngang) and all(len(q) for q in doc):
+            dinh = (*dinh, ngang[0] * k - w / 2 + 14, ngang[-1] * k - w / 2 - 14, *(q[-1] * k - h / 2 - 12 for q in doc))
         s = D.anh("data:image/png;base64," + base64.b64encode(png.tobytes()).decode(), w, h)
         if tach and D.cat_day(q["file"]):   # ảnh gốc bị cụt đáy: quấn một dải nơ che vết cắt
             s += r(-w * .54, h / 2 - h * .13, w * 1.08, h * .13, "#e8558a", 14, 8) + l(f"M{-w * .5:.0f},{h / 2 - h * .095:.0f} H{w * .5:.0f}", 6, "#ffc2d6")

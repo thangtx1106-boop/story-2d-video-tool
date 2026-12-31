@@ -517,6 +517,32 @@ def cut_day(rgb, al) -> int:
     return y if (np.abs(g[y + k] - g[y - k])[ngoai] > 14).mean() > .7 else 0
 
 
+def hinh_tron_dinh(khoi):
+    """Vòng tròn phóng to chi tiết trong ảnh ghép, dính vào sản phẩm bằng một chỗ hẹp: chỗ cần bỏ (True). Nắp chai, nút bấm nằm phía trên thì không động tới."""
+    import cv2
+    import numpy as np
+
+    bo, tong = np.zeros(khoi.shape, bool), int(khoi.sum())
+    for chia in (90, 45, 28):
+        r = max(3, round(min(khoi.shape) / chia))
+        nhan = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)
+        n, lab, st, tam = cv2.connectedComponentsWithStats(cv2.erode(khoi, nhan))
+        if n < 3:
+            continue
+        chinh = 1 + int(st[1:, 4].argmax())
+        for k in range(1, n):
+            m = cv2.dilate((lab == k).astype(np.uint8), nhan)
+            vien = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2]
+            tron = m.sum() / max(1., np.pi * cv2.minEnclosingCircle(max(vien, key=len))[1] ** 2)
+            tren = tam[k][1] < st[chinh, 1] + .2 * st[chinh, 3]
+            if k != chinh and tron > .86 and .004 * tong < m.sum() < .15 * tong and not tren:
+                lan = cv2.dilate(m, np.ones((2 * r + 1,) * 2, np.uint8)) > 0
+                bo |= lan & (cv2.dilate((lab == chinh).astype(np.uint8), nhan) == 0)
+        if bo.any():
+            break
+    return bo
+
+
 def tach_nen(vao: str, ra: str) -> bool:
     """Tách nền ảnh sản phẩm, giữ nguyên từng điểm ảnh của sản phẩm. False nếu không tách được cho ra hồn (nên dùng ảnh gốc)."""
     import cv2
@@ -553,7 +579,14 @@ def tach_nen(vao: str, ra: str) -> bool:
     if n < 2:
         return False
     to = st[1:, 4].max()
-    giu = np.isin(lab, [k for k in range(1, n) if st[k, 4] > .5 * to])
+    chinh = 1 + int(st[1:, 4].argmax())
+    y0, y1 = st[chinh, 1], st[chinh, 1] + st[chinh, 3]
+
+    def canh_nhau(k):   # bộ hai, ba món đứng ngang nhau thì giữ cả bộ; ảnh ghép (người mẫu ở trên, chi tiết phóng to ở góc) thì chỉ giữ sản phẩm
+        a, b = st[k, 1], st[k, 1] + st[k, 3]
+        return min(b, y1) - max(a, y0) > .6 * min(b - a, y1 - y0) and abs(b - y1) < .25 * (y1 - y0)
+    giu = np.isin(lab, [k for k in range(1, n) if k == chinh or st[k, 4] > .5 * to and canh_nhau(k)])
+    giu &= ~hinh_tron_dinh((lab == chinh).astype(np.uint8))
     al = np.where(giu, al, 0).astype(np.uint8)
     vien, _ = cv2.findContours((al > 60).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2:]
     dac = np.zeros_like(al)
@@ -716,6 +749,21 @@ def lien_mach(raw, cau: str, sr: int, giua: float = NGHI_GIUA):
     return np.concatenate([*ra, x[dau:]]).astype(np.int16)
 
 
+def _bo_lang(x, sr: int, giua: float = .1):
+    """Tiếng biểu cảm trước lời: chỗ lặng nào dài quá 0,1 giây thì cắt còn 0,1 giây, kể cả khúc cuối trước khi vào lời."""
+    import numpy as np
+
+    hop, y = sr // 200, x.astype(np.float32)
+    e = np.sqrt((y[:len(y) // hop * hop].reshape(-1, hop) ** 2).mean(1)) if len(y) >= hop else np.zeros(0)
+    nho = e < max(200., (e.max() if len(e) else 0) * .06)
+    giu, lien = np.ones(len(x), bool), 0
+    for i, q in enumerate(nho):
+        lien = lien + 1 if q else 0
+        if lien * hop > giua * sr:
+            giu[i * hop:(i + 1) * hop] = False
+    return x[giu]
+
+
 def _do_to(raw, sr: int) -> list:
     """Độ to từng 1/100 giây, từ 0 đến 1, như app.audio_envelope."""
     import wave
@@ -759,6 +807,9 @@ def noi_loi(dong: list, tieng: list, out: str, giong: str = "") -> tuple:
         if vao := int(giong_saydi.sau_the(env, len(doc(x["cau"]).split()), chuan, the[k]) * .01 * sr) if k in the else 0:   # tiếng "ồ", thở dài, cười ở đầu câu: giữ nguyên, chữ chỉ tính từ lúc vào lời
             vao = max(0, vao - int(.03 * sr))
         dau_cau, raw = raw[:vao], raw[vao:]
+        if vao > .1 * sr:   # giữa tiếng thở, tiếng cười và lời không để lặng lâu
+            dau_cau = _bo_lang(dau_cau, sr)
+            vao = len(dau_cau)
         raw = lien_mach(raw, doc(x["cau"]), sr, .1 if saydi else NGHI_GIUA)
         env = _do_to(raw, sr)
         chu, goc, lech = app.pick_words(hien(x["cau"]), [], env, len(raw) / sr), len(raw) + vao, vao / sr
