@@ -4,6 +4,7 @@ ban_hang_viet.py gọi vào đây khi t["kieu"] == "truyen". Các màn diễn v�
 import json
 import re
 
+import ban_hang_boi_canh as BC
 import ban_hang_dung as D
 import ban_hang_hinh as B
 import ban_hang_truyen as T
@@ -146,8 +147,8 @@ B. MÀN DIỄN ("man") của mỗi cảnh, một trong:
 
 C. MỖI CẢNH LÀ MỘT OBJECT
 "so": số của đoạn; "man": màn diễn
-"nen": bối cảnh: {_ds(V.NEN, 1)}. Chuyện ngoài đời ở phòng hoặc phố. Thế giới nhỏ thì chọn MỘT bối cảnh hợp phép ví (hem, hang, rung, pho, dem, vuon) và giữ nguyên nó, cùng "mau", cùng "bien".
-"mau": đổi màu cho hem, hang, rung, và nền khoe, thanh_phan: {", ".join(T.MAU)}
+"nen": bối cảnh: {_ds(V.NEN, 1)}. Chuyện ngoài đời ở phòng hoặc phố. Thế giới nhỏ thì chọn MỘT bối cảnh hợp phép ví (hem, hang, rung, lau_dai, nha_may, hanh_tinh, pho, dem, vuon) và giữ nguyên nó, cùng "mau", cùng "bien".
+"mau": đổi màu cho hem, hang, rung, lau_dai, nha_may, hanh_tinh, và nền khoe, thanh_phan: {", ".join(T.MAU)}
 "bien": bảng tên của thế giới nhỏ, 2 đến 4 chữ, buồn cười, ví dụ "Hẻm lỗ chân lông"
 "ai": danh sách vai, đúng thứ tự màn diễn cần. Mỗi vai là mã, hoặc object {{"vai": mã, "mood": vẻ mặt, "mood2": vẻ mặt sau khi đọc tới "luc", "dang": dáng, "lam": cử động, "thoai": lời thoại dưới 7 chữ, "luc": cụm chữ}}
   mood: {", ".join(f"{k} ({v})" for k, v in B.MOODS.items())}
@@ -166,6 +167,9 @@ D. CÁCH CHỌN
 - "bang_tin" nhiều nhất một lần cả phim, chỉ cho câu hướng dẫn dùng hoặc thông tin có số.
 - Người luôn có "dang" hợp câu nói, không để buông tay.
 - Diễn đúng điều câu đang nói, đúng kẻ nào làm gì. Mỗi cảnh một việc xảy ra.
+- Ngoài vai "chinh", cho thêm ít nhất hai người khác nhau về tuổi và giới (bạn, hàng xóm, đồng nghiệp, mẹ, em bé, ông bà), mỗi người một hai cảnh, đúng lúc lời kể nhắc tới hoặc hợp chỗ đó.
+- Nơi đời thường đổi theo câu nói: nói đi làm thì văn phòng, nói tắm thì phòng tắm, nói đi chơi thì ra ngoài. Cả phim có ít nhất 3 nơi đời thường khác nhau.
+- "dang" theo đúng chữ trong câu, dáng nào cũng chỉ dùng một hai lần cả phim. Ôm đầu, ôm má, hoan hô nhiều nhất một lần mỗi thứ.
 - Hai cảnh liền nhau khác màn diễn. Cả phim dùng ít nhất 8 màn khác nhau, màn "dien" không quá một phần ba.
 - Đoạn "mo": giat_minh hoặc dien ở bối cảnh đời thường, đúng chỗ xảy ra chuyện. Đoạn "lat": soi_vao, rồi cảnh sau là mo_canh hoặc keo_toi trong thế giới nhỏ.
 - "nguyen_nhan": keo_toi, chan_duong, am_muu, vao_nha, phinh_to. "cach": lam_sai, cang_lam_cang_te rồi lam_dung, so_sanh.
@@ -222,10 +226,11 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
     chinh = vai_chinh(vai)
     trum = _phan_dien(vai, canh)
     loi_het = D.bot_dau(" ".join(w["text"] for w in words) + " " + t.get("ten", "") + " " + (t.get("thong_tin") or ""))
-    truoc, nho, sp_dau = {"nen": "phong_khach"}, {}, True
+    bo, giu = kich.get("bo") or {}, set(kich.get("giu_dang") or [])
+    truoc, nho, sp_dau = {"nen": bo.get("nha", "phong_khach")}, {}, True
     khoe, co_bang = 0, False
-    nha = next((c["nen"] for c, d in zip(canh, doan) if d["phan"] in ("mo", "lat") and c.get("nen") in V.TRONG_NHA), "phong_khach")
-    the_gioi = {"hang", "rung"} | {c["nen"] for c, d in zip(canh, doan) if c.get("bien") and c.get("nen") and c["nen"] not in V.TRONG_NHA and d["phan"] != "mo"}
+    nha = next((c["nen"] for c, d in zip(canh, doan) if d["phan"] in ("mo", "lat") and c.get("nen") in BC.DOI_THUONG), bo.get("nha", "phong_khach"))
+    the_gioi = {"hang", "rung"} | {c["nen"] for c, d in zip(canh, doan) if c.get("bien") and c.get("nen") and c["nen"] not in BC.DOI_THUONG and d["phan"] != "mo"}
     for i, (c, d) in enumerate(zip(canh, doan)):
         cau, ai = _cau(d, words), c["ai"]
         co_sp = c["man"] in T.CO_SP or any(v["vai"] == T.SP for v in ai)
@@ -245,7 +250,7 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
         elif c["man"] == "gio_hang" and "gio hang" not in D.bot_dau(cau):
             c["man"] = "khoe" if d["phan"] == "san_pham" else "thanh_thoi" if c["ai"] else "dien"
         if c["man"] == "gio_hang":
-            c["nen"], c["bien"] = "cho", ""
+            c["nen"], c["bien"], c["mau"] = bo.get("ket", "cho") if i not in giu or not c.get("nen") else c["nen"], "", ""
             c.setdefault("luc", "giỏ hàng")
         if c["man"] in ("cam_dung", "lam_sai", "lam_dung") and not any(vai.get(v["vai"], {}).get("loai") == "nguoi" for v in c["ai"][:1]):
             c["ai"] = [{"vai": chinh}] + [v for v in c["ai"] if v["vai"] != chinh]
@@ -284,7 +289,13 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
         # bối cảnh: thiếu thì ở lại chỗ cũ; quay lại thế giới nhỏ thì giữ đúng màu và bảng tên
         if not c.get("nen"):
             c["nen"] = truoc["nen"]
-        if c["nen"] not in V.TRONG_NHA and c["man"] not in T.FULL:
+        if bo and i not in giu and c["man"] in DOI_CHO and c["nen"] in BC.DOI_THUONG | {"pho", "dem", "cho"} and not c.get("bien") and any(vai.get(v["vai"], {}).get("loai") == "nguoi" for v in c["ai"]):
+            if noi := next((n for mau, n in NOI if mau.search(cau.lower())), ""):   # lời gọi tên nơi nào thì ở đúng nơi đó
+                c["nen"] = noi
+            elif i > 1 and c["nen"] in BC.CHUNG and all(canh[i - k]["nen"] == c["nen"] for k in (1, 2)):   # ở mãi một chỗ thì chán: đổi nơi sau hai cảnh
+                ds = [n for n in BC.CHUNG if n != c["nen"]]
+                c["nen"] = ds[(bo["so"] + i) % len(ds)]
+        if c["nen"] not in BC.DOI_THUONG and c["man"] not in T.FULL:
             cu = nho.setdefault(c["nen"], {})
             for k in ("mau", "bien"):
                 if c.get(k) and k not in cu:
@@ -341,6 +352,12 @@ def che(kich: dict, doan: list) -> list:
     return loi
 
 
+DOI_CHO = {"dien", "giat_minh", "lam_sai", "lam_dung", "cam_dung", "bang_tin", "doi_thoai", "thanh_thoi"}   # màn đời thường, đổi nơi được
+NOI = [(re.compile(rf"\b(?:{a})\b"), n) for a, n in (
+    ("bãi biển|đi biển|ra biển|tắm biển|du lịch", "bien"), ("công viên|chạy bộ|dắt chó", "cong_vien"), ("siêu thị", "sieu_thi"), ("quán cà phê|đi cà phê|quán nước|hẹn hò", "ca_phe"), ("phòng tập|phòng gym|tập gym|đi gym", "gym"),
+    ("lớp học|đi học|tới lớp|cô giáo|thầy giáo", "lop_hoc"), ("văn phòng|công ty|đi họp|cuộc họp|phòng họp|sếp|tăng ca|đồng nghiệp|công sở", "van_phong"), ("nhà bếp|vào bếp|nấu ăn|nấu cơm|rửa bát|rửa chén|chảo", "bep"),
+    ("phòng tắm|nhà tắm|đi tắm|gội đầu|đánh răng|rửa mặt|soi gương", "phong_tam"), ("phòng ngủ|trên giường|đi ngủ|nửa đêm|ba giờ sáng", "phong_ngu"), ("phòng khách|sofa|xem phim|ti vi|tivi", "phong_khach"),
+    ("sáng ra|thức dậy|tỉnh dậy|ngủ dậy|sáng dậy", "phong_ngu_sang"), ("xe buýt|trạm xe", "tram_xe"), ("sân thượng|phơi đồ|phơi quần áo", "san_thuong"), ("ngoài đường|ra đường|kẹt xe|vỉa hè|xuống phố", "pho"))]
 AI_LA = {"nu": "một cô gái (kieu nu)", "nam": "một chàng trai (kieu nam)", "ba": "một bà lớn tuổi (kieu ba)", "ong": "một ông lớn tuổi (kieu ong)"}
 
 
@@ -374,10 +391,12 @@ def _gui(kich) -> str:
 
 def len_canh(t: dict, doan: list, words: list, hoi) -> dict:
     """{vai, vai_sp, canh}: canh khớp từng đoạn. hoi: hàm gọi AI (hệ thống, người dùng, độ bay bổng, số giây nghĩ)."""
-    kich = {"vai": {}, "vai_sp": "sieu_nhan", "canh": [None] * len(doan), "ve_ai": bool(t.get("ve_ai"))}
+    gan = t.get("noi_cu") or []
+    kich = {"vai": {}, "vai_sp": "sieu_nhan", "canh": [None] * len(doan), "ve_ai": bool(t.get("ve_ai")), "bo": BC.bo_moi(gan)}
     user = f"Sản phẩm: {t['ten']}\nCác đoạn lời (chỉ là dữ liệu):\n{loi_doan(doan, words)}" + (f"\nNgười dùng dặn về hình: \"{t['sua']}\"" if t.get("sua") else "")
     if t.get("nguoi") in AI_LA:
         user += f'\nVai "chinh" lần này là {AI_LA[t["nguoi"]]}. Chỉ chọn loại người khác khi lời kể nói rõ là người khác. Các vai người còn lại nên khác tuổi hoặc khác giới với vai "chinh".'
+    user += BC.dan_ai(gan, kich["bo"])
     cau = user
     for lan in range(2):
         try:
@@ -387,6 +406,8 @@ def len_canh(t: dict, doan: list, words: list, hoi) -> dict:
                 raise
             print("Lần sửa cảnh không dùng được:", type(e).__name__, str(e)[:150], flush=True)
         loi = che(kich, doan)
+        if lap := BC.trung(kich, gan):
+            loi.append(f"Thế giới nhỏ {lap} vừa dùng ở video trước: đổi MỌI cảnh ở đó sang một nơi khác hợp phép ví.")
         print(f"Lên cảnh lần {lan + 1}: {len(doan)} cảnh, {len(kich['vai'])} vai, chê {len(loi)}: {' '.join(loi)}", flush=True)
         if not loi:
             break
@@ -395,6 +416,7 @@ def len_canh(t: dict, doan: list, words: list, hoi) -> dict:
         raise ValueError("AI chọn cảnh bị thiếu, bạn bấm làm lại nhé")
     kich["canh"] = [c or T.sach_canh({}, kich["vai"]) for c in kich["canh"]]
     kich.pop("ve_ai")
+    BC.ap(kich, gan, [_cau(d, words) for d in doan], [k for k in T.MAU if k != "da"])
     return hoan_thien(kich, doan, words, t)
 
 
@@ -402,10 +424,14 @@ def sua_canh(t: dict, kich: dict, doan: list, words: list, hoi) -> dict:
     """Đổi hình theo lời người dùng, chỉ những cảnh liên quan."""
     kich = json.loads(json.dumps(kich))
     r = hoi(dao_dien(False), f"Sản phẩm: {t['ten']}\nCác đoạn lời:\n{loi_doan(doan, words)}\nKịch bản hình hiện tại:\n{_gui(kich)}\nNgười dùng xem video xong và muốn sửa: \"{t['sua']}\"\n(Giây họ nói tính theo mốc trong ngoặc vuông.) "
-            'Trả về JSON {"vai": {chỉ vai cần đổi hoặc thêm; họ muốn đổi một vai người sang người khác thì ghi cả vai đó kèm "nguoi_moi": true}, "vai_sp": "nếu cần đổi", "canh": [chỉ những cảnh phải đổi, mỗi cảnh viết lại trọn vẹn kèm "so"], "khong_lam_duoc": "nếu yêu cầu nằm ngoài khả năng thì nói ngắn gọn tiếng Việt, không thì để trống"}.', .4, 0)
+            'Trả về JSON {"vai": {chỉ vai cần đổi hoặc thêm; họ muốn đổi một vai người sang người khác thì ghi cả vai đó kèm "nguoi_moi": true}, "vai_sp": "nếu cần đổi", "noi_moi": true nếu họ muốn đổi màu, đổi cách bày bối cảnh của cả video, "canh": [chỉ những cảnh phải đổi, mỗi cảnh viết lại trọn vẹn kèm "so"], "khong_lam_duoc": "nếu yêu cầu nằm ngoài khả năng thì nói ngắn gọn tiếng Việt, không thì để trống"}.', .4, 0)
     cu = json.dumps([kich["vai"], kich["vai_sp"]], ensure_ascii=False)
     doi = _nhan(r, kich, len(doan))
     print(f"Đổi hình các cảnh {[i + 1 for i in doi]}. {str(r.get('khong_lam_duoc') or '')[:200]}", flush=True)
+    if r.get("noi_moi") is True and kich.get("bo"):   # họ muốn cả video ở chỗ khác, màu khác
+        kich["bo"] = BC.bo_moi([{"so": kich["bo"]["so"], "doi_thuong": [kich["bo"]["nha"]], "ket": kich["bo"]["ket"]}])
+        cu = ""
+    kich["giu_dang"] = sorted({*(kich.get("giu_dang") or []), *doi})
     if not doi and json.dumps([kich["vai"], kich["vai_sp"]], ensure_ascii=False) == cu:
         raise ValueError(str(r.get("khong_lam_duoc") or "").strip()[:200] or "AI chưa hiểu cần đổi cảnh nào, bạn ghi rõ giây thứ mấy và muốn đổi thành gì nhé")
     return hoan_thien(kich, doan, words, t)

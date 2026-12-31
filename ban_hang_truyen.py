@@ -10,6 +10,8 @@ import random
 import re
 from math import cos, exp, log, pi, sin
 
+import ban_hang_boi_canh as BC
+import ban_hang_cu_chi as CC
 import ban_hang_dung as D
 import ban_hang_hinh as B
 import ban_hang_truyen_ve as V
@@ -19,7 +21,6 @@ W, H, FPS = 1080, 1920, 25
 NZ = 1.5                       # nền vẽ sẵn to hơn khung hình bấy nhiêu lần, để máy quay tới gần vẫn nét
 MAU = {**{k: (v[1], v[2]) for k, v in B.MAU.items()}, "da": ("#f9bf9c", "#d9785f")}
 SP = "san_pham"
-DANG_MOOD = {"vui": ("chi", "chong_nanh"), "cuoi": ("vay", "thich"), "dau": ("om_dau", "om_ma"), "lo": ("om_ma", "gai"), "met": ("gai", "nghi"), "gian": ("chong_nanh", "chi"), "ngac": ("nhun_vai", "om_ma"), "buon": ("nghi", "nhun_vai")}
 LAM = {"": "đứng tại chỗ", "nhay": "nhảy tưng tưng", "chay_vao": "chạy từ ngoài vào", "roi_xuong": "rơi từ trên xuống", "hien_ra": "bật ra", "bo_chay": "hoảng hốt chạy ra ngoài", "rung": "run cầm cập", "nga": "ngã lăn ra", "bay": "bay lơ lửng", "di_lai": "đi đi lại lại", "lac": "lắc lư"}
 CHO = {"mat": (0, 0), "mui": (0, 50), "mieng": (0, 96), "da_mat": (84, 66), "mat_nhin": (62, 0), "toc": (0, -180), "tai": (152, 26), "nach": (150, 340), "bung": (0, 470), "co": (0, 200), "tay": (246, 610), "chan": (86, 860), "ao": (-90, 420), "lung": (0, 400)}
 DANG_VAT = {"hoan_ho": "gio_tay", "om_dau": "lam_xau", "om_ma": "lam_xau", "gio_len": "gio_tay", "thich": "chi", "nhun_vai": "chan", "cam": "", "chi_xuong": "chi", "nghi": "chong_nanh"}
@@ -195,10 +196,14 @@ class Canh:
             return g(V.san_pham(anh, w, h, self.phim.plan.get("vai_sp") or "sieu_nhan", t, kw.get("vay", .25), kw.get("coi", False), di, dang, dinh), 0, -h / 2 - 96)
         if vai["loai"] == "nguoi":
             be = vai["kieu"] == "be"
-            if not cam and not di and dang in ("", "buong"):   # không đứng buông tay: dáng theo tâm trạng, vài giây đổi một lần
-                ds = DANG_MOOD.get(mood) or DANG_MOOD["vui"]
-                dang = ds[(self.i + int((t - self.a) / 1.6)) % len(ds)]
-            return g(V.nguoi(vai["kieu"], mood, t, dang, di, cam, (sin(t * 1.3 + self.i) * .5, .1) if "nhin" not in kw else kw["nhin"], kw.get("them", ""), "", talk, dien=vai.get("dien")), 0, -(652 if be else 900) * .78, .78 * (1.06 if be else 1))
+            lich, tay_, than = self.phim.lich[0].get((self.i, v["vai"])) or [(self.a - 1, "chong_nanh")], None, (0, 0, 0)
+            if not cam and dang != "buong_nam":   # dáng theo lời đang đọc, không thì theo tâm trạng
+                tay_, than = CC.luc_nay(lich, t)
+                tay_ = None if di else tay_
+            noi = self.phim.noi(t)
+            talk = noi if v.get("noi") and self.phim.hop_giong(vai) else 0
+            than = CC.than_nguoi(than, mood, t, self.i, self.phim.lich[1].get(self.i, ()) if v["vai"] == self.phim.chinh() else (), noi)
+            return g(V.nguoi(vai["kieu"], mood, t, dang, di, cam, (sin(t * 1.3 + self.i) * .5, .1) if "nhin" not in kw else kw["nhin"], kw.get("them", ""), "", talk, tay_, dien=vai.get("dien"), than=than), 0, -(652 if be else 900) * .78, .78 * (1.06 if be else 1))
         return g(self.phim.vat(vai, mood, t, DANG_VAT.get(dang, dang), chan, di, talk), 0, -74 if chan else 0, k_vat)
 
     def dat(self, v, x, y, k, t, a=None, **kw) -> str:
@@ -308,7 +313,7 @@ class Canh:
         for v, x, ng in sorted(zip(ai, cho, nguoi), key=lambda q: not q[2]):
             sp = v["vai"] == SP
             k = {1: 1.12 if ng else 1.0 if sp else 1.9, 2: 1.0 if ng else .92 if sp else 1.45, 3: .84 if ng else .72 if sp else 1.05}[len(ai)]
-            s += self.dat({**v, "noi": ng and not v.get("thoai")}, x, self.chan + (0 if ng else 40), k, t, coi=sp, vay=.6 if sp else 0) + self.the(v, x, self.chan - self.cao(v) * k - 90, t, a + .3)
+            s += self.dat({**v, "noi": ng and v is ai[nguoi.index(True)] and not v.get("thoai")}, x, self.chan + (0 if ng else 40), k, t, coi=sp, vay=.6 if sp else 0) + self.the(v, x, self.chan - self.cao(v) * k - 90, t, a + .3)
         d = 14 * (1 if self.i % 2 else -1)
         dinh = max(self.cao(v) * (1.12 if n else 1.9 if v["vai"] != SP else 1) for v, n in zip(ai, nguoi)) if len(ai) == 1 else 900
         return s, [(a, 540 - d, self.chan - dinh * .5 - 90, 1.0), (b, 540 + d, self.chan - dinh * .5 - 80, 1.12)] if len(ai) == 1 else [(a, 540 - d, 1010, 1.0), (b, 540 + d, 1020, 1.07)]
@@ -402,8 +407,9 @@ class Canh:
             rong = w if nd == tin else 250
             noi += g(r(-rong / 2, -52, rong, 104, mau, 36, 6) + chu(nd, 0, 17, min(48, 48 * (rong - 50) / B.rong_chu(nd, 48)), chu_), x + rong / 2, y + 52, k)
             self.keu(tt, "ding")
+        da = V._nguoi(*(lambda q: (q.get("kieu") or "nu", q.get("dien")))(self.phim.vai(self.phim.chinh())))[0][0]   # tay cầm máy là tay nhân vật chính
         s = g(V.dien_thoai(noi), 540, 1170, .92 * (.6 + .4 * nay((t - a) / .35)), 2 * sin(t * 2))
-        s += "".join(l(f"M{540 + d * 620},{2000} Q{540 + d * 470},{1640} {540 + d * 262},{1470}", wi, c) for d in (-1, 1) for wi, c in ((146, O), (126, "#ffd6ae"))) + "".join(g(e(0, 0, 30, 42, "#ffc4b6", 5), 540 + d * 272, 1476, 1, d * 38) for d in (-1, 1))
+        s += "".join(l(f"M{540 + d * 620},{2000} Q{540 + d * 470},{1640} {540 + d * 262},{1470}", wi, c) for d in (-1, 1) for wi, c in ((146, O), (126, da))) + "".join(g(e(0, 0, 30, 42, "#ffc4b6", 5), 540 + d * 272, 1476, 1, d * 38) for d in (-1, 1))
         return s, [(a, 540, 1080, 1.0), (b, 540, 1030, 1.16)]
 
     def m_mo_canh(self, t):
@@ -622,7 +628,7 @@ class Canh:
         else:
             s += r(250, 660, 580, 300, V.G("#cfe0ff", "#9db6ee"), 90, 9)
         q = (13 * sin(t * 3.1) + 3 * sin(t * 9)) if kho else 3 * sin(t * 1.4)   # trằn trọc, hay thở đều
-        s += f'<g transform="rotate({q:.2f} 540 1300)">' + g(self.ve(v, t, m, v.get("dang") or ("om_dau" if kho and int((t - a) / 1.4) % 2 else "buong_nam")), 540, day, 1.12) + "</g>"
+        s += f'<g transform="rotate({q:.2f} 540 1300)">' + g(self.ve(v, t, m, "" if kho or v.get("dang") else "buong_nam"), 540, day, 1.12) + "</g>"
         ho = 10 * sin(t * (7 if kho else 1.6))
         s += p(f"M130,{1290 + ho:.0f} Q330,{1240 - ho:.0f} 540,{1290 + ho:.0f} Q760,{1330 + ho:.0f} 950,{1270 - ho:.0f} L970,1850 H110Z", V.G(c1, c2), 10) + l(f"M136,{1350 + ho:.0f} Q330,{1300 - ho:.0f} 540,{1350 + ho:.0f} Q760,{1390 + ho:.0f} 946,{1330 - ho:.0f}", 16, "#dbe6ff", .8)
         if kho:
@@ -749,6 +755,7 @@ class PhimTruyen:
         self.canh = [Canh(c, i, self) for i, c in enumerate(plan["canh"])]
         self.moc = [c.a for c in self.canh]
         self.cum = self._cum()
+        self.lich = CC.lich(self)
 
     # --- vai ---
 
@@ -758,6 +765,11 @@ class PhimTruyen:
     def chinh(self) -> str:
         """Người chính của phim."""
         return next((k for k, v in self.plan["vai"].items() if v["loai"] == "nguoi"), "chinh")
+
+    def hop_giong(self, vai) -> bool:
+        """Miệng chỉ mấp máy theo lời khi giọng đọc hợp với người đó: giọng nam không ra từ miệng cô gái."""
+        gt = self.plan.get("gioi_giong")
+        return not gt or vai.get("kieu") in {"nam": ("nam", "ban_nam", "ong"), "nu": ("nu", "ban_nu", "ba", "be")}[gt]
 
     def vat(self, vai, mood, t, dang="", chan=True, di=0.0, talk=0.0) -> str:
         """Đồ vật có mặt; dang None là không có tay. Tâm: có chân thì chân ở y = 0 khi dời -74; không thì tâm ở gốc."""
@@ -876,7 +888,7 @@ class PhimTruyen:
     # --- nền và ghép ---
 
     def _nen_khoa(self, c) -> str:
-        return "|".join((c.get("nen") or "", c.get("mau") or "", c.get("bien") or ""))
+        return "|".join((c.get("nen") or "", c.get("mau") or "", c.get("bien") or "", str((self.plan.get("bo") or {}).get("so", ""))))
 
     def mang_nen(self, c):
         """Bối cảnh vẽ sẵn, cất ra file để các tiến trình dùng chung một bản trong bộ nhớ."""
@@ -889,7 +901,7 @@ class PhimTruyen:
             if not os.path.exists(f):
                 giu = dict(V.DEF)
                 V.DEF.clear()
-                s = V.NEN[c["nen"]][0](MAU.get(c.get("mau")) if c.get("mau") else None, c.get("bien") or "")
+                s = BC.ve_nen(c["nen"], MAU.get(c.get("mau")) if c.get("mau") else None, c.get("bien") or "", self.plan.get("bo"))
                 a = cv2.imdecode(np.frombuffer(self._png(s, "-300 -300 1700 2700", int(1700 * NZ)), np.uint8), cv2.IMREAD_COLOR)
                 V.DEF.clear()
                 V.DEF.update(giu)

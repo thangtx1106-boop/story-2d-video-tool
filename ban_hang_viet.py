@@ -15,6 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
+import ban_hang_boi_canh as BC
 import ban_hang_dien_vien as DV
 import ban_hang_dung as D
 import ban_hang_hinh as B
@@ -912,6 +913,8 @@ def lam(viec: dict, goi: str = "") -> dict:
         hop = cu.get("dau_van") == dau_van and cu.get("kieu", "") == (K.KIEU if truyen else "")   # cảnh đã chọn lần trước còn dùng được
         kich, so = {}, Path(local_run.ASSETS, "_ban_nhan_vat.json")   # những người đã đóng vai chính ở các video gần đây
         gan, moi = DV.doc_cu(so), None
+        so_noi = Path(local_run.ASSETS, "_ban_boi_canh.json")   # những nơi các video gần đây đã dùng
+        noi_cu, moi_noi = DV.doc_cu(so_noi), False
         if viec.get("nguoi") not in DV.NHOM:   # để tự chọn: mỗi video một loại người
             viec["nguoi"] = cu.get("nguoi") if hop and (viec.get("sua") or viec.get("giu_canh")) and cu.get("nguoi") in DV.NHOM else DV.goi_y(gan)
         if truyen:
@@ -921,7 +924,8 @@ def lam(viec: dict, goi: str = "") -> dict:
             if viec.get("sua") and hop:
                 kich = K.sua_canh(viec, cu["kich"], doan, words, _ask)
             else:
-                kich = cu["kich"] if viec.get("giu_canh") and hop else K.len_canh(viec, doan, words, _ask)
+                moi_noi = not (viec.get("giu_canh") and hop)
+                kich = K.len_canh({**viec, "noi_cu": noi_cu}, doan, words, _ask) if moi_noi else cu["kich"]
             moi = DV.phan_vai(kich["vai"], K.vai_chinh(kich["vai"]), gan)
             canh, ve = kich["canh"], ve_them({k: v["mo_ta"] for k, v in kich["vai"].items() if v["loai"] == "ve"}, Path(local_run.ASSETS, "ban_hang_vat"))
         elif viec.get("sua") and hop:
@@ -940,6 +944,8 @@ def lam(viec: dict, goi: str = "") -> dict:
         (nha / "canh.json").write_text(json.dumps({"dau_van": dau_van, "kieu": K.KIEU, "nguoi": viec["nguoi"], "kich": kich} if truyen else {"dau_van": dau_van, "nguoi": viec["nguoi"], "canh": canh, "ve": ve}, ensure_ascii=False), encoding="utf-8")
         if moi:
             so.write_text(json.dumps([*gan, moi][-DV.NHO:], ensure_ascii=False), encoding="utf-8")
+        if moi_noi:
+            so_noi.write_text(json.dumps([*noi_cu, BC.ghi_nho(kich)][-BC.NHO:], ensure_ascii=False), encoding="utf-8")
         canh = json.loads(json.dumps(canh))
         if not truyen:
             xep_san_pham(canh, doan, len(viec["anh"]), viec.get("kieu") == "mem")
@@ -956,7 +962,7 @@ def lam(viec: dict, goi: str = "") -> dict:
         plan = {"tieu_de": viec["tieu_de"], "canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
         if truyen:
-            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec))
+            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec), bo=kich.get("bo"), giu_dang=kich.get("giu_dang"), gioi_giong=gioi_giong(viec["giong"]))
         nhac = nhac_nen(viec.get("nhac") or "", dai, str(lam_viec))
         if goi:
             dong_goi(plan, str(lam_viec / "giong.wav"), nhac, [hien(x["cau"]) for x in dong], time.time() - t0, goi)
@@ -1000,6 +1006,14 @@ def dong_goi(plan: dict, giong: str, nhac: str, loi: list, da: float, ra: str):
         goi = {"plan": p, "giong": bo(giong, "giong"), "nhac": bo(nhac, "nhac") if nhac else "", "loi": loi, "da": da}
         z.writestr("goi.json", json.dumps(goi, ensure_ascii=False))
     os.replace(f"{ra}.tam", ra)
+
+
+def gioi_giong(giong: str) -> str:
+    """"nam", "nu", hoặc trống khi không rõ, để miệng người trong phim chỉ mấp máy khi giọng hợp."""
+    import giong_saydi
+
+    ten = giong_saydi.VOICES[giong][1] if giong in giong_saydi.VOICES else ""
+    return "nam" if ten.startswith("Nam ") else "nu" if ten.startswith("Nữ ") else ""
 
 
 def dung_goi(nha: Path, ra: str, assets: str):
