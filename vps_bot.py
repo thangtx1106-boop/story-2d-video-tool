@@ -1681,7 +1681,7 @@ class Bot:
             elif job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
                 credit = self.own.credit()
             if job.get("ban_hang"):
-                self.ban_hang.sau(job, vid)
+                self.ban_hang.sau(job, vid, log=tien_do.tail(LOG_FILE))
             self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
             try:
                 self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit, plan),
