@@ -892,15 +892,17 @@ def lam(viec: dict) -> dict:
     lam_viec = Path(os.environ.get("TMPDIR") or "/tmp", f"ban-hang-{os.getpid()}")
     lam_viec.mkdir(parents=True, exist_ok=True)
     truyen = viec.get("kieu") == K.KIEU
-    dong = [dict(x) if truyen or x["phan"] != "ket" else {**x, "phan": "san_pham"} for x in viec["dong"]]
+    dong = [dict(x) for x in viec["dong"]]
     do = None
     if log := os.environ.get("NHAT_KY"):
         do = tien_do.Follow(log, tien_do.Meter({"shots": [{"text": hien(x["cau"])} for x in dong]}, "ban-hang", "ban-hang", Path(local_run.ASSETS, tien_do.RATES)))
     ok = False
     try:
         print("TIENDO đang đọc giọng", flush=True)
-        tieng = doc_loi(dong, viec["giong"], nha / "giong")
+        tieng = doc_loi(dong, viec["giong"], nha / "giong")   # đúng lời như lúc nghe thử, để không phải trả tiền đọc lại
         words, env, dai = noi_loi(dong, tieng, str(lam_viec / "giong.wav"), viec["giong"])
+        for x in dong if not truyen else ():   # kiểu cũ không có phần kết
+            x["phan"] = "san_pham" if x["phan"] == "ket" else x["phan"]
         print(f"Đã đọc {len(dong)}/{len(dong)} câu, lời dài {dai:.1f} giây", flush=True)
         doan = chia_doan(words, dong)
         dau_van = hashlib.sha1(json.dumps([[d["sp"], *(w["text"] for w in words[d["tu"]:d["den"]])] for d in doan], ensure_ascii=False).encode()).hexdigest()
