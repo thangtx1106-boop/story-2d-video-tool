@@ -19,7 +19,7 @@ import giong_saydi
 HERE = Path(__file__).resolve().parent
 PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm", "ket": "Kết vui"}
 KIEU = {"truyen": "Truyện hài có vai (mới)", "mem": "Mềm, đổ bóng", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
-NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
+NGUOI = {"auto": "Mỗi video một người", "nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
 MAX_VIDEO = 200 * 2 ** 20
 DA_GUI = "Đã gửi video vào chat"   # ban_hang_viet.py ghi vào nhật ký khi Telegram đã nhận video
@@ -95,6 +95,8 @@ class BanHang:
                     if x.get("giong") == "auto" and x.get("nguoi") == "nu":
                         x["nguoi"] = "nam"
                     x["giong_moi"] = True
+                if not x.get("nguoi_moi"):   # người dùng muốn mỗi video một nhân vật khác: sản phẩm cũ cũng chuyển sang tự đổi, một lần
+                    x["nguoi"], x["nguoi_moi"] = "auto", True
                 if not x.get("cat_moi"):     # sản phẩm đã có video từ trước cũng vào nhóm Đã làm xong, một lần
                     x["cat_moi"] = True
                     if x.get("vid") and not x.get("note") and self.con_khop(x, read(data / "videos" / f"{x['vid']}.json", None)):
@@ -212,7 +214,7 @@ class BanHang:
         except LoiBanHang:
             shutil.rmtree(nha, ignore_errors=True)
             raise
-        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "nam", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "auto", "nguoi_moi": True, "ve_ai": False, "anh": luu, "dong": [], "note": ""}
         self.nhan_chon(x, q)
         self.sp[i] = x
         self.luu(i)
@@ -235,7 +237,7 @@ class BanHang:
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "nam", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "auto", "nguoi_moi": True, "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link
