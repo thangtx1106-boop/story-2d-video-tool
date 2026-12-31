@@ -15,6 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
+import ban_hang_dien_vien as DV
 import ban_hang_dung as D
 import ban_hang_hinh as B
 import ban_hang_kich as K
@@ -909,12 +910,19 @@ def lam(viec: dict, goi: str = "") -> dict:
         cu = json.loads((nha / "canh.json").read_text(encoding="utf-8")) if (nha / "canh.json").exists() else {}
         print("TIENDO đang chọn hình cho từng câu", flush=True)
         hop = cu.get("dau_van") == dau_van and cu.get("kieu", "") == (K.KIEU if truyen else "")   # cảnh đã chọn lần trước còn dùng được
-        kich = {}
+        kich, so = {}, Path(local_run.ASSETS, "_ban_nhan_vat.json")   # những người đã đóng vai chính ở các video gần đây
+        gan, moi = DV.doc_cu(so), None
+        if viec.get("nguoi") not in DV.NHOM:   # để tự chọn: mỗi video một loại người
+            viec["nguoi"] = cu.get("nguoi") if hop and (viec.get("sua") or viec.get("giu_canh")) and cu.get("nguoi") in DV.NHOM else DV.goi_y(gan)
         if truyen:
+            if hop and (viec.get("sua") or viec.get("giu_canh")):
+                for v in cu["kich"]["vai"].values():   # video làm từ trước khi có dàn diễn viên: sửa hình thì vẫn giữ người cũ
+                    v.setdefault("dien", {}) if v["loai"] == "nguoi" else None
             if viec.get("sua") and hop:
                 kich = K.sua_canh(viec, cu["kich"], doan, words, _ask)
             else:
                 kich = cu["kich"] if viec.get("giu_canh") and hop else K.len_canh(viec, doan, words, _ask)
+            moi = DV.phan_vai(kich["vai"], K.vai_chinh(kich["vai"]), gan)
             canh, ve = kich["canh"], ve_them({k: v["mo_ta"] for k, v in kich["vai"].items() if v["loai"] == "ve"}, Path(local_run.ASSETS, "ban_hang_vat"))
         elif viec.get("sua") and hop:
             canh, ve = sua_canh(viec, cu["canh"], doan, words), cu.get("ve") or {}
@@ -922,13 +930,16 @@ def lam(viec: dict, goi: str = "") -> dict:
             canh, ve = cu["canh"], cu.get("ve") or {}
         else:
             canh, can = len_canh(viec, doan, words)
+            moi = {"kieu": viec["nguoi"]}
             ve = ve_them(can, Path(local_run.ASSETS, "ban_hang_vat"))
         ve = {k: v for k, v in ve.items() if Path(v).exists()}
         for c in canh if not truyen else ():  # vật vẽ không được thì bỏ khỏi cảnh
             c["hinh"] = [v for v in c.get("hinh") or [] if v["loai"] != "ve" or v["ten"] in ve]
             if any(q["hinh"]["loai"] == "ve" and q["hinh"]["ten"] not in ve for q in c.get("so_sanh") or []):
                 c.pop("so_sanh")
-        (nha / "canh.json").write_text(json.dumps({"dau_van": dau_van, "kieu": K.KIEU, "kich": kich} if truyen else {"dau_van": dau_van, "canh": canh, "ve": ve}, ensure_ascii=False), encoding="utf-8")
+        (nha / "canh.json").write_text(json.dumps({"dau_van": dau_van, "kieu": K.KIEU, "nguoi": viec["nguoi"], "kich": kich} if truyen else {"dau_van": dau_van, "nguoi": viec["nguoi"], "canh": canh, "ve": ve}, ensure_ascii=False), encoding="utf-8")
+        if moi:
+            so.write_text(json.dumps([*gan, moi][-DV.NHO:], ensure_ascii=False), encoding="utf-8")
         canh = json.loads(json.dumps(canh))
         if not truyen:
             xep_san_pham(canh, doan, len(viec["anh"]), viec.get("kieu") == "mem")

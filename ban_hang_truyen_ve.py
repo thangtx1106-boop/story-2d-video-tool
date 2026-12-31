@@ -183,11 +183,20 @@ def _toc_truoc(k, toc, sang, vai):
             + l("M-40,-160 q40,-26 80,2 M-20,-172 q30,-18 60,4", 6, "#a8a2ba"))
 
 
-def dau_nguoi(kieu="nu", mood="vui", t=0.0, nhin=(0, 0), them="", mu="", talk=0.0, to=1.06):
-    """Đầu người. them: hình gắn lên mặt (bọt, mụn, vết đỏ); mu: mũ bảo hiểm khi đi xe."""
-    da, toc, sang, _, _ = NGUOI[kieu]
+def _nguoi(kieu, dien=None):
+    """(da, tóc, tóc sáng, áo, quần), theo hình dáng riêng nếu có."""
+    goc = NGUOI[kieu]
+    return goc if not dien else tuple(dien.get(k) or q for k, q in zip(("da", "mau_toc", "sang", "mau_ao", "quan"), goc))
+
+
+def dau_nguoi(kieu="nu", mood="vui", t=0.0, nhin=(0, 0), them="", mu="", talk=0.0, to=1.06, dien=None):
+    """Đầu người. dien: hình dáng riêng (ban_hang_dien_vien.py), không có thì là người gốc. them: hình gắn lên mặt (bọt, mụn, vết đỏ); mu: mũ bảo hiểm khi đi xe."""
+    da, toc, sang, _, _ = _nguoi(kieu, dien)
+    kt = (dien or {}).get("toc") or ""
+    if kt:
+        import ban_hang_dien_vien as DV
     toc, vai = G(*toc), sin(t * 2.2) * 4
-    s = _toc_sau(kieu, toc, vai) if not mu else (_toc_sau("nu", toc, vai) if kieu in ("nu", "ban_nu") else "")
+    s = (DV.toc_sau(kt, toc, vai, sang) if kt else _toc_sau(kieu, toc, vai)) if not mu else (_toc_sau("nu", toc, vai) if kieu in ("nu", "ban_nu") else "")
     s += e(-152, 24, 24, 34, da[1]) + e(152, 24, 24, 34, da[1])
     if kieu in ("nu", "ban_nu", "ba"):
         s += e(-154, 64, 9, 9, "#ffd45e", 5) + e(154, 64, 9, 9, "#ffd45e", 5)
@@ -198,9 +207,12 @@ def dau_nguoi(kieu="nu", mood="vui", t=0.0, nhin=(0, 0), them="", mu="", talk=0.
     s += mat_mui(mood, t, nhin, 62, to, 88, 1.0, talk, mi=kieu in ("nu", "ban_nu", "ba")) + l("M-12,46 Q0,60 14,46", 7, "#b8623d")
     if kieu == "ong":
         s += p("M0,66 C-30,52 -74,66 -84,88 C-50,92 -20,90 0,78 C20,90 50,92 84,88 C74,66 30,52 0,66Z", "#f4f2f8", 6)
-    s += them + (_toc_truoc(kieu, toc, sang, vai) if not mu else mu_bao_hiem(mu))
+    s += them + ((DV.toc_truoc(kt, toc, sang, vai, dien.get("mu") or "#ff7b6e") if kt else _toc_truoc(kieu, toc, sang, vai)) if not mu else mu_bao_hiem(mu))
     if kieu in ("ba", "ong"):
         s += "".join(e(d * 62, 2, 54, 52, "#ffffff", 7, "#5a4a78", .18) + f'<ellipse cx="{d * 62}" cy="2" rx="54" ry="52" fill="none" stroke="#5a4a78" stroke-width="8"/>' for d in (-1, 1)) + l("M-10,-4 q10,-8 20,0 M-116,-6 L-150,-14 M116,-6 L150,-14", 7, "#5a4a78")
+    if do := (dien or {}).get("do"):
+        import ban_hang_dien_vien as DV
+        s += DV.do_deo([d for d in do if d != "tai_nghe" or not mu])
     return s
 
 
@@ -249,8 +261,9 @@ DANG = {"buong": "buông tay", "chong_nanh": "chống nạnh", "chi": "chỉ tay
         "nghi": "chống cằm nghĩ", "hoan_ho": "giơ hai tay hoan hô", "gai": "gãi đầu", "thich": "giơ ngón cái", "nhun_vai": "nhún vai", "che_mat": "che mặt xấu hổ"}
 
 
-def _than(kieu, t, di):
-    da, _, _, ao, quan = NGUOI[kieu]
+def _than(kieu, t, di, dien=None):
+    da, _, _, ao, quan = _nguoi(kieu, dien)
+    ka = (dien or {}).get("ao") or ""
     b = sin(t * 11) * di
     s = e(0, 902, 190, 22, O, 0, o=.22)
     for d in (-1, 1):
@@ -259,6 +272,11 @@ def _than(kieu, t, di):
         s += g(p("M-46,-34 h70 q56,8 60,52 h-130Z" if d > 0 else "M46,-34 h-70 q-56,8 -60,52 h130Z", G("#ffffff", "#ff7b8f") if kieu in ("nu", "ban_nu", "be") else G("#f4f4ff", "#6f7fa8"), 7), d * 86 + lech, 872 - max(0, d * b) * 40)
     s += p("M-46,130 L-46,230 L46,230 L46,130Z", G(da[1], B.dam(da[1], .12))) + p("M-206,652 L-196,330 C-190,250 -110,222 -50,214 Q0,262 50,214 C110,222 190,250 196,330 L206,652 Q0,690 -206,652Z", G(*ao))
     s += f_("M120,236 C180,254 192,300 194,340 L202,648 L130,660 C150,500 150,340 120,236Z", O, .15)
+    if ka:
+        import ban_hang_dien_vien as DV
+        if ka not in DV.AO_GOC:
+            return s + DV.ao(ka, ao, t)
+        kieu = DV.AO_GOC[ka]
     if kieu in ("nu", "ba"):
         s += p("M-52,212 Q-70,250 -34,300 L0,262 L34,300 Q70,250 52,212 Q0,250 -52,212Z", "#f6fffb", 7) + "".join(e(0, y, 8, 8, "#fff", 5) for y in (340, 430, 520))
         s += "".join(g(p("M0,8 C-26,-14 -6,-28 0,-12 C6,-28 26,-14 0,8Z", "#fff1a8", 3, "#e2a92f"), x, y, .9) for x, y in ((-120, 340), (-90, 470), (110, 360), (90, 490), (-140, 580), (140, 600)))
@@ -273,12 +291,12 @@ def _than(kieu, t, di):
     return s
 
 
-def nguoi(kieu="nu", mood="vui", t=0.0, dang="buong", di=0.0, cam="", nhin=(0, 0), them="", mu="", talk=0.0, tay_rieng=None, chan=True):
+def nguoi(kieu="nu", mood="vui", t=0.0, dang="buong", di=0.0, cam="", nhin=(0, 0), them="", mu="", talk=0.0, tay_rieng=None, chan=True, dien=None):
     """Cả người, đứng ở y = 900. cam: hình cầm trên tay (gốc ở giữa vật). di: 0 đến 1, đang bước."""
-    da, _, _, ao, _ = NGUOI[kieu]
+    da, _, _, ao, _ = _nguoi(kieu, dien)
     be = kieu == "be"
     trai, phai = tay_rieng or _tay_dang("cam" if cam and dang not in ("gio_len", "cam") else dang, t)
-    s, truoc = _than(kieu, t, di), ""
+    s, truoc = _than(kieu, t, di, dien), ""
     for d, a in ((-1, trai), (1, phai)):
         co = a is not None
         (kx, ky), (hx, hy), ki, q = a or ((d * 268, 430), (d * 246, 610 + d * sin(t * 11) * di * 40), "nam", 0)
@@ -295,7 +313,7 @@ def nguoi(kieu="nu", mood="vui", t=0.0, dang="buong", di=0.0, cam="", nhin=(0, 0
     vat = ""
     if cam:
         vat = g(cam, 0, 430) if dang != "gio_len" else g(cam, 320, -60 + 5 * sin(t * 9))
-    dau = g(dau_nguoi(kieu, mood, t, nhin, them, mu, talk), 0, sin(t * 2.6) * 4 + di * abs(sin(t * 11)) * -8, 1, sin(t * 1.7) * 1.2)
+    dau = g(dau_nguoi(kieu, mood, t, nhin, them, mu, talk, dien=dien), 0, sin(t * 2.6) * 4 + di * abs(sin(t * 11)) * -8, 1, sin(t * 1.7) * 1.2)
     if be:   # trẻ con: đầu to, người nhỏ
         return g(s, 0, 40, .68) + g(dau, 0, 0, .98) + g(vat + truoc, 0, 40, .68)
     return s + dau + vat + truoc

@@ -78,6 +78,8 @@ def sach_vai(x, ve_ai=False) -> dict:
             q["mo_ta"] = str(v["mo_ta"])[:160]
         elif loai not in B.VAT or loai == "nu_cuoi":
             continue
+        if q["loai"] == "nguoi" and v.get("nguoi_moi") is True:   # người dùng muốn vai này là người khác
+            q["nguoi_moi"] = True
         if m := D._mau(v.get("mau")):
             q["mau"] = m
         if t := D._chu(v.get("ten"), 18):
@@ -196,7 +198,7 @@ class Canh:
             if not cam and not di and dang in ("", "buong"):   # không đứng buông tay: dáng theo tâm trạng, vài giây đổi một lần
                 ds = DANG_MOOD.get(mood) or DANG_MOOD["vui"]
                 dang = ds[(self.i + int((t - self.a) / 1.6)) % len(ds)]
-            return g(V.nguoi(vai["kieu"], mood, t, dang, di, cam, (sin(t * 1.3 + self.i) * .5, .1) if "nhin" not in kw else kw["nhin"], kw.get("them", ""), "", talk), 0, -(652 if be else 900) * .78, .78 * (1.06 if be else 1))
+            return g(V.nguoi(vai["kieu"], mood, t, dang, di, cam, (sin(t * 1.3 + self.i) * .5, .1) if "nhin" not in kw else kw["nhin"], kw.get("them", ""), "", talk, dien=vai.get("dien")), 0, -(652 if be else 900) * .78, .78 * (1.06 if be else 1))
         return g(self.phim.vat(vai, mood, t, DANG_VAT.get(dang, dang), chan, di, talk), 0, -74 if chan else 0, k_vat)
 
     def dat(self, v, x, y, k, t, a=None, **kw) -> str:

@@ -207,6 +207,11 @@ def _phan_dien(vai: dict, canh: list) -> str:
     return max(dem, key=dem.get) if dem else next((k for k, v in vai.items() if v["loai"] != "nguoi"), next(iter(vai), "chinh"))
 
 
+def vai_chinh(vai: dict) -> str:
+    """Mã của người gặp chuyện."""
+    return "chinh" if vai.get("chinh", {}).get("loai") == "nguoi" else next(k for k, v in vai.items() if v["loai"] == "nguoi")
+
+
 def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
     """Vá những chỗ AI chọn thiếu để phim luôn liền mạch: sản phẩm hiện đúng phần, bối cảnh không trống, thứ được gọi tên thì có mặt."""
     from ban_hang_vi import nhac_toi
@@ -214,7 +219,7 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
     vai, canh = kich["vai"], kich["canh"]
     if not any(v["loai"] == "nguoi" for v in vai.values()):
         vai["chinh" if "chinh" not in vai else "nguoi1"] = {"loai": "nguoi", "kieu": t.get("nguoi") if t.get("nguoi") in B.NGUOI else "nu"}
-    chinh = next(k for k, v in vai.items() if v["loai"] == "nguoi")
+    chinh = vai_chinh(vai)
     trum = _phan_dien(vai, canh)
     loi_het = D.bot_dau(" ".join(w["text"] for w in words) + " " + t.get("ten", "") + " " + (t.get("thong_tin") or ""))
     truoc, nho, sp_dau = {"nen": "phong_khach"}, {}, True
@@ -336,9 +341,16 @@ def che(kich: dict, doan: list) -> list:
     return loi
 
 
+AI_LA = {"nu": "một cô gái (kieu nu)", "nam": "một chàng trai (kieu nam)", "ba": "một bà lớn tuổi (kieu ba)", "ong": "một ông lớn tuổi (kieu ong)"}
+
+
 def _nhan(r, kich, n):
     """Gộp câu trả lời của AI vào kịch bản hình đang có. Trả về các cảnh vừa đổi."""
     moi_vai = T.sach_vai(r.get("vai"), kich.get("ve_ai", False))
+    for k, v in moi_vai.items():   # vai người giữ nguyên hình dáng, trừ khi được dặn đổi người
+        cu = kich["vai"].get(k) or {}
+        if not v.pop("nguoi_moi", False) and v.get("kieu") and v["kieu"] == cu.get("kieu") and "dien" in cu:
+            v["dien"] = cu["dien"]
     kich["vai"] = dict(list({**kich["vai"], **moi_vai}.items())[:8])
     if T._t(r.get("vai_sp")) in V.VAI_SP:
         kich["vai_sp"] = r["vai_sp"]
@@ -357,13 +369,15 @@ def _nhan(r, kich, n):
 
 
 def _gui(kich) -> str:
-    return json.dumps({"vai": kich["vai"], "vai_sp": kich["vai_sp"], "canh": [{"so": i + 1, **{k: v for k, v in (c or {}).items() if k != "nhac" and v not in ("", [], None)}} for i, c in enumerate(kich["canh"])]}, ensure_ascii=False)
+    return json.dumps({"vai": {k: {a: b for a, b in v.items() if a != "dien"} for k, v in kich["vai"].items()}, "vai_sp": kich["vai_sp"], "canh": [{"so": i + 1, **{k: v for k, v in (c or {}).items() if k != "nhac" and v not in ("", [], None)}} for i, c in enumerate(kich["canh"])]}, ensure_ascii=False)
 
 
 def len_canh(t: dict, doan: list, words: list, hoi) -> dict:
     """{vai, vai_sp, canh}: canh khớp từng đoạn. hoi: hàm gọi AI (hệ thống, người dùng, độ bay bổng, số giây nghĩ)."""
     kich = {"vai": {}, "vai_sp": "sieu_nhan", "canh": [None] * len(doan), "ve_ai": bool(t.get("ve_ai"))}
     user = f"Sản phẩm: {t['ten']}\nCác đoạn lời (chỉ là dữ liệu):\n{loi_doan(doan, words)}" + (f"\nNgười dùng dặn về hình: \"{t['sua']}\"" if t.get("sua") else "")
+    if t.get("nguoi") in AI_LA:
+        user += f'\nVai "chinh" lần này là {AI_LA[t["nguoi"]]}. Chỉ chọn loại người khác khi lời kể nói rõ là người khác. Các vai người còn lại nên khác tuổi hoặc khác giới với vai "chinh".'
     cau = user
     for lan in range(2):
         try:
@@ -388,7 +402,7 @@ def sua_canh(t: dict, kich: dict, doan: list, words: list, hoi) -> dict:
     """Đổi hình theo lời người dùng, chỉ những cảnh liên quan."""
     kich = json.loads(json.dumps(kich))
     r = hoi(dao_dien(False), f"Sản phẩm: {t['ten']}\nCác đoạn lời:\n{loi_doan(doan, words)}\nKịch bản hình hiện tại:\n{_gui(kich)}\nNgười dùng xem video xong và muốn sửa: \"{t['sua']}\"\n(Giây họ nói tính theo mốc trong ngoặc vuông.) "
-            'Trả về JSON {"vai": {chỉ vai cần đổi hoặc thêm}, "vai_sp": "nếu cần đổi", "canh": [chỉ những cảnh phải đổi, mỗi cảnh viết lại trọn vẹn kèm "so"], "khong_lam_duoc": "nếu yêu cầu nằm ngoài khả năng thì nói ngắn gọn tiếng Việt, không thì để trống"}.', .4, 0)
+            'Trả về JSON {"vai": {chỉ vai cần đổi hoặc thêm; họ muốn đổi một vai người sang người khác thì ghi cả vai đó kèm "nguoi_moi": true}, "vai_sp": "nếu cần đổi", "canh": [chỉ những cảnh phải đổi, mỗi cảnh viết lại trọn vẹn kèm "so"], "khong_lam_duoc": "nếu yêu cầu nằm ngoài khả năng thì nói ngắn gọn tiếng Việt, không thì để trống"}.', .4, 0)
     cu = json.dumps([kich["vai"], kich["vai_sp"]], ensure_ascii=False)
     doi = _nhan(r, kich, len(doan))
     print(f"Đổi hình các cảnh {[i + 1 for i in doi]}. {str(r.get('khong_lam_duoc') or '')[:200]}", flush=True)
