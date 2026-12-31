@@ -231,9 +231,10 @@ def awake(on: bool):
 class Job:
     def __init__(self, vps: Vps, store: Store, job: dict, alone: bool):
         self.vps, self.store, self.vid, self.env, self.script = vps, store, job["vid"], job["env"], job["script"]
+        self.goi = bool(job.get("goi"))   # video bán hàng: VPS đọc giọng, chọn cảnh rồi đưa một gói, máy này chỉ dựng hình
         self.title, self.alone = job["script"]["title"], alone
         self.dir = WORK / self.vid
-        self.proc, self.step, self.msgs, self.sending = None, "đang chép nhân vật và tranh về máy", [], False
+        self.proc, self.step, self.msgs, self.sending = None, "đang chờ VPS đọc giọng" if self.goi else "đang chép nhân vật và tranh về máy", [], False
         self.gone, self.over = threading.Event(), threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -272,7 +273,11 @@ class Job:
         out = self.dir / "ra"
         out.mkdir(parents=True)
         (self.dir / "tmp").mkdir()
-        self.store.pull(self.alone)
+        cmd = ["local_run.py"]
+        if self.goi:
+            cmd = ["ban_hang_viet.py", "--dung", str(self.lay_goi())]
+        else:
+            self.store.pull(self.alone)
         (self.dir / "script.json").write_text(json.dumps(self.script, ensure_ascii=False), encoding="utf-8")
         env = {**os.environ, **self.env, "ASSETS": str(ASSETS), "SCRIPT_FILE": str(self.dir / "script.json"),
                "TMPDIR": str(self.dir / "tmp"), "TEMP": str(self.dir / "tmp"), "TMP": str(self.dir / "tmp"),
@@ -281,11 +286,25 @@ class Job:
                "HF_HOME": str(ROOT / "giong")}
         with open(self.dir / "log.txt", "w", encoding="utf-8") as log:
             self.step = "đang chuẩn bị"
-            self.proc = subprocess.Popen([sys.executable, str(HERE / "local_run.py")], cwd=HERE, env=env, stdout=log,
+            self.proc = subprocess.Popen([sys.executable, str(HERE / cmd[0]), *cmd[1:]], cwd=HERE, env=env, stdout=log,
                                          stderr=subprocess.STDOUT, **NICE)  # ưu tiên thấp để máy vẫn dùng được việc khác
             if self.gone.is_set():
                 kill(self.proc)
             return self.proc.wait()
+
+    def lay_goi(self) -> Path:
+        """Chờ VPS soạn xong gói dựng hình rồi mở ra."""
+        while not self.vps.call("goi", {"vid": self.vid}, keep=600)["co"]:
+            if self.gone.wait(3):
+                raise Gone
+        nha = self.dir / "goi"
+        r = self.vps.call("goi", method="GET", keep=600, timeout=600, vid=self.vid)
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            z.extractall(nha)
+        if json.loads((nha / "goi.json").read_text(encoding="utf-8"))["plan"].get("logo"):
+            self.store.pull(self.alone)
+        self.step = "đang dựng hình"
+        return nha
 
     def run(self):
         say(f"Bắt đầu làm: {self.title}")

@@ -1402,10 +1402,10 @@ class Bot:
         if ahead:
             self.say(f"Đã xếp hàng \"{d['script']['title']}\", còn {ahead} video phía trước.")
 
-    def retry(self, job: dict, note: str):
-        """Video dừng giữa chừng: đưa lại thẻ kịch bản để bấm làm lại, khỏi viết lại."""
+    def retry(self, job: dict, note: str, log: str | None = None):
+        """Video dừng giữa chừng: đưa lại thẻ kịch bản để bấm làm lại, khỏi viết lại. log: nhật ký nếu không phải do VPS vừa làm."""
         if job.get("ban_hang"):  # video bán hàng có thẻ riêng ở mục Bán hàng
-            self.say(f"Video bán hàng \"{job['script']['title']}\": " + self.ban_hang.sau(job, "", note.replace("Kịch bản vẫn còn", "Lời và ảnh vẫn còn ở mục Bán hàng"), tien_do.tail(LOG_FILE)))
+            self.say(f"Video bán hàng \"{job['script']['title']}\": " + self.ban_hang.sau(job, "", note.replace("Kịch bản vẫn còn", "Lời và ảnh vẫn còn ở mục Bán hàng"), tien_do.tail(LOG_FILE) if log is None else log))
             return
         job = {k: v for k, v in job.items() if k not in ("at", "lost")}
         self.show(self.new_draft(**{**job, "stage": "script", "note": note}), new=True)
@@ -1456,10 +1456,12 @@ class Bot:
         return mine + [{"job": x["job"], "started": x["started"], **tien_do.parse(x["step"]), "at": int(x.get("step_at") or 0), "where": "máy Windows", "vid": k}
                        for k, x in self.remote.items()]
 
-    @staticmethod
-    def here_only(job: dict) -> bool:
-        """Việc chỉ VPS được làm: video bán hàng, và video đọc bằng giọng của chủ máy (file giọng không rời VPS)."""
-        return bool(job.get("ban_hang")) or (job.get("opts") or {}).get("voice") == "toi"
+    def here_only(self, job: dict) -> bool:
+        """Việc chỉ VPS được làm: video đọc bằng giọng của chủ máy (file giọng không rời VPS). Video bán hàng thì VPS đọc giọng rồi máy Windows
+        dựng hình; giọng của tool đọc rất tốn RAM nên chỉ làm vậy khi VPS không bận video khác, giọng Saydi thì lúc nào cũng được."""
+        if job.get("ban_hang"):
+            return job["viec"]["giong"] not in giong_saydi.VOICES and bool(self.current)
+        return (job.get("opts") or {}).get("voice") == "toi"
 
     def next_job(self, helper: bool = False):
         """Lấy một video khỏi hàng chờ cho máy đang hỏi, None nếu chưa có việc hợp. Gọi khi đang giữ self.cv.
@@ -1470,6 +1472,8 @@ class Bot:
         else:
             room, now = self.helper.room(), time.time()
             theirs = sorted((j for j in self.queue if j.get("lost", 0) < 2 and not self.here_only(j)), key=lambda j: not audio(j))[:room]
+            ban = [j for j in theirs if j.get("ban_hang")][0 if any(x["job"].get("ban_hang") for x in self.remote.values()) else 1:]
+            theirs = [j for j in theirs if not any(j is x for x in ban)]   # nhiều video bán hàng thì mỗi máy làm một cái
             can = [j for j in self.queue if now - j.get("at", 0) >= (AUDIO_WAIT if audio(j) and self.helper.ready else HELPER_FIRST)
                    or not (any(j is x for x in theirs) or (audio(j) and self.helper.ready))]
         if not can:
@@ -1496,8 +1500,8 @@ class Bot:
         return (AUDIO_JOB_TIMEOUT if script.get("audio") else LONG_JOB_TIMEOUT if any(s.get("chapter") for s in script["shots"])
                 else JOB_TIMEOUT)
 
-    def send_video(self, path: Path, caption: str, size: list):
-        """Gửi vào chat video do máy phụ nộp về. Không gửi được thì video vẫn còn trong app."""
+    def send_video(self, path: Path, caption: str, size: list) -> bool:
+        """Gửi vào chat video do máy phụ nộp về, trả về đã gửi được chưa. Không gửi được thì video vẫn còn trong app."""
         for wait in (5, 30, 0):
             try:
                 with open(path, "rb") as f:
@@ -1505,13 +1509,14 @@ class Bot:
                                       data={"chat_id": self.chat, "caption": caption[:1000], "supports_streaming": "true",
                                             "width": str(size[0]), "height": str(size[1])}).json()
                 if r.get("ok"):
-                    return
+                    return True
                 why = r.get("description")
             except Exception as e:
                 why = type(e).__name__
             print("Không gửi được video:", why, flush=True)
             time.sleep(wait)
         self.say("Video đã xong nhưng chưa gửi được vào chat. Bạn mở app, mục Video để xem và tải về nhé.")
+        return False
 
     # --- làm video -------------------------------------------------------
 
@@ -1658,8 +1663,8 @@ class Bot:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def after_job(self, job: dict, vid: str, started: float, rc: int, cancelled: bool = False, times: dict | None = None):
-        """Việc sau khi một video dừng hoặc xong, dù làm ở VPS hay ở máy phụ."""
+    def after_job(self, job: dict, vid: str, started: float, rc: int, cancelled: bool = False, times: dict | None = None, log: str | None = None):
+        """Việc sau khi một video dừng hoặc xong, dù làm ở VPS hay ở máy phụ (log: nhật ký của máy phụ)."""
         info = {"title": job["script"]["title"], "created": int(started), "script": job["script"],
                 "opts": job["opts"], "text": job["text"], "sid": job.get("sid", ""),
                 **({"times": times} if times and times.get("tong") else {})}
@@ -1668,11 +1673,11 @@ class Bot:
             plan = self.plan_of(job)
         self.keep_video(vid, **info, **({"plan": plan} if plan and not rc and not cancelled else {}))
         if cancelled:
-            self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.")
+            self.retry(job, "Đã dừng video này. Kịch bản vẫn còn, muốn thì bấm làm lại.", log)
         elif rc:
             why = {-100: "quá lâu chưa xong nên mình đã dừng",
                    -9: "máy hết RAM nên video bị dừng"}.get(rc, "xem tin báo lỗi phía trên, nếu có")
-            self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?")
+            self.retry(job, f"Video chưa làm được ({why}). Kịch bản vẫn còn, thử lại không?", log)
         else:
             credit = ""
             if job["script"].get("audio") and job["opts"].get("nen") == "nau_an":
@@ -1681,7 +1686,7 @@ class Bot:
             elif job["script"].get("audio") and job["opts"].get("nen") == "cua_toi":
                 credit = self.own.credit()
             if job.get("ban_hang"):
-                self.ban_hang.sau(job, vid, log=tien_do.tail(LOG_FILE))
+                self.ban_hang.sau(job, vid, log=tien_do.tail(LOG_FILE) if log is None else log)
             self.make_cover(vid)  # trước nút đăng và trước khi tự đăng, để video lên là có ảnh bìa
             try:
                 self.keep_video(vid, **info, post=self.send_post(job["script"], self.series_of(job), vid, credit, plan),
