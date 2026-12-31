@@ -171,6 +171,8 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <p class="hint">Bạn duyệt lời xong máy mới làm video.</p>
     </details>
     <div id="sales"></div>
+    <details class="card" id="sales-cat" hidden><summary style="padding:14px;margin:-14px;color:var(--txt);font-size:16px;font-weight:600"></summary>
+      <p class="hint">Các sản phẩm đã có video. Muốn sửa hình hoặc làm video khác thì bấm Lấy lại.</p><div id="sales-xong"></div></details>
     <div id="saydi"></div>
     <div id="ttb"></div>
   </section>
@@ -648,6 +650,13 @@ function saleLearn(x,t,go,tin){
     h("p",{class:"hint"},"TikTok hay chặn máy chủ đọc link, bị chặn thì dùng một trong hai cách trên. Đây là link video, không phải link sản phẩm."),
     h("p",{class:"hint"},"Máy học cách mở đầu, thứ tự các ý và cách kết, rồi viết lời mới cho sản phẩm của bạn. Máy không chép câu chữ, hình hay tiếng của họ, và chỉ nói những gì có trong thông tin sản phẩm bạn đưa."));
 }
+function saleDone(x){   // sản phẩm đã làm xong: một dòng gọn
+  const go=(action,done,patch)=>act("api/banhang",{action,id:x.id},done,patch),a=x.anh[0];
+  return h("div",{style:"display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0"},a&&h("img",{src:a.img,alt:"",loading:"lazy",style:"width:52px;height:52px;object-fit:contain;background:#fff;border-radius:8px;flex:none"}),
+    h("div",{style:"flex:1;min-width:0"},h("div",{style:"overflow-wrap:anywhere"},x.ten),
+      h("div",{style:"display:flex;gap:20px"},h("button",{class:"link",style:"width:auto;margin:0",onclick:()=>go("lay_lai",()=>toast("Đã đưa về danh sách."),()=>S.ban.forEach(b=>{if(b.id===x.id)b.cat=false}))},"Lấy lại"),
+        h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Xoá hẳn sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",()=>{delete BH[x.id]})}},"Xoá hẳn"))));
+}
 const SVID=new Map();  // thẻ được dựng lại thì video không phải tải lại
 function salePlayer(v){let e=SVID.get(v.id);if(!e){e=h("video",{"data-src":v.src+"#t=0.5",controls:true,playsinline:true,preload:"none"});near.observe(e);SVID.set(v.id,e)}return e}
 function saleFix(x,t,go){
@@ -913,9 +922,11 @@ function draw(){
   TABS[tab]();tickBars();
 }
 const TABS={sale(){
-  if(!saleSeen){saleSeen=true;$("h-new").open=!S.ban.length}
+  if(!saleSeen){saleSeen=true;$("h-new").open=!S.ban.some(x=>!x.cat)}
   const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);list($("saydi"),[["saydi",S.saydi]],saydiCard);
-  list($("sales"),S.ban.map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),sd:S.saydi.on,tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,tb:[tb.on,tb.channel]}]),saleCard);
+  const xong=S.ban.filter(x=>x.cat);$("sales-cat").hidden=!xong.length;$("sales-cat").firstElementChild.textContent=`Đã làm xong (${xong.length})`;
+  list($("sales-xong"),xong.map(x=>[x.id,{id:x.id,ten:x.ten,anh:x.anh}]),saleDone);
+  list($("sales"),S.ban.filter(x=>!x.cat).map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),sd:S.saydi.on,tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,tb:[tb.on,tb.channel]}]),saleCard);
 },new(){
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));

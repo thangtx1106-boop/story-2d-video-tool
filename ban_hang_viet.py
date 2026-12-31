@@ -874,6 +874,7 @@ def main() -> int:
             import app
             try:
                 app.tg_send_video(tok, chat, viec["ra"], viec["tieu_de"])
+                print("Đã gửi video vào chat", flush=True)   # ban_hang.py dựa vào dòng này (DA_GUI)
             except Exception as e:  # video vẫn nằm ở mục Video trong app
                 print("Không gửi được video vào chat:", type(e).__name__, str(e).replace(tok, "...")[:200], flush=True)
         return 0 if r["ok"] else 1

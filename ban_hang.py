@@ -22,6 +22,8 @@ KIEU = {"truyen": "Truyện hài có vai (mới)", "mem": "Mềm, đổ bóng", 
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
 MAX_VIDEO = 200 * 2 ** 20
+DA_GUI = "Đã gửi video vào chat"   # ban_hang_viet.py ghi vào nhật ký khi Telegram đã nhận video
+MAX_CAT = 300   # sản phẩm đã làm xong nằm ở nhóm riêng, không tính vào MAX_SP
 TEN_TAM = ("Sản phẩm từ link", "Sản phẩm mới")   # tên tạm khi máy chưa đọc xong
 TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
 BAN_TACH = 3   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
@@ -93,7 +95,24 @@ class BanHang:
                     if x.get("giong") == "auto" and x.get("nguoi") == "nu":
                         x["nguoi"] = "nam"
                     x["giong_moi"] = True
+                if not x.get("cat_moi"):     # sản phẩm đã có video từ trước cũng vào nhóm Đã làm xong, một lần
+                    x["cat_moi"] = True
+                    if x.get("vid") and not x.get("note") and self.con_khop(x, read(data / "videos" / f"{x['vid']}.json", None)):
+                        x["cat"] = True
                 self.sp[f.parent.name] = x
+
+    @staticmethod
+    def con_khop(x: dict, info) -> bool:
+        """Lời trên thẻ vẫn là lời của video đã làm; đã viết lại sau đó thì là đang làm bản mới."""
+        shots = ((info or {}).get("script") or {}).get("shots")
+        return not shots or [s.get("text") for s in shots] == [hien(d["cau"]) for d in x.get("dong") or []]
+
+    def con_cho(self):
+        """Chặn khi đầy. Sản phẩm đã làm xong không chiếm chỗ của sản phẩm đang làm."""
+        if sum(not x.get("cat") for x in self.sp.values()) >= MAX_SP:
+            raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
+        if len(self.sp) >= MAX_CAT:
+            raise LoiBanHang("Nhóm Đã làm xong nhiều quá rồi, bạn xoá hẳn vài cái cũ ở đó nhé.")
 
     # - giữ dữ liệu
     def luu(self, i: str):
@@ -118,7 +137,7 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc")}, "id": i, "dong": x.get("dong") or [], "viec": self.dang_lam(i),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc")}, "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
@@ -162,7 +181,7 @@ class BanHang:
 
     # - thao tác từ trang
     def lam(self, q: dict):
-        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
+        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "lay_lai": self.lay_lai, "bo_note": self.bo_note}.get(q.get("action"))
         if q.get("action") == "khoa":    # hỏi thử khoá qua mạng, không giữ khoá dữ liệu trong lúc chờ
             return self.khoa_saydi(q)
         if not viec:
@@ -179,8 +198,7 @@ class BanHang:
             raise LoiBanHang("Bạn ghi tên sản phẩm nhé.")
         if len(tin) < 10:
             raise LoiBanHang("Bạn ghi vài dòng về sản phẩm: là gì, công dụng, dung tích, ai dùng. AI không đọc được chữ trên ảnh nên chỉ nói những gì bạn ghi.")
-        if len(self.sp) >= MAX_SP:
-            raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
+        self.con_cho()
         i = str(int(time.time() * 1000))
         while i in self.sp:
             i = str(int(i) + 1)
@@ -192,7 +210,7 @@ class BanHang:
         except LoiBanHang:
             shutil.rmtree(nha, ignore_errors=True)
             raise
-        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "nam", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
         self.nhan_chon(x, q)
         self.sp[i] = x
         self.luu(i)
@@ -210,13 +228,12 @@ class BanHang:
         if i:
             self.ranh(i)
         else:
-            if len(self.sp) >= MAX_SP:
-                raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
+            self.con_cho()
             i = str(int(time.time() * 1000))
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "nam", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link
@@ -522,7 +539,7 @@ class BanHang:
             raise LoiBanHang("Bạn thêm ít nhất một ảnh chụp rõ sản phẩm nhé.")
         if any(a.get("ban") for a in x["anh"]):
             raise LoiBanHang("Máy đang tách nền ảnh, chờ một chút rồi bấm lại nhé.")
-        x["note"] = ""
+        x["note"], x["cat"] = "", False
         vb = sys.modules[type(b).__module__]
         tieu_de = x.get("tieu_de") or x["ten"]
         viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "thong_tin": x["thong_tin"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "logo": bool(x.get("logo")), "suc_khoe": bool(x.get("suc_khoe")),
@@ -543,6 +560,11 @@ class BanHang:
         if x.get("lam_xong") != self.dau(x):
             raise LoiBanHang("Lời hoặc giọng đã đổi so với video cũ, bạn bấm Làm video để dựng bản mới nhé.")
         self.video({"id": i}, sua=yc, giu=True)
+
+    def lay_lai(self, q: dict):
+        """Đưa một sản phẩm đã làm xong về lại danh sách."""
+        self.lay(q.get("id"))["cat"] = False
+        self.luu(str(q["id"]))
 
     def bo_note(self, q: dict):
         self.lay(q.get("id"))["note"] = ""
@@ -594,6 +616,9 @@ class BanHang:
             if x:
                 x["note"] = note
                 if not note:
+                    x["cat"] = DA_GUI in log   # chưa gửi được vào Telegram thì ở lại danh sách
+                    if not x["cat"]:
+                        x["note"] = "Video làm xong nhưng chưa gửi được vào Telegram, bạn tải ở mục Video nhé."
                     x["vid"], x["lam_xong"] = vid, self.dau({"giong": x["giong"] if x["giong"] == "auto" and self.giong(x) == job["viec"]["giong"] else job["viec"]["giong"], "dong": job["viec"]["dong"]})
                 self.luu(i)
         return note
