@@ -470,11 +470,11 @@ def xe(i=0, t=0.0):
     return s
 
 
-def nguoi_di_xe(kieu, i, mood, t):
+def nguoi_di_xe(kieu, i, mood, t, dien=None, talk=0.0):
     """Người lái xe nhìn từ trước, đầu đội mũ bảo hiểm. Bánh xe chạm đất ở y = 196."""
-    _, _, _, ao, _ = NGUOI[kieu]
+    _, _, _, ao, _ = _nguoi(kieu, dien)
     s = p("M-100,70 L-92,-70 C-86,-120 86,-120 92,-70 L100,70Z", G(*ao)) + tay("M-88,-60 Q-160,-10 -112,44", ao[0], 38, 7) + tay("M88,-60 Q160,-10 112,44", ao[0], 38, 7) + xe(i, t)
-    return s + g(dau_nguoi(kieu, mood, t, mu=("#ff7e93", "#6fc3ff", "#ffc93c", "#8fe07a", "#c9a5ff")[i % 5]), 0, -226 + 3 * sin(t * 16 + i), .56, 2 * sin(t * 5 + i))
+    return s + g(dau_nguoi(kieu, mood, t, mu=("#ff7e93", "#6fc3ff", "#ffc93c", "#8fe07a", "#c9a5ff")[i % 5], talk=talk, dien=dien), 0, -226 + 3 * sin(t * 16 + i), .56, 2 * sin(t * 5 + i))
 
 
 # --- sản phẩm có tay chân -------------------------------------------------------------------
