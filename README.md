@@ -72,7 +72,7 @@ Kênh YouTube phải [xác minh số điện thoại](https://www.youtube.com/ve
 
 ## Video bán hàng bằng nhân vật hoạt hình
 
-Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin của shop, AI viết lời khoảng 40 giây (câu hỏi gây tò mò, nguyên nhân, cách xử lý, cuối cùng mới tới sản phẩm), bạn duyệt hoặc sửa, nghe thử, rồi bấm Làm video. Giọng đọc là giọng có sẵn của tool.
+Mục **Bán hàng** trong app: gửi 1-3 ảnh sản phẩm và thông tin của shop, AI viết lời khoảng 40 giây (câu hỏi gây tò mò, nguyên nhân, cách xử lý, cuối cùng mới tới sản phẩm), bạn duyệt hoặc sửa, nghe thử, rồi bấm Làm video. Giọng đọc là giọng có sẵn của tool, hoặc giọng của SaydiVoice (`giong_saydi.py`: Adam Hot Tiktok, Ngọc Huyền 2.0, Minh Quân, tự thêm tiếng ồ, thở dài, cười) khi bạn dán khoá API ở cuối mục Bán hàng. Khoá chỉ nằm trong `data/saydi.json` trên VPS, không hiện lại trong app và không vào bản sao lưu.
 
 - `ban_hang.py` giữ sản phẩm và nối với hàng chờ của bot (video bán hàng chỉ làm trên VPS), `ban_hang_viet.py` viết lời, soát lời, chọn hình cho từng câu, tách nền, `ban_hang_dung.py` xếp hình và dựng video, `ban_hang_mem.py` là kiểu vẽ mềm, đổ bóng (mặc định), nền và phụ đề của nó, `ban_hang_nguoi.py` là các nhân vật của kiểu đó, `ban_hang_vi.py` là trái cây, thảo mộc, con vật và cách nhận ra tên chúng trong lời, `ban_hang_hinh.py` là bộ hình tự vẽ bằng SVG (7 nhân vật, 97 đồ vật, 10 bối cảnh).
 - AI chỉ được nói điều có trong thông tin bạn ghi; có thêm một bước soát lại. AI không đọc được chữ trên ảnh.
