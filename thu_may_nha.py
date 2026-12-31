@@ -17,6 +17,7 @@ def doc(dong, giong, kho):
         f = str(kho / f"{i}.mp3"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=300:d=2", f], check=True); out.append(f)
     return out
 V.doc_loi, V._ask = doc, lambda *a: json.loads(json.dumps(K))
+V._do_to = lambda raw, sr: [.5] * (len(raw) * 100 // sr)   # phần này chỉ VPS chạy
 v = dict(thu_muc=str(T / "sp"), ra="", ten="Gối", thong_tin="Gối vải lưới", tieu_de="Gối thử", dong=[dict(phan=p, cau=c, cam_xuc="normal") for p, c in D], giong="adam", kieu="truyen", nhac="off", nguoi="nam", suc_khoe=True, anh=[dict(file=str(T / "a.png"), khung=False)])
 (T / "sp").mkdir(exist_ok=True)
 V.lam(v, str(T / "goi.zip"))

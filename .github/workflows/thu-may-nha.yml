@@ -21,3 +21,4 @@ jobs:
           (Get-ChildItem D:\ff -Recurse -Filter ffmpeg.exe).DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           pip install -q "modal<1.7" openai edge-tts pillow requests numpy opencv-python-headless soundfile skia-python resvg_py==0.6.0
       - run: python thu_may_nha.py
+# 2
