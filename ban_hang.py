@@ -26,7 +26,7 @@ DA_GUI = "Đã gửi video vào chat"   # ban_hang_viet.py ghi vào nhật ký k
 MAX_CAT = 300   # sản phẩm đã làm xong nằm ở nhóm riêng, không tính vào MAX_SP
 TEN_TAM = ("Sản phẩm từ link", "Sản phẩm mới")   # tên tạm khi máy chưa đọc xong
 TEN_MAX, TIN_MAX, DAN_MAX, LOI_MAX = 80, 8000, 600, 3000
-BAN_TACH = 3   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
+BAN_TACH = 4   # đổi cách tách nền thì tăng số này: ảnh đã tách bằng bản cũ được tách lại lúc khởi động
 ANH_AI = 3   # số vật tối đa AI được vẽ thêm cho một video
 
 

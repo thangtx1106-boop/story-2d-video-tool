@@ -607,6 +607,8 @@ function saleCard(x){
     if(x.da_soat&&x.da_soat.length)c.append(h("p",{class:"hint"},"Đã tự soát theo thông tin bạn đưa: "+x.da_soat.join("; ")));
     if(x.nghe)c.append(h("audio",{controls:true,src:x.nghe,preload:"none",style:"width:100%;margin-top:8px"}));
     const kept=()=>{t.loi={}},ta=h("textarea",{class:"s","aria-label":"Nhờ AI sửa lời",maxlength:1000,placeholder:"VD: câu mở đầu hỏi về mùi mồ hôi, giọng vui hơn",oninput:e=>t.sua=e.target.value});ta.value=t.sua||"";
+    if(x.kieu==="truyen"&&!part("ket").trim())c.append(h("div",{class:"warn"},"Lời này chưa phải truyện hài: không có phản diện hay cú lật cuối, nên làm video kiểu Truyện hài sẽ nhạt. ",
+      h("button",{class:"sec act",style:"width:100%",onclick:async()=>{if(await ask("Viết lại thành truyện hài? Lời hiện tại sẽ mất."))go("viet",{},kept)}},"Viết lại thành truyện hài")));
     c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("video",{loi:loi()},()=>{kept();toast("Đã xếp hàng làm video.")})},x.vid?"Làm video mới":"Làm video"),
         h("button",{class:"sec",onclick:()=>go("nghe",{loi:loi()},kept)},"Nghe thử lời đọc")),
       fold("hs"+x.id,"Nhờ AI sửa lời hoặc viết bản khác",h("div",{class:"g"},ta,h("div",{class:"g g2"},
