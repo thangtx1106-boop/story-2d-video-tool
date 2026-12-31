@@ -171,6 +171,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <p class="hint">Bạn duyệt lời xong máy mới làm video.</p>
     </details>
     <div id="sales"></div>
+    <div id="saydi"></div>
     <div id="ttb"></div>
   </section>
   <section id="p-kho" hidden>
@@ -311,8 +312,8 @@ function hear(v){
   PLAYER.src=S.samples[v];playMark(v);
   PLAYER.play().catch(e=>{if(e.name!=="AbortError"){playMark("");toast("Chưa phát được giọng mẫu, bạn thử lại nhé.")}});
 }
-function voicesUI(value,pick){
-  return h("div",{class:"g g2 seg vos"},Object.entries(S.audio_voices).map(([v,name])=>{
+function voicesUI(value,pick,list){
+  return h("div",{class:"g g2 seg vos"},Object.entries(list||S.audio_voices).map(([v,name])=>{
     const b=seg([[v,name]],value,pick,"").firstChild;if(!S.samples[v])return b;
     const on=playing===v;
     return h("div",{class:"vo"},b,h("button",{type:"button",class:"sec","data-hear":v,"data-name":name,"aria-label":(on?"Dừng ":"Nghe thử ")+name,onclick:()=>hear(v)},on?"■":"▶\uFE0E"))}));
@@ -536,11 +537,25 @@ async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đ�
 function saleOpts(o,set){
   const lb=t=>h("span",{class:"lb"},t),sel=h("select",{"aria-label":"Nhạc nền",onchange:e=>set({nhac:e.target.value})},S.musics.map(([v,n])=>h("option",{value:v},n)));
   sel.value=S.musics.some(m=>m[0]===o.nhac)?o.nhac:"auto";
-  return [lb("Giọng đọc"),voicesUI(o.giong,v=>set({giong:v})),h("p",{class:"hint"},"Tự động là giọng nam Adam."),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
+  return [lb("Giọng đọc"),voicesUI(o.giong in S.ban_giong?o.giong:"auto",v=>set({giong:v}),S.ban_giong),h("p",{class:"hint"},S.saydi.on?"Tự động là giọng Adam Hot Tiktok. Adam Hot Tiktok, Ngọc Huyền 2.0 và Minh Quân là giọng Saydi, tự thêm tiếng ồ, thở dài, cười.":"Tự động là giọng nam Adam của tool. Muốn dùng Adam Hot Tiktok thì dán khoá Saydi ở cuối mục Bán hàng."),lb("Kiểu vẽ"),seg(Object.entries(S.ban_kieu),o.kieu,v=>set({kieu:v}),"g2"),
     lb("Người giới thiệu cuối clip"),seg(Object.entries(S.ban_nguoi),o.nguoi,v=>set({nguoi:v}),"g2"),lb("Nhạc nền"),sel,
     lb("Vẽ thêm đồ vật không có sẵn"),seg([[false,"Không, miễn phí"],[true,`Cho AI vẽ (tối đa ${money(S.ban_ve*S.price)} mỗi video)`]],!!o.ve_ai,v=>set({ve_ai:v}),"g2"),
     lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),
     h("p",{class:"hint"},"Tool có sẵn 7 nhân vật và 97 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
+}
+// khoá SaydiVoice: giọng Adam Hot Tiktok có biểu cảm cho video bán hàng
+let SKEY="";
+function saydiCard(r){
+  const p=x=>h("p",{class:"hint"},x);
+  if(r.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"Giọng Saydi: đã có khoá"),
+      h("button",{type:"button",class:"link",onclick:async()=>{if(await ask("Bỏ khoá Saydi? Video bán hàng sau đó dùng lại giọng của tool."))act("api/banhang",{action:"khoa",bo:true},()=>{drawNewSale();toast("Đã bỏ khoá.")})}},"Bỏ khoá")),
+    p("Video bán hàng đọc bằng Adam Hot Tiktok, có biểu cảm. Muốn đổi khoá thì bấm Bỏ khoá rồi dán khoá mới."));
+  const key=h("input",{type:"password","aria-label":"Khoá Saydi",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>SKEY=e.target.value});key.value=SKEY;
+  return h("div",{class:"card"},fold("saydi","Giọng Adam Hot Tiktok (cần khoá Saydi)",h("div",{},
+    p("Mở trang Saydi, đăng nhập, tạo khoá API rồi dán vào ô dưới. Khoá chỉ lưu trên máy chủ của bạn. Mỗi video tốn khoảng 600 ký tự trong gói Saydi của bạn. Đăng video bán hàng cần gói trả phí, gói miễn phí chỉ cho dùng cá nhân."),
+    h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{type:"button",class:"sec",onclick:()=>outside(r.keys)},"Mở trang lấy khoá"),h("button",{type:"button",onclick:()=>copy(r.keys)},"Chép link")),
+    h("span",{class:"lb"},"Khoá Saydi"),key,
+    h("button",{type:"button",class:"pri act",style:"margin-top:10px",onclick:()=>SKEY.trim()?act("api/banhang",{action:"khoa",key:SKEY},()=>{SKEY="";drawNewSale();toast("Đã lưu khoá, video bán hàng sẽ dùng giọng Adam Hot Tiktok.")}):toast("Bạn dán khoá vào ô trước nhé.")},"Lưu khoá"))));
 }
 function drawNewSale(){
   $("h-dpics").replaceChildren(...NEWSP.mt.map((a,i)=>h("button",{type:"button","aria-label":`Bỏ ảnh mô tả ${i+1}`,onclick:()=>{NEWSP.mt.splice(i,1);drawNewSale()}},h("img",{src:a.url,alt:""}),"Bỏ")));
@@ -898,8 +913,8 @@ function draw(){
 }
 const TABS={sale(){
   if(!saleSeen){saleSeen=true;$("h-new").open=!S.ban.length}
-  const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);
-  list($("sales"),S.ban.map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,tb:[tb.on,tb.channel]}]),saleCard);
+  const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);list($("saydi"),[["saydi",S.saydi]],saydiCard);
+  list($("sales"),S.ban.map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),sd:S.saydi.on,tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,tb:[tb.on,tb.channel]}]),saleCard);
 },new(){
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));

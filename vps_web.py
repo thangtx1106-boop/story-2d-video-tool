@@ -38,6 +38,7 @@ import tien_do
 import tim_video
 import vps_tunnel
 import facebook_post
+import giong_saydi
 import giong_that
 import tiktok_post
 import youtube_post
@@ -117,7 +118,7 @@ class Web:
         vb, b = self.vb, self.b
         return {"styles": vb.STYLES, "corners": logo.LABEL_POS, "label_max": logo.LABEL_MAX, "voices": vb.VOICES, "audio_voices": vb.AUDIO_VOICES,
                 "pace": {v: 200 / n for v, n in giong_that.PER_MINUTE.items()},
-                "samples": {v: self.link(f"/media/giong/{v}") for v in vb.AUDIO_VOICES if (SAMPLES / f"{v}.mp3").exists()}, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
+                "samples": {v: self.link(f"/media/giong/{v}") for v in (*vb.AUDIO_VOICES, *giong_saydi.VOICES) if (SAMPLES / f"{v}.mp3").exists()}, "lengths": vb.LENGTHS, "audio": vb.AUDIO_LENGTHS, "backs": vb.BACKS, "settings": vb.SETTINGS, "lib": [dict(x) for x in self.lib],
                 "price": vb.IMAGE_PRICE, "ban_phan": ban_hang.PHAN, "ban_kieu": ban_hang.KIEU, "ban_nguoi": ban_hang.NGUOI, "ban_ve": ban_hang.ANH_AI, "modes": doi_thu.MODES,
                 "bgs": [{"id": k, "name": m["place"], "img": self.link(f"/media/bg/{k}")} for k, m in self.own_bgs()],
                 "musics": [[v, name] for v, name in b.musics().values()],
@@ -280,6 +281,7 @@ class Web:
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
                 "facebook": self.facebook(), "tiktok": self.tiktok(), "tiktok_ban": self.tiktok(self.b.tiktok_ban), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link),
+                "ban_giong": b.ban_hang.cac_giong(), "saydi": {"on": bool(b.saydi.key), "keys": giong_saydi.KEY_URL},
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------

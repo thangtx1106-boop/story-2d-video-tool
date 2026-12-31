@@ -14,6 +14,8 @@ import threading
 import time
 from pathlib import Path
 
+import giong_saydi
+
 HERE = Path(__file__).resolve().parent
 PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm"}
 KIEU = {"mem": "Mềm, đổ bóng (mới)", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
@@ -118,12 +120,11 @@ class BanHang:
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
         return out
 
-    @staticmethod
-    def dau(x: dict) -> str:
+    def dau(self, x: dict) -> str:
         """Dấu của lời và giọng hiện tại, để biết bản nghe thử hay cảnh cũ còn khớp không."""
         import hashlib
 
-        return hashlib.sha1(json.dumps(["nhip 2", x.get("giong"), x.get("dong")], ensure_ascii=False).encode()).hexdigest()[:10]
+        return hashlib.sha1(json.dumps(["nhip 2", giong_saydi.CHINH if self.giong(x) == giong_saydi.CHINH else x.get("giong"), x.get("dong")], ensure_ascii=False).encode()).hexdigest()[:10]
 
     def anh_file(self, ten: str) -> tuple:
         """(file ảnh nhỏ, kiểu) cho trang."""
@@ -148,8 +149,7 @@ class BanHang:
 
     def nhan_chon(self, x: dict, q: dict):
         b = self.b
-        vb = sys.modules[type(b).__module__]
-        for k, cho in (("giong", vb.AUDIO_VOICES), ("kieu", KIEU), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
+        for k, cho in (("giong", self.cac_giong()), ("kieu", KIEU), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
             if isinstance(q.get(k), str) and q[k] in cho:
                 x[k] = q[k]
         for k in ("ve_ai", "logo"):
@@ -159,6 +159,8 @@ class BanHang:
     # - thao tác từ trang
     def lam(self, q: dict):
         viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "bo_note": self.bo_note}.get(q.get("action"))
+        if q.get("action") == "khoa":    # hỏi thử khoá qua mạng, không giữ khoá dữ liệu trong lúc chờ
+            return self.khoa_saydi(q)
         if not viec:
             raise LoiBanHang("Thao tác không đúng.")
         with self.khoa:
@@ -477,7 +479,27 @@ class BanHang:
         self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
 
     def giong(self, x: dict) -> str:
-        return "adam" if x["giong"] not in sys.modules[type(self.b).__module__].AUDIO_VOICES or x["giong"] == "auto" else x["giong"]
+        return x["giong"] if x.get("giong") in self.cac_giong() and x["giong"] != "auto" else giong_saydi.CHINH if self.b.saydi.key else "adam"
+
+    def cac_giong(self) -> dict:
+        """Giọng chọn được ở mục này: có khoá Saydi thì thêm các giọng của Saydi, đứng đầu."""
+        co = sys.modules[type(self.b).__module__].AUDIO_VOICES
+        return {"auto": co["auto"], **({k: ten for k, (_, ten) in giong_saydi.VOICES.items()} if self.b.saydi.key else {}), **co}
+
+    def khoa_saydi(self, q: dict):
+        """Dán hoặc bỏ khoá Saydi. Sản phẩm đang chọn giọng Saydi mà bỏ khoá thì về giọng tự động."""
+        s = self.b.saydi
+        if q.get("bo") is True:
+            s.disconnect()
+            for i, x in list(self.sp.items()):
+                if x.get("giong") in giong_saydi.VOICES:
+                    x["giong"] = "auto"
+                    self.luu(i)
+            return
+        try:
+            s.connect(str(q.get("key") or "")[:400])
+        except giong_saydi.SaydiError as e:
+            raise LoiBanHang(str(e)[:1].upper() + str(e)[1:] + ".") from None
 
     def nghe(self, q: dict):
         i = str(q.get("id"))
@@ -568,6 +590,6 @@ class BanHang:
             if x:
                 x["note"] = note
                 if not note:
-                    x["vid"], x["lam_xong"] = vid, self.dau({"giong": x["giong"], "dong": job["viec"]["dong"]})
+                    x["vid"], x["lam_xong"] = vid, self.dau({"giong": x["giong"] if x["giong"] == "auto" and self.giong(x) == job["viec"]["giong"] else job["viec"]["giong"], "dong": job["viec"]["dong"]})
                 self.luu(i)
         return note

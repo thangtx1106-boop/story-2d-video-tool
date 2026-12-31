@@ -564,8 +564,19 @@ def ve_them(can: dict, kho: Path) -> dict:
 def doc_loi(dong: list, giong: str, kho: Path) -> list:
     """Đọc từng câu bằng giọng của tool. Câu đã đọc rồi (cùng chữ, cùng giọng) thì lấy lại. Trả về đường dẫn từng câu."""
     import app
+    import giong_saydi
 
     kho.mkdir(parents=True, exist_ok=True)
+    if giong in giong_saydi.VOICES:
+        the = giong_saydi.bieu_cam(dong)
+        cau = [f"{the.get(i, '')} {doc(x['cau'])}".strip() for i, x in enumerate(dong)]
+        out = [kho / (hashlib.sha1(f"{giong}|1|{c}".encode()).hexdigest()[:16] + ".mp3") for c in cau]
+        can = {f: c for f, c in zip(out, cau) if not f.exists()}
+        if can:
+            giong_saydi.doc(list(can.values()), giong, [str(f) for f in can])
+        for f in out:
+            os.utime(f)
+        return [str(f) for f in out]
     out = [kho / (hashlib.sha1(f"{giong}|ban|{doc(x['cau'])}".encode()).hexdigest()[:16] + ".mp3") for x in dong]
     can = [i for i, f in enumerate(out) if not f.exists()]
     if can:
@@ -588,7 +599,10 @@ def nghe(t: dict) -> dict:
     """Đọc thử cả lời. Các câu đã đọc được giữ lại, làm video khỏi đọc lần nữa."""
     nha, dong = Path(t["thu_muc"]), [dict(x) for x in t["dong"]]
     wav = nha / "nghe.wav"
-    _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav), t["giong"])
+    try:
+        _, _, dai = noi_loi(dong, doc_loi(dong, t["giong"], nha / "giong"), str(wav), t["giong"])
+    except __import__("giong_saydi").SaydiError as e:   # để app hiện đúng lý do
+        raise __import__("app").LLMError(str(e)) from None
     D.ghep_ff("lưu bản nghe thử", "-i", str(wav), "-b:a", "96k", str(nha / "nghe.mp3"))
     wav.unlink()
     return {"ok": True, "dai": round(dai, 1)}
@@ -618,7 +632,7 @@ NHANH = 1.12   # giọng bán hàng nhanh hơn giọng gốc một chút, giữ 
 NGHI_PHAY, NGHI_GIUA = .17, .06   # chỗ nghỉ dài nhất ở dấu phẩy, và ở giữa cụm từ (giây)
 
 
-def lien_mach(raw, cau: str, sr: int):
+def lien_mach(raw, cau: str, sr: int, giua: float = NGHI_GIUA):
     """Bỏ chỗ khựng: máy đọc hay nghỉ 0,2 đến 0,4 giây giữa cụm từ ("bạn ... giặt gối"). Chỗ có dấu phẩy vẫn nghỉ nhẹ, khép môi tự nhiên (dưới 0,1 giây) thì để yên."""
     import numpy as np
 
@@ -636,7 +650,7 @@ def lien_mach(raw, cau: str, sr: int):
             phay.add(q)
     ra, dau, mo = [], 0, int(.006 * sr)
     for j, (a, b) in enumerate(lang):
-        giu = int((NGHI_PHAY if j in phay else NGHI_GIUA) * sr)
+        giu = int((NGHI_PHAY if j in phay else giua) * sr)
         if b - a <= giu + 2 * mo:
             continue
         t, p = x[dau:a + giu // 2 + mo].copy(), b - giu // 2 - mo
@@ -662,6 +676,7 @@ def _do_to(raw, sr: int) -> list:
         return app.audio_envelope(f.name)
 
 
+NHANH_SAYDI = 1.03   # giọng Saydi vốn nhanh gọn
 NHANH_RIENG = {"maichi": 1.04, "quoctuan": .95, "adam": 1.06, "trucly": 1.0, "doantrang": 1.0}   # giọng vốn đã đọc nhanh: giữ cho tròn tiếng
 
 
@@ -672,18 +687,27 @@ def noi_loi(dong: list, tieng: list, out: str, giong: str = "") -> tuple:
     import numpy as np
 
     import app
+    import giong_saydi
 
-    nhanh = NHANH_RIENG.get(giong, NHANH)
+    saydi = giong in giong_saydi.VOICES
+    the = giong_saydi.bieu_cam(dong) if saydi else {}
+    nhanh = NHANH_RIENG.get(giong, NHANH_SAYDI if saydi else NHANH)
+    chuan = float(np.median([giong_saydi.nhip(app.audio_envelope(f), len(doc(x["cau"]).split())) for k, (x, f) in enumerate(zip(dong, tieng)) if k not in the] or [0])) if the else 0
     sr, words, khuc, t = 44100, [], [np.zeros(int(DAU * 44100), np.int16)], DAU
     for k, (x, f) in enumerate(zip(dong, tieng)):
         raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"], capture_output=True, check=True).stdout, np.int16)
         env = app.audio_envelope(f)
-        co = [i for i, e in enumerate(env) if e > .06] or [0, len(env) - 1]
+        co = [i for i, e in enumerate(env) if e > (.02 if k in the else .06)] or [0, len(env) - 1]
         a, b = max(0, co[0] - 4), min(len(env), co[-1] + 9)
         raw, env = raw[int(a * .01 * sr):int(b * .01 * sr)], env[a:b]
-        raw = lien_mach(raw, doc(x["cau"]), sr)
+        if vao := int(giong_saydi.sau_the(env, len(doc(x["cau"]).split()), chuan, the[k]) * .01 * sr) if k in the else 0:   # tiếng "ồ", thở dài, cười ở đầu câu: giữ nguyên, chữ chỉ tính từ lúc vào lời
+            vao = max(0, vao - int(.03 * sr))
+        dau_cau, raw = raw[:vao], raw[vao:]
+        raw = lien_mach(raw, doc(x["cau"]), sr, .1 if saydi else NGHI_GIUA)
         env = _do_to(raw, sr)
-        chu, goc = app.pick_words(hien(x["cau"]), [], env, len(raw) / sr), len(raw)
+        chu, goc, lech = app.pick_words(hien(x["cau"]), [], env, len(raw) / sr), len(raw) + vao, vao / sr
+        chu = [{**w, "start": w["start"] + lech, "end": w["end"] + lech} for w in chu] if vao else chu
+        raw = np.concatenate([dau_cau, raw]) if vao else raw
         raw = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={nhanh}", "-f", "s16le", "-"], input=raw.tobytes(), capture_output=True, check=True).stdout, np.int16)
         dai, x["tu"], co_lai = len(raw) / sr, len(words), len(raw) / goc   # mốc từng chữ co lại đúng bằng giọng
         for w in chu:
@@ -835,7 +859,7 @@ def main() -> int:
     except Exception as e:
         traceback.print_exc()
         gon = " ".join(str(e).split())
-        print("LOI", gon[:200] if type(e) in (RuntimeError, ValueError) and "/" not in gon and gon else f"máy gặp lỗi ngoài dự kiến ({type(e).__name__}), chi tiết nằm trong nhật ký của máy chủ", flush=True)
+        print("LOI", gon[:200] if type(e) in (RuntimeError, ValueError, __import__("giong_saydi").SaydiError) and "/" not in gon and gon else f"máy gặp lỗi ngoài dự kiến ({type(e).__name__}), chi tiết nằm trong nhật ký của máy chủ", flush=True)
         return 1
 
 

@@ -42,6 +42,7 @@ import ban_hang
 import sao_luu
 import vps_web
 import facebook_post
+import giong_saydi
 import giong_that
 import giong_toi
 import youtube_post
@@ -319,6 +320,7 @@ class Bot:
         self.tiktok_ban = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json, "tiktok_ban", "mục Bán hàng", self.tiktok, auto=True)   # kênh riêng cho video bán hàng
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
         self.reader = doi_thu.Reader(DATA, read_json, write_json)
+        self.saydi = giong_saydi.Khoa(DATA, read_json, write_json)   # giọng của mục Bán hàng
         self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
         self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, lambda: self.nen_sample("nau_an"))
         self.own = video_nen.OwnVideos(DATA, self.kitchen, read_json, write_json, self.own_done,
@@ -1186,7 +1188,7 @@ class Bot:
         return tien_do.last(tien_do.tail(LOG_FILE))
 
     def child_env(self) -> dict:
-        return {**os.environ, **{k: v for k, v in self.keys.items() if v}, "ASSETS": str(ASSETS),
+        return {**os.environ, **{k: v for k, v in self.keys.items() if v}, **({giong_saydi.BIEN: self.saydi.key} if self.saydi.key else {}), "ASSETS": str(ASSETS),
                 "PYTHONUNBUFFERED": "1"}
 
     def run_task(self, task: dict, current=None, n: str = "") -> dict:
