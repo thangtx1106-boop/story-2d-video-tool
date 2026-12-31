@@ -17,8 +17,8 @@ from pathlib import Path
 import giong_saydi
 
 HERE = Path(__file__).resolve().parent
-PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm"}
-KIEU = {"mem": "Mềm, đổ bóng (mới)", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
+PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người xem", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Giới thiệu sản phẩm", "ket": "Kết vui"}
+KIEU = {"truyen": "Truyện hài có vai (mới)", "mem": "Mềm, đổ bóng", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
 NGUOI = {"nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
 MAX_VIDEO = 200 * 2 ** 20
@@ -83,6 +83,10 @@ class BanHang:
                         x["kieu"] = "mem"
                         (f.parent / "canh.json").unlink(missing_ok=True)
                     x["kieu_moi"] = True
+                if not x.get("truyen_moi"):  # kiểu truyện hài là mặc định mới: sản phẩm cũ chuyển sang một lần
+                    if x.get("kieu") == "mem":
+                        x["kieu"] = "truyen"
+                    x["truyen_moi"] = True
                 if not x.get("nhac_moi"):    # người dùng không cần nhạc nền ở video bán hàng: sản phẩm cũ cũng tắt, một lần
                     x["nhac"], x["nhac_moi"] = "off", True
                 if not x.get("giong_moi"):   # giọng tự động nay là giọng nam: người giới thiệu mặc định đổi theo, một lần
@@ -188,7 +192,7 @@ class BanHang:
         except LoiBanHang:
             shutil.rmtree(nha, ignore_errors=True)
             raise
-        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
+        x = {"luc": time.time(), "ten": ten, "thong_tin": tin, "dan": str(q.get("dan") or "").strip()[:DAN_MAX], "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": luu, "dong": [], "note": ""}
         self.nhan_chon(x, q)
         self.sp[i] = x
         self.luu(i)
@@ -212,7 +216,7 @@ class BanHang:
             while i in self.sp:
                 i = str(int(i) + 1)
             (self.nha / i).mkdir(parents=True, exist_ok=True)
-            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "mem", "kieu_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": [], "dong": [], "note": ""}
+            self.sp[i] = {"luc": time.time(), "ten": TEN_TAM[not link], "thong_tin": "", "dan": "", "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "nguoi": "nam", "ve_ai": False, "anh": [], "dong": [], "note": ""}
             self.nhan_chon(self.sp[i], q)
         if link:
             self.sp[i]["link"] = link
@@ -439,7 +443,7 @@ class BanHang:
         i, x = self.viet_duoc(q)
         if q.get("tu_file") and not f.exists():
             raise LoiBanHang("Máy chưa nhận đủ video, bạn chọn lại video nhé.")
-        self.chay(i, "hoc", {"task": "ban_hang_hoc", **({"file": str(f)} if q.get("tu_file") else {"ghi": ghi} if ghi else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
+        self.chay(i, "hoc", {"task": "ban_hang_hoc", "kieu": x["kieu"], **({"file": str(f)} if q.get("tu_file") else {"ghi": ghi} if ghi else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
 
     def nhan_video(self, i: str, size: int, at: int, data: bytes) -> dict:
         """Một mẩu video đối thủ người dùng gửi từ máy. Trả về đã nhận tới đâu, để mất mạng thì gửi tiếp."""
@@ -468,7 +472,7 @@ class BanHang:
 
     def viet(self, q: dict):
         i, x = self.viet_duoc(q)
-        self.chay(i, "viet", {"task": "ban_hang_viet", "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
+        self.chay(i, "viet", {"task": "ban_hang_viet", "kieu": x["kieu"], "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
 
     def sua(self, q: dict):
         i, yc = str(q.get("id")), str(q.get("yeu_cau") or "").strip()[:1000]
@@ -521,7 +525,7 @@ class BanHang:
         x["note"] = ""
         vb = sys.modules[type(b).__module__]
         tieu_de = x.get("tieu_de") or x["ten"]
-        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "logo": bool(x.get("logo")), "suc_khoe": bool(x.get("suc_khoe")),
+        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "thong_tin": x["thong_tin"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "logo": bool(x.get("logo")), "suc_khoe": bool(x.get("suc_khoe")),
                 "anh": [{"file": str(self.nha / i / (a["goc"] if a.get("khung") or not a.get("tach") else a["tach"])), "khung": bool(a.get("khung") or not a.get("tach"))} for a in x["anh"]], **({"sua": sua} if sua else {}), **({"giu_canh": True} if giu else {})}
         with b.cv:
             b.seq += 1

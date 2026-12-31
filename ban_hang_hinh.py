@@ -50,8 +50,9 @@ def rnd(i) -> float:
 
 class But:
     """Bút vẽ: kiểu viền đậm (nhãn dán), phẳng (không viền) hoặc mềm (không viền, tô bóng chuyển màu).
-    ban: hình đang vẽ ố bẩn tới đâu (0 đến 1). nhan: mức làm nổi, riêng cho vòng tròn màu."""
-    vien, mem, ban, nhan = True, False, 0.0, 0.0
+    ban: hình đang vẽ ố bẩn tới đâu (0 đến 1). nhan: mức làm nổi, riêng cho vòng tròn màu.
+    truyen: hàm vẽ mặt riêng của kiểu "Truyện hài" (vừa tô bóng vừa viền đậm); None là các kiểu khác."""
+    vien, mem, ban, nhan, truyen = True, False, 0.0, 0.0, None
 
 
 def _to(fill: str) -> tuple:
@@ -101,7 +102,7 @@ def khoi(d, fill, w=9) -> str:
         return (f'{k}<clipPath id="{key}"><path d="{d}"/></clipPath><path d="{d}" fill="{mau}"/><g clip-path="url(#{key})">'
                 f'<radialGradient id="sang" cx=".3" cy=".2" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><path d="{d}" fill="url(#sang)"/>'
                 f'<path d="{d}" fill="none" stroke="{dam(fill, .3)}" stroke-width="44" transform="translate(10 12)" opacity=".16"/><path d="{d}" fill="none" stroke="{dam(fill, .3)}" stroke-width="20" transform="translate(5 6)" opacity=".2"/>'
-                + (_o(But.ban) if But.ban > .02 else "") + f'</g><path d="{d}" fill="none" stroke="{nhat(fill, .7)}" stroke-width="5" stroke-linejoin="round" opacity=".75"/>')
+                + (_o(But.ban) if But.ban > .02 else "") + f'</g><path d="{d}" fill="none" stroke="{nhat(fill, .7)}" stroke-width="5" stroke-linejoin="round" opacity=".75"/>' + (p(d, "none", w) if But.truyen else ""))
     return (f'<clipPath id="{key}"><path d="{d}"/></clipPath><path d="{d}" fill="{fill}"/><g clip-path="url(#{key})">'
             f'<path d="{d}" fill="none" stroke="{dam(fill, .16)}" stroke-width="54" transform="translate(14 16)" opacity=".75"/>'
             f'<path d="{d}" fill="none" stroke="{nhat(fill, .55)}" stroke-width="16" transform="translate(-13 -13)" opacity=".8"/></g>'
@@ -111,6 +112,8 @@ def khoi(d, fill, w=9) -> str:
 # --- khuôn mặt, gắn được lên mọi vật -----------------------------------------
 
 def mat(mood="vui", t=0.0, talk=0.0, s=1.0, y=0.0, x=0.0, gap=54, ma="#ff7f9b") -> str:
+    if But.truyen:
+        return g(But.truyen(mood, t, talk), x, y, s)
     chop = .12 if (t % 2.9) > 2.78 else 1
     out = el(-gap - 30, 34, 23, 13, ma, 0, 'opacity=".5"') + el(gap + 30, 34, 23, 13, ma, 0, 'opacity=".5"') if ma else ""
 

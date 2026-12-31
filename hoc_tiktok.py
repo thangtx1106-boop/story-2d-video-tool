@@ -230,7 +230,7 @@ def huong_dan(c: dict, tranh: list) -> str:
     return ("\nHỌC CÁCH LÀM của một video đang bán tốt, áp vào sản phẩm của shop này. Lời, ví dụ, hình ảnh ví von đều phải mới.\n"
             f"- Mở đầu: {c['mo_dau']}\n- Trình tự:\n" + "\n".join(f"  {i + 1}. {b}" for i, b in enumerate(c["buoc"]))
             + f"\n- Sản phẩm xuất hiện: {c['san_pham_tu']}\n- Kết: {c['ket']}\n- Giọng: {c['giong']}\n"
-            "Vẫn gắn đủ năm \"phan\" theo đúng thứ tự khung, nhưng độ dài từng phần theo trình tự trên; bước nào không hợp sản phẩm này, hoặc cần điều shop không cung cấp (số đã bán, giá, thành phần), thì bỏ. Mọi luật TRUNG THỰC vẫn giữ nguyên."
+            "Vẫn gắn đủ các \"phan\" theo đúng thứ tự khung, nhưng độ dài từng phần theo trình tự trên; bước nào không hợp sản phẩm này, hoặc cần điều shop không cung cấp (số đã bán, giá, thành phần), thì bỏ. Mọi luật TRUNG THỰC vẫn giữ nguyên."
             + (f"\nKhông dùng: {', '.join(tranh)}." if tranh else ""))
 
 
