@@ -25,7 +25,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;width:100%;min-height:52px}
 .sec{background:#2b303b;border-color:#2b303b}
 .link{background:none;border:0;color:var(--mut);min-height:44px;padding:8px}
-.g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+.g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
 .seg button{font-size:14px}.seg small{display:block;color:var(--mut);font-weight:400;font-size:12px}
 .vos>:first-child{grid-column:1/3}.vo{display:grid;grid-template-columns:1fr 46px;gap:4px}.vo button{padding-inline:4px}
 .act{margin-top:14px}
@@ -146,7 +146,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
     <p class="hint">Viết truyện mất khoảng 25-60 phút vì AI nghĩ kỹ từng phần, làm video khoảng 1-3 tiếng. Bạn cứ đóng app, xong bot sẽ nhắn. Video đầy đủ nằm ở mục Video, chat chỉ nhận một phút xem thử.</p>
   </section>
   <section id="p-sale" hidden>
-    <h1>Video bán hàng</h1><p class="sub">Hoạt hình dọc khoảng 40 giây: câu hỏi gây tò mò, nguyên nhân, cách xử lý, cuối clip hiện ảnh thật của sản phẩm.</p>
+    <h1>Video bán hàng</h1><p class="sub">Hoạt hình dọc 25 giây đến 1 phút, kể thành chuyện cho sản phẩm của bạn. Cuối video có câu hỏi mời người xem bình luận.</p>
     <details class="card" id="h-new" open><summary style="padding:14px;margin:-14px;color:var(--txt);font-size:16px;font-weight:600">+ Sản phẩm mới</summary>
       <label class="lb" for="h-link" style="margin-top:14px">Link sản phẩm TikTok Shop</label>
       <input id="h-link" maxlength="4000" inputmode="url" autocomplete="off" placeholder="https://vt.tiktok.com/...">
@@ -166,7 +166,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <textarea id="h-info" maxlength="8000" placeholder="VD: chai 1,8 lít, hương oải hương, làm mềm vải, dùng được cho máy giặt cửa trước. Dán nguyên phần mô tả trên shop cũng được."></textarea>
       <p class="hint">AI chỉ nói những gì bạn ghi ở đây, không tự bịa công dụng, giá hay lời khen của khách.</p>
       <label class="lb" for="h-tone">Dặn thêm về lời (không bắt buộc)</label><textarea class="s" id="h-tone" maxlength="600" placeholder="VD: nói với mẹ bỉm, giọng vui"></textarea>
-      <div id="h-opts"></div>
+      <div id="h-many"></div><div id="h-opts"></div>
       <button class="pri act" id="h-go">Viết lời thoại</button>
       <p class="hint">Bạn duyệt lời xong máy mới làm video.</p>
     </details>
@@ -523,7 +523,7 @@ function draftCard(d){
 }
 
 // --- mục Bán hàng: ảnh và thông tin sản phẩm -> lời đọc -> video hoạt hình, cuối clip là ảnh thật
-const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"truyen",nhac:"off",nguoi:"auto",ve_ai:false,logo:false};
+const NEWSP={mt:[],anh:[],ten:"",thong_tin:"",dan:"",giong:"auto",kieu:"truyen",nhac:"off",nguoi:"auto",ve_ai:false,logo:false,dai:"40",so:1};
 let saleSeen=false;
 const BH={};  // chữ đang gõ dở của từng sản phẩm: {mã: {loi: {phần: chữ}, sua, hinh, tin}}
 async function shrinkPic(file,doc){  // giữ nền trong suốt nếu ảnh đã tách nền sẵn, còn lại nén JPEG cho nhẹ
@@ -545,6 +545,18 @@ function saleOpts(o,set){
     lb("Logo của kênh truyện"),seg([[false,"Không gắn"],[true,"Gắn vào video"]],!!o.logo,v=>set({logo:v}),"g2"),
     h("p",{class:"hint"},"Kiểu Truyện hài: AI nghĩ một chuyện vui riêng cho sản phẩm, có phản diện, sản phẩm mọc tay chân ra giải cứu. Đổi kiểu xong thì bấm Viết bản khác để lời hợp với kiểu. Tool có sẵn 7 nhân vật và 98 đồ vật tự vẽ, thường là đủ. Hình AI vẽ thêm được giữ lại dùng cho lần sau.")];
 }
+const saleKt=o=>S.saydi.on&&S.saydi.ds.includes(o.giong in S.ban_giong?o.giong:"auto")?S.ban_kt[o.dai||"40"]:0,vn=n=>n.toLocaleString("vi-VN");
+const lenUI=(o,set)=>[h("span",{class:"lb"},"Độ dài video"),seg(Object.entries(S.ban_dai),o.dai||"40",v=>set({dai:v}),"g2")];
+function manyCost(o,n){const k=saleKt(o);return k?`Viết lời không tốn ký tự Saydi. Đọc giọng thì ${n>1?`mỗi video khoảng ${vn(k)}, cả ${n} video khoảng ${vn(k*n)} ký tự`:`tốn khoảng ${vn(k)} ký tự`}.`:"Giọng đang chọn không tốn ký tự Saydi."}
+const manyAsk=(o,n)=>{const k=saleKt(o);return ask(`Viết xong là làm luôn ${n} video, bạn không xem lời trước.${k?` Tốn khoảng ${vn(k*n)} ký tự Saydi.`:""}${S.tiktok_ban.on&&S.tiktok_ban.auto?" Kênh TikTok bán hàng đang bật tự đăng nên các video sẽ tự đăng.":""} Làm nhé?`)};
+function manyUI(x,t,go,more,done){   // một sản phẩm, nhiều chuyện
+  const box=h("div",{}),draw=()=>{const n=t.so||S.ban_so[0];box.replaceChildren(
+    h("p",{class:"hint"},"AI nghĩ các chuyện khác hẳn nhau cho cùng sản phẩm. Mỗi chuyện là một mục riêng để bạn xem, sửa rồi làm video."+(x.dong.length?" Lời hiện tại vẫn giữ.":"")),
+    seg(S.ban_so.map(v=>[v,`${v} chuyện`]),n,v=>{t.so=v;draw()},"g3"),h("p",{class:"hint"},manyCost(x,n)),
+    h("div",{class:"g act"},h("button",{class:"sec",onclick:()=>go("nhieu",{so:n,...more()},done)},`Viết ${n} chuyện để xem trước`),
+      h("button",{class:"sec",onclick:async()=>{if(await manyAsk(x,n))go("nhieu",{so:n,lam_luon:true,...more()},done)}},`Viết rồi làm luôn ${n} video`)))};
+  draw();return box;
+}
 // khoá SaydiVoice: giọng Adam Hot Tiktok có biểu cảm cho video bán hàng
 let SKEY="";
 function saydiCard(r){
@@ -564,10 +576,13 @@ function drawNewSale(){
   $("h-dadd").hidden=NEWSP.mt.length>=10;$("h-dadd").textContent=NEWSP.mt.length?`+ Thêm ảnh mô tả (${NEWSP.mt.length}/10)`:"Thêm ảnh mô tả";
   $("h-pics").replaceChildren(...NEWSP.anh.map((a,i)=>h("button",{type:"button","aria-label":`Bỏ ảnh ${i+1}`,onclick:()=>{NEWSP.anh.splice(i,1);drawNewSale()}},h("img",{src:a.url,alt:""}),"Bỏ")));
   $("h-add").hidden=NEWSP.anh.length>=3;$("h-add").textContent=NEWSP.anh.length?"+ Thêm ảnh":"Chọn ảnh sản phẩm";
+  const setN=x=>{Object.assign(NEWSP,x);drawNewSale()},many=NEWSP.kieu==="truyen"&&NEWSP.so>1;
+  $("h-many").replaceChildren(...lenUI(NEWSP,setN),...(NEWSP.kieu==="truyen"?[h("span",{class:"lb"},"Số chuyện khác nhau cho sản phẩm này"),seg([1,...S.ban_so].map(v=>[v,String(v)]),NEWSP.so,v=>setN({so:v}),"g4")]:[]),h("p",{class:"hint"},manyCost(NEWSP,many?NEWSP.so:1)));
+  $("h-go").textContent=many?`Viết ${NEWSP.so} chuyện`:"Viết lời thoại";
   $("h-opts").replaceChildren(fold("hnew","Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(NEWSP,x=>{Object.assign(NEWSP,x);drawNewSale()}))));
 }
 $("h-read").onclick=()=>{const l=$("h-link").value.trim();if(l?!l.includes("."):!NEWSP.mt.length&&!$("h-desc").value.trim()){toast(l?"Link này chưa đúng, bạn chép lại nhé.":"Bạn dán link, dán mô tả hoặc thêm ảnh mô tả trước nhé.");return $("h-link").focus()}
-  const {giong,kieu,nhac,nguoi,ve_ai,logo}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,anh_mo_ta:NEWSP.mt.map(a=>a.data),anh:NEWSP.anh.map(a=>a.data),giong,kieu,nhac,nguoi,ve_ai,logo},()=>{$("h-link").value=$("h-desc").value="";NEWSP.mt=[];NEWSP.anh=[];drawNewSale();$("h-new").open=false;toast("Đã nhận, máy đang đọc.")})};
+  const {giong,kieu,nhac,nguoi,ve_ai,logo,dai}=NEWSP;act("api/banhang",{action:"link",link:l,mo_ta:$("h-desc").value,anh_mo_ta:NEWSP.mt.map(a=>a.data),anh:NEWSP.anh.map(a=>a.data),giong,kieu,nhac,nguoi,ve_ai,logo,dai},()=>{$("h-link").value=$("h-desc").value="";NEWSP.mt=[];NEWSP.anh=[];drawNewSale();$("h-new").open=false;toast("Đã nhận, máy đang đọc.")})};
 $("h-dadd").onclick=()=>$("h-dfile").click();
 $("h-dfile").onchange=async e=>{const fs=[...e.target.files];e.target.value="";
   for(const f of fs){if(NEWSP.mt.length>=10){toast("Tối đa 10 ảnh mô tả.");break}try{NEWSP.mt.push(await shrinkPic(f,true))}catch(x){toast(x.message)}}drawNewSale()};
@@ -579,15 +594,15 @@ $("h-go").onclick=()=>{
   if(!NEWSP.anh.length)return toast("Bạn chọn ít nhất một ảnh sản phẩm nhé.");
   if(!NEWSP.ten.trim()){toast("Bạn ghi tên sản phẩm nhé.");return $("h-name").focus()}
   if(NEWSP.thong_tin.trim().length<10){toast("Bạn ghi vài dòng công dụng, dung tích, ai dùng nhé. AI không đọc được chữ trên ảnh.");return $("h-info").focus()}
-  act("api/banhang",{action:"tao",...NEWSP,anh:NEWSP.anh.map(a=>a.data)},()=>{Object.assign(NEWSP,{anh:[],ten:"",thong_tin:"",dan:""});for(const i of ["h-name","h-info","h-tone"])$(i).value="";$("h-new").open=false;drawNewSale();toast("Đã nhận, AI đang viết lời.")})};
+  act("api/banhang",{action:"tao",...NEWSP,anh:NEWSP.anh.map(a=>a.data)},()=>{Object.assign(NEWSP,{anh:[],ten:"",thong_tin:"",dan:"",so:1});for(const i of ["h-name","h-info","h-tone"])$(i).value="";$("h-new").open=false;drawNewSale();toast("Đã nhận, AI đang viết lời.")})};
 const saleWords=t=>t.replace(/\{[^{}]*\}/g," ").split(/\s+/).filter(Boolean).length;
-const SBUSY={link:"Đang đọc thông tin sản phẩm, thường dưới 1 phút...",chup:"Đang đọc chữ trong ảnh, khoảng 1 phút...",viet:"AI đang nghĩ nhiều ý, chọn ý hay nhất rồi viết và soát lại, khoảng 3-6 phút...",hoc:"Đang nghe video đối thủ rồi viết lời mới, khoảng 2-3 phút...",sua:"AI đang sửa lời, khoảng 1 phút...",nghe:"Đang đọc thử, khoảng 1-2 phút..."};
+const SBUSY={link:"Đang đọc thông tin sản phẩm, thường dưới 1 phút...",chup:"Đang đọc chữ trong ảnh, khoảng 1 phút...",viet:"AI đang nghĩ nhiều ý, chọn ý hay nhất rồi viết và soát lại, khoảng 3-6 phút...",nhieu:"AI đang viết nhiều chuyện khác nhau, khoảng 5-10 phút...",hoc:"Đang nghe video đối thủ rồi viết lời mới, khoảng 2-3 phút...",sua:"AI đang sửa lời, khoảng 1 phút...",nghe:"Đang đọc thử, khoảng 1-2 phút..."};
 function saleCard(x){
   const t=BH[x.id]=BH[x.id]||{loi:{}},c=h("div",{class:"card"}),part=p=>p in t.loi?t.loi[p]:x.dong.filter(d=>d.phan===p).map(d=>d.cau).join("\n");
   const loi=()=>Object.fromEntries(Object.keys(S.ban_phan).map(p=>[p,part(p)]));
   const go=(action,more,done,patch)=>act("api/banhang",{action,id:x.id,...more},done,patch);
-  const lock=x.ban||x.viec;
-  c.append(h("div",{class:"top"},h("h2",{},x.ten),!lock&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",{},()=>{delete BH[x.id]})}},"Xoá")),
+  const lock=x.ban||x.viec,it=t.tin=t.tin||{},setX=o=>go("chon",o,null,s=>{const y=s.ban.find(y=>y.id===x.id);if(y)Object.assign(y,o)});
+  c.append(h("div",{class:"top"},h("h2",{},x.ten+(x.so_chuyen?` · chuyện ${x.so_chuyen}`:"")),!lock&&h("button",{class:"link",onclick:async()=>{if(await ask("Xoá sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",{},()=>{delete BH[x.id]})}},"Xoá")),
     h("div",{class:"chs"},x.anh.map((a,k)=>h("div",{style:"flex:none;display:flex;flex-direction:column;align-items:center"},h("button",{type:"button","aria-label":`Ảnh ${k+1}`,onclick:()=>a.ban?toast("Đang tách nền ảnh này."):!a.tach?toast("Ảnh này không tách nền được nên video dùng ảnh gốc trong khung."):lock?toast("Chờ xong việc đang làm rồi đổi nhé."):go("anh",{k})},h("img",{src:a.img,alt:""}),a.ban?"Đang tách nền":a.khung?"Ảnh gốc":"Đã tách nền"),
       !lock&&!a.ban&&h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Bỏ ảnh này?"))go("bo_anh",{k})}},"Bỏ")))));
     if(x.anh.some(a=>a.cut&&!a.khung))c.append(h("p",{class:"hint"},"Ảnh có sẵn bị che mất phần đáy sản phẩm, nên trong video sản phẩm đứng sau một cái kệ. Bạn tự chụp nguyên cả sản phẩm rồi thêm vào thì video đẹp hơn."));
@@ -597,7 +612,7 @@ function saleCard(x){
   if(x.viec)return c.append(h("div",{class:"busy"},x.viec==="lam"?"Đang làm video, xem tiến độ ở đầu trang.":"Đang chờ tới lượt làm video.")),c;
   if(x.sua_duoc)c.append(saleFix(x,t,go));
   if(x.dong.length){
-    const count=h("p",{class:"hint"}),tick=()=>{const n=Object.values(loi()).reduce((a,s)=>a+saleWords(s),0);count.textContent=`${n} chữ, video khoảng ${Math.round(n/3.45)} giây.`+(n>(x.kieu==="truyen"?170:150)?" Hơi dài, nên khoảng 115 đến 150 chữ.":n<80?" Hơi ngắn, nên khoảng 115 đến 150 chữ.":"")};
+    const count=h("p",{class:"hint"}),tick=()=>{const n=Object.values(loi()).reduce((a,s)=>a+saleWords(s),0);const [lo,hi]=S.ban_chu[x.dai],kt=saleKt(x)&&Object.values(loi()).join(" ").replace(/\{[^{}]*\}/g," ").replace(/\s+/g," ").trim().length;count.textContent=`${n} chữ, video khoảng ${Math.round(n/3.45)} giây.`+(n>hi*1.05||n<lo*.9?` Bạn chọn ${S.ban_dai[x.dai].toLowerCase()} thì nên có ${lo} đến ${hi} chữ, bấm Viết bản khác để AI viết lại.`:"")+(kt?` Đọc mới hết tốn khoảng ${vn(Math.ceil(kt/10)*10)} ký tự Saydi, câu đã đọc rồi thì không tính lại.`:"")};
     c.append(h("p",{class:"hint"},"Mỗi dòng là một câu. Bạn sửa thẳng vào ô, rồi bấm Làm video."));
     for(const [p,name] of Object.entries(S.ban_phan)){
       if(p==="ket"&&x.kieu!=="truyen"&&!part(p))continue;
@@ -611,11 +626,12 @@ function saleCard(x){
       h("button",{class:"sec act",style:"width:100%",onclick:async()=>{if(await ask("Viết lại thành truyện hài? Lời hiện tại sẽ mất."))go("viet",{},kept)}},"Viết lại thành truyện hài")));
     c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("video",{loi:loi()},()=>{kept();toast("Đã xếp hàng làm video.")})},x.vid?"Làm video mới":"Làm video"),
         h("button",{class:"sec",onclick:()=>go("nghe",{loi:loi()},kept)},"Nghe thử lời đọc")),
-      fold("hs"+x.id,"Nhờ AI sửa lời hoặc viết bản khác",h("div",{class:"g"},ta,h("div",{class:"g g2"},
+      fold("hs"+x.id,"Nhờ AI sửa lời hoặc viết bản khác",h("div",{class:"g"},h("div",{},lenUI(x,setX)),ta,h("div",{class:"g g2"},
         h("button",{class:"sec",onclick:()=>ta.value.trim()?go("sua",{loi:loi(),yeu_cau:ta.value},()=>{kept();delete t.sua}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
         h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Lời hiện tại sẽ mất."))go("viet",{},kept)}},"Viết bản khác")))));
+    if(x.kieu==="truyen")c.append(fold("hm"+x.id,"Viết thêm 3 đến 5 chuyện khác",manyUI(x,t,go,()=>it,()=>{t.tin={};toast("AI đang viết các chuyện mới.")})));
   }
-  const it=t.tin=t.tin||{},inp=(k,label,tag)=>{const e=h(tag,{class:tag==="textarea"&&"s","aria-label":label,maxlength:k==="ten"?80:k==="dan"?600:8000,oninput:e=>{it[k]=e.target.value}});e.value=k in it?it[k]:x[k]||"";if(k==="thong_tin")e.rows=Math.min(14,Math.max(5,e.value.split("\n").reduce((n,s)=>n+Math.ceil((s.length||1)/36),1)));return [h("span",{class:"lb"},label),e]};
+  const inp=(k,label,tag)=>{const e=h(tag,{class:tag==="textarea"&&"s","aria-label":label,maxlength:k==="ten"?80:k==="dan"?600:8000,oninput:e=>{it[k]=e.target.value}});e.value=k in it?it[k]:x[k]||"";if(k==="thong_tin")e.rows=Math.min(14,Math.max(5,e.value.split("\n").reduce((n,s)=>n+Math.ceil((s.length||1)/36),1)));return [h("span",{class:"lb"},label),e]};
   if(!x.dong.length){  // chưa có lời: kiểm tra thông tin trước
     const pick=(label,action,max,more,done)=>{const f=h("input",{type:"file",accept:"image/*",multiple:true,hidden:true,onchange:async e=>{const fs=[...e.target.files].slice(0,max);e.target.value="";
         try{const anh=[];for(const p of fs)anh.push((await shrinkPic(p,action==="chup")).data);if(anh.length)go(action,{anh,...more()},done)}catch(q){toast(q.message)}}});
@@ -623,12 +639,13 @@ function saleCard(x){
     c.append(h("div",{class:"g act"},pick("Thêm ảnh mô tả (tối đa 10)","chup",10,()=>it,()=>{t.tin={}}),x.anh.length<3&&pick("Thêm ảnh sản phẩm: mặt trước, mặt sau (tối đa 3)","them_anh",3-x.anh.length,()=>({})),
         x.anh.length<3&&h("p",{class:"hint",style:"margin:0"},"Chụp bằng máy ảnh, hoặc trong TikTok bấm vào ảnh cho hiện to rồi chụp màn hình. Máy tự cắt và xoá nền.")),
       ...inp("ten","Tên sản phẩm","input"),...inp("thong_tin","Thông tin, công dụng, cách dùng","textarea"),...inp("dan","Dặn thêm về lời (không bắt buộc)","textarea"),
-      h("p",{class:"hint"},"Dán nguyên phần mô tả của shop vào ô thông tin cũng được. Bạn đọc lại giúp máy: AI chỉ nói những gì ghi ở đây."),
+      h("p",{class:"hint"},"Dán nguyên phần mô tả của shop vào ô thông tin cũng được. Bạn đọc lại giúp máy: AI chỉ nói những gì ghi ở đây."),h("div",{},lenUI(x,setX)),
       h("button",{class:"pri act",onclick:()=>go("viet",it,()=>{t.tin={}})},"Đúng rồi, viết lời thoại"));
+    if(x.kieu==="truyen")c.append(fold("hm"+x.id,"Hoặc viết 3 đến 5 chuyện một lần",manyUI(x,t,go,()=>it,()=>{t.tin={}})));
     if(x.link&&!x.thong_tin)c.append(h("button",{class:"sec act",style:"width:100%",onclick:()=>go("link",{link:x.link})},"Đọc lại link"));
   }
   c.append(fold("hk"+x.id,"Viết theo video TikTok của đối thủ",saleLearn(x,t,go,()=>it)));
-  c.append(fold("ho"+x.id,"Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(x,o=>go("chon",o,null,s=>{const y=s.ban.find(y=>y.id===x.id);if(y)Object.assign(y,o)})))));
+  c.append(fold("ho"+x.id,"Giọng, kiểu vẽ, nhạc",h("div",{},saleOpts(x,setX))));
   if(x.dong.length)c.append(fold("hi"+x.id,"Thông tin sản phẩm",h("div",{},...inp("ten","Tên sản phẩm","input"),...inp("thong_tin","Thông tin, công dụng","textarea"),...inp("dan","Dặn thêm về lời","textarea"),
       h("button",{class:"sec act",style:"width:100%",onclick:()=>go("tin",it,()=>{t.tin={};toast("Đã lưu. Bấm Viết bản khác để AI viết theo thông tin mới.")})},"Lưu thông tin"))));
   return c;
@@ -655,7 +672,7 @@ function saleLearn(x,t,go,tin){
 function saleDone(x){   // sản phẩm đã làm xong: một dòng gọn
   const go=(action,done,patch)=>act("api/banhang",{action,id:x.id},done,patch),a=x.anh[0];
   return h("div",{style:"display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0"},a&&h("img",{src:a.img,alt:"",loading:"lazy",style:"width:52px;height:52px;object-fit:contain;background:#fff;border-radius:8px;flex:none"}),
-    h("div",{style:"flex:1;min-width:0"},h("div",{style:"overflow-wrap:anywhere"},x.ten),
+    h("div",{style:"flex:1;min-width:0"},h("div",{style:"overflow-wrap:anywhere"},x.ten+(x.so_chuyen?` · chuyện ${x.so_chuyen}`:"")),
       h("div",{style:"display:flex;gap:20px"},h("button",{class:"link",style:"width:auto;margin:0",onclick:()=>go("lay_lai",()=>toast("Đã đưa về danh sách."),()=>S.ban.forEach(b=>{if(b.id===x.id)b.cat=false}))},"Lấy lại"),
         h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Xoá hẳn sản phẩm này, gồm ảnh và lời? Video đã làm vẫn còn ở mục Video."))go("xoa",()=>{delete BH[x.id]})}},"Xoá hẳn"))));
 }

@@ -22,7 +22,8 @@ import ban_hang_hinh as B
 import ban_hang_kich as K
 
 PHAN = {"mo": "Mở đầu", "lat": "Gỡ lỗi", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Sản phẩm", "ket": "Kết vui"}   # "ket" chỉ có ở kiểu truyện hài
-IT, NHIEU = 105, 148          # số chữ của lời cho khoảng 40 giây
+IT, NHIEU = 105, 150          # số chữ của lời cho khoảng 40 giây
+DAI = {"25": (80, 106, "85 đến 100"), "40": (IT, NHIEU, "115 đến 140"), "60": (180, 225, "190 đến 210")}
 LUU_Y = {"suc_khoe": "Hình minh hoạ · Không thay thế tư vấn y tế", "": "Hình minh hoạ"}
 
 VIET = """Bạn viết lời đọc cho video bán hàng dọc 40 giây có nhân vật hoạt hình, đăng TikTok. Người xem lướt rất nhanh, nên lời phải như một người bạn mách mẹo, không như quảng cáo, và nghe xong thấy muốn có món đó.
@@ -32,11 +33,11 @@ KHUNG BẮT BUỘC, đúng thứ tự, mỗi câu gắn một "phan":
 2. "lat" (1 câu): nói đó không phải lỗi của người xem.
 3. "nguyen_nhan" (3-4 câu): thủ phạm thật là gì, nó làm gì, vì sao cách thường làm không ăn thua. Dùng vật cụ thể vẽ được thành hình (vi khuẩn, bụi, sợi tóc, dạ dày, dầu mỡ...).
 4. "cach" (2-3 câu): mẹo làm được ngay, có ích kể cả khi không mua gì.
-5. "san_pham" (4-5 câu, 40 đến 58 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu. Mỗi câu sau nói một điều nhìn thấy được mà sản phẩm làm, nối với nguyên nhân ở trên, và phải CÓ TRONG THÔNG TIN SHOP ĐƯA; shop đưa ít thì viết 2-3 câu thôi. Câu cuối là lời mời ấm áp, tươi vui, 8 đến 13 chữ: nhắc lại đúng chuyện khó chịu ở câu mở đầu rồi rủ bấm giỏ hàng.
+5. "san_pham" (5-6 câu, 46 đến 66 chữ): lúc này mới nhắc, và phải nhắc đúng TÊN sản phẩm ở câu đầu. Mỗi câu sau nói một điều nhìn thấy được mà sản phẩm làm, nối với nguyên nhân ở trên, và phải CÓ TRONG THÔNG TIN SHOP ĐƯA; shop đưa ít thì viết 2-3 câu thôi. Câu cuối là lời mời ấm áp, tươi vui, 8 đến 13 chữ: nhắc lại đúng chuyện khó chịu ở câu mở đầu rồi rủ bấm giỏ hàng. Ngay TRƯỚC lời mời là một CÂU HỎI cho người xem để họ muốn bình luận: 5 đến 12 chữ, hỏi thẳng chuyện hằng ngày của họ, trả lời được bằng vài chữ, không hỏi bệnh tật, tiền bạc, không đòi "bình luận để nhận".
 
 TRUYỀN CẢM HỨNG MUA
 - Nói lợi ích thay vì tính năng: từ điều shop đưa, cho người xem thấy lúc dùng nó tiện, dễ chịu ra sao, không thêm công dụng mới. Ví dụ shop ghi "nắp bật, 50 gam" thì viết "Nắp bật một tay, nhỏ gọn bỏ túi là đi".
-- Phần "san_pham" vui và chắc hơn phần trước, câu sau hấp dẫn hơn câu trước, điều đáng giá nhất của sản phẩm đứng ngay trước lời mời.
+- Phần "san_pham" vui và chắc hơn phần trước, câu sau hấp dẫn hơn câu trước, điều đáng giá nhất của sản phẩm đứng ngay trước câu hỏi.
 - Lời mời nói với đúng người đang gặp chuyện đó, kiểu "Ai hay gặp cảnh này thì bấm giỏ hàng xem thử nha", tự viết câu riêng cho sản phẩm. Không giục giã giả ("chỉ hôm nay", "sắp hết hàng"), không doạ.
 
 CÁCH VIẾT
@@ -53,6 +54,12 @@ TRUNG THỰC, quan trọng hơn hay
 - Nguyên nhân và mẹo phải là kiến thức phổ thông đúng, không doạ người xem.
 
 Trả về JSON: {"tieu_de": "tiêu đề đăng bài dưới 80 ký tự, gợi tò mò, không giật tít sai", "suc_khoe": true nếu là thực phẩm chức năng, thuốc, mỹ phẩm hay đồ chăm sóc cơ thể, "dong": [{"phan": "mo", "cau": "...", "cam_xuc": "normal"}]}"""
+
+_NGAN = [("40 giây", "25 đến 30 giây"), ('"mo" (1-2 câu)', '"mo" (1 câu)'), ('"nguyen_nhan" (3-4 câu)', '"nguyen_nhan" (2 câu)'), ('"cach" (2-3 câu)', '"cach" (1 câu)'), ("(5-6 câu, 46 đến 66 chữ)", "(4 câu, 32 đến 44 chữ)"), ("115 đến 140 chữ", "85 đến 100 chữ")]
+_DAI = [("40 giây", "60 giây"), ('"mo" (1-2 câu)', '"mo" (2-3 câu)'), ('"nguyen_nhan" (3-4 câu)', '"nguyen_nhan" (5-7 câu)'), ('"cach" (2-3 câu)', '"cach" (4-5 câu)'), ("(5-6 câu, 46 đến 66 chữ)", "(6-7 câu, 56 đến 80 chữ)"), ("115 đến 140 chữ", "190 đến 210 chữ")]
+
+HOI = """Bạn viết MỘT câu hỏi đặt gần cuối video bán hàng trên TikTok để người xem muốn bình luận. Câu hỏi 5 đến 12 chữ, tiếng Việt nói miệng, thân mật, kết thúc bằng dấu hỏi. Hỏi thẳng chuyện của người xem trong đúng câu chuyện của lời, trả lời được bằng vài chữ, ai cũng có câu trả lời riêng. Không hỏi "bạn thấy hay không", không đòi bình luận để nhận gì, không hỏi bệnh tật, tiền bạc, ngoại hình, không nhắc giỏ hàng, không nêu công dụng sản phẩm.
+Trả về JSON: {"cau": "..."}"""
 
 SOAT = """Bạn soát lời quảng cáo trước khi đăng. So lời với thông tin shop đưa. Sửa những chỗ sau, còn lại giữ NGUYÊN từng chữ:
 - Câu nói về sản phẩm có điều KHÔNG có trong thông tin shop (thành phần, con số, giá, chứng nhận, công dụng, cảm nhận của khách): bỏ điều đó hoặc thay bằng điều có thật trong thông tin.
@@ -111,7 +118,7 @@ def sach_dong(data) -> list:
     if out and k is None:
         for x in (out[-2:] if len(out) > 3 else out[-1:]):
             x["phan"] = "san_pham"
-    return out[:24]
+    return out[:30]
 
 
 def thong_tin(t: dict) -> str:
@@ -119,11 +126,41 @@ def thong_tin(t: dict) -> str:
             + (f"\nShop dặn thêm về lời: {t['dan']}" if t.get("dan") else ""))
 
 
+def cach_viet(t: dict, truyen: bool) -> tuple:
+    """(lời dặn AI, số chữ ít nhất, nhiều nhất, khoảng cần viết) theo kiểu và độ dài video đã chọn."""
+    dai = str(t.get("dai")) if str(t.get("dai")) in K.DAI else "40"
+    if truyen:
+        return (K.theo_dai(K.VIET, dai), *K.DAI[dai])
+    loi = VIET
+    for a, b in {"25": _NGAN, "60": _DAI}.get(dai, []):
+        loi = loi.replace(a, b)
+    return (loi, *DAI[dai])
+
+
+def co_hoi(dong: list) -> bool:
+    """Câu ngay trước lời mời cuối là câu hỏi cho người xem."""
+    return len(dong) > 1 and hien(dong[-2]["cau"]).endswith("?") and dong[-2]["phan"] == dong[-1]["phan"]
+
+
+def them_hoi(t: dict, dong: list) -> list:
+    """Video nào cũng có một câu hỏi mời bình luận ngay trước lời mời cuối. AI quên thì hỏi riêng một câu, không được nữa thì dùng câu chung."""
+    if co_hoi(dong) or len(dong) < 3 or dong[-1]["phan"] not in ("ket", "san_pham"):
+        return dong
+    cau = ""
+    try:
+        cau = " ".join(str(_ask(HOI, thong_tin(t) + "\nLời của video:\n" + "\n".join(hien(x["cau"]) for x in dong), .8).get("cau") or "").split())
+    except Exception as e:
+        print("Không viết được câu hỏi cuối:", type(e).__name__, str(e)[:120], flush=True)
+    if not cau.endswith("?") or not 3 < len(hien(cau).split()) < 16 or "giỏ hàng" in cau.lower():
+        cau = "Chuyện này bạn gặp bao giờ chưa?"
+    return [*dong[:-1], {"phan": dong[-1]["phan"], "cau": cau, "cam_xuc": "normal"}, dong[-1]]
+
+
 def _viet_mot(t: dict, user: str, nghi: int, nhiet: float = 0.95) -> tuple:
     """Một bản lời đủ phần, đủ độ dài: (dữ liệu AI trả, các câu)."""
     truyen = t.get("kieu") == K.KIEU
-    cach_viet, it, nhieu, giua = (K.VIET, K.IT, K.NHIEU, "120 đến 150") if truyen else (VIET, IT, NHIEU, "115 đến 140")
-    data = _ask(cach_viet, user, nhiet, nghi)
+    dan, it, nhieu, giua = cach_viet(t, truyen)
+    data = _ask(dan, user, nhiet, nghi)
     dong = sach_dong(data)
     for _ in range(2):
         n, thieu = dem(dong), [PHAN[k] for k in PHAN if k not in {x["phan"] for x in dong} and (truyen or k != "ket")]
@@ -132,7 +169,7 @@ def _viet_mot(t: dict, user: str, nghi: int, nhiet: float = 0.95) -> tuple:
         if it <= n <= nhieu and not thieu:
             break
         loi = (f"Lời đang có {n} chữ, cần {giua} chữ: " + ("viết thêm chi tiết cụ thể." if n < it else "cắt bớt.") if not it <= n <= nhieu else "") + (f" Thiếu: {', '.join(thieu)}." if thieu else "")
-        moi = _ask(cach_viet, user + f"\nBản trước:\n{json.dumps(dong, ensure_ascii=False)}\n{loi} Sửa lại và trả về trọn bản mới.", 0.7)
+        moi = _ask(dan, user + f"\nBản trước:\n{json.dumps(dong, ensure_ascii=False)}\n{loi} Sửa lại và trả về trọn bản mới.", 0.7)
         if (d := sach_dong(moi)) and (abs(dem(d) - (it + nhieu) // 2) < abs(n - (it + nhieu) // 2) or thieu):
             dong, data = d, {**data, **{k: moi[k] for k in ("tieu_de", "suc_khoe") if k in moi}}
     if len(dong) < 4:
@@ -156,11 +193,16 @@ def _viet_truyen(t: dict, user: str) -> tuple:
         ban = [x for x in nhom.map(mot, y) if x]
     if not ban:
         raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
+    return _chon_va_got(t, user, ban, t0)
+
+
+def _chon_va_got(t: dict, user: str, ban: list, t0: float) -> tuple:
+    """Chọn bản hay hơn trong các bản đã viết, viết lại những câu nhạt của nó."""
     chon, yeu = 0, []
     if time.time() - t0 > 480:   # AI đang chậm: việc này có hạn 15 phút, lấy luôn bản đã có
         return ban[0]
     try:
-        r = _ask(K.CHAM_LOI, thong_tin(t) + "".join(f"\nBản {i + 1}:\n" + "\n".join(f"[{x['phan']}] {hien(x['cau'])}" for x in b[1]) for i, b in enumerate(ban)), 0.3, 60)
+        r = _ask(K.theo_dai(K.CHAM_LOI, t.get("dai")), thong_tin(t) + "".join(f"\nBản {i + 1}:\n" + "\n".join(f"[{x['phan']}] {hien(x['cau'])}" for x in b[1]) for i, b in enumerate(ban)), 0.3, 60)
         chon = 1 if len(ban) > 1 and str(r.get("chon")).strip() == "2" else 0
         yeu = [{k: str(q.get(k) or "")[:200] for k in ("cau", "loi", "goi_y")} for q in D._list(r.get("yeu")) if isinstance(q, dict)][:5]
         print(f"Chọn bản {chon + 1}: {str(r.get('vi_sao') or '')[:200]}", flush=True)
@@ -169,9 +211,10 @@ def _viet_truyen(t: dict, user: str) -> tuple:
     data, dong, tom = ban[chon]
     if yeu := K.nhat(dong, hien) + yeu:
         try:
-            r = _ask(K.VIET, user + f"\nÝ chuyện: {tom}\nBản hiện tại:\n{json.dumps(dong, ensure_ascii=False)}\nBiên tập chê các câu sau, goi_y chỉ để tham khảo:\n{json.dumps(yeu, ensure_ascii=False)}\nViết lại những câu bị chê cho cụ thể, buồn cười và nối được với câu trước, câu sau. Câu không bị chê giữ nguyên từng chữ. Trả về trọn bản mới.", 0.8, 60)
+            dan, it, nhieu, _ = cach_viet(t, True)
+            r = _ask(dan, user + f"\nÝ chuyện: {tom}\nBản hiện tại:\n{json.dumps(dong, ensure_ascii=False)}\nBiên tập chê các câu sau, goi_y chỉ để tham khảo:\n{json.dumps(yeu, ensure_ascii=False)}\nViết lại những câu bị chê cho cụ thể, buồn cười và nối được với câu trước, câu sau. Câu không bị chê giữ nguyên từng chữ. Trả về trọn bản mới.", 0.8, 60)
             moi = sach_dong(r)
-            if K.IT <= dem(moi) <= K.NHIEU and co_ten(t, moi) and {x["phan"] for x in moi} >= {x["phan"] for x in dong} and len(K.nhat(moi, hien)) <= len(K.nhat(dong, hien)):
+            if it <= dem(moi) <= nhieu and co_ten(t, moi) and {x["phan"] for x in moi} >= {x["phan"] for x in dong} and len(K.nhat(moi, hien)) <= len(K.nhat(dong, hien)):
                 dong = moi
         except Exception as e:   # viết lại không được thì bản đã chọn vẫn dùng được
             print("Không viết lại được câu nhạt:", type(e).__name__, str(e)[:150], flush=True)
@@ -190,7 +233,38 @@ def viet(t: dict) -> dict:
             data, dong = _viet_mot(t, user, 120)
     else:
         data, dong = _viet_mot(t, user, 220 if t.get("kieu") == K.KIEU else 150)
+    return _xong(t, data, dong, tom)
+
+
+def viet_nhieu(t: dict) -> dict:
+    """Nhiều chuyện khác hẳn nhau cho cùng một sản phẩm, viết một lượt. t như viet, thêm so: mấy chuyện. Trả về {ban: [mỗi chuyện như viet]}; chuyện nào hỏng thì thiếu chuyện đó."""
+    import threading
+
+    t0, user = time.time(), thong_tin(t) + "\nViết lời đọc."
+    y = K.nghi_y(t, thong_tin(t), _ask, max(2, min(5, int(t.get("so") or 3))))
+    ra: list = [None] * len(y)
+
+    def mot(i, q):
+        try:
+            u = user + f"\nViết đúng theo ý chuyện này, được sửa chi tiết cho vui và khớp hơn:\n{q['chu']}"
+            data, dong, tom = _chon_va_got(t, u, [(*_viet_mot(t, u, 120), q["tom"])], t0)
+            ra[i] = _xong(t, data, dong, tom)
+        except Exception as e:
+            print(f"Chuyện {i + 1} bị hỏng:", type(e).__name__, str(e)[:150], flush=True)
+    lam = [threading.Thread(target=mot, args=q, daemon=True) for q in enumerate(y)]   # daemon: chuyện viết quá lâu thì bỏ, không giữ các chuyện đã xong
+    for x in lam:
+        x.start()
+    for x in lam:
+        x.join(max(1, 780 - (time.time() - t0)))
+    ban = [x for x in list(ra) if x]
+    if not ban:
+        raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
+    return {"ok": True, "ban": ban}
+
+
+def _xong(t: dict, data: dict, dong: list, tom: str) -> dict:
     dong, sua_gi = soat(t, dong)
+    dong = them_hoi(t, dong)
     return {"ok": True, "tieu_de": D._chu(data.get("tieu_de"), 90) or t["ten"], "suc_khoe": data.get("suc_khoe") is True, "dong": dong, "da_soat": sua_gi, **({"chuyen": tom} if tom else {})}
 
 
@@ -207,7 +281,7 @@ def soat(t: dict, dong: list) -> tuple:
 
 def sua(t: dict) -> dict:
     """Sửa lời theo yêu cầu của người dùng."""
-    r = _ask(K.VIET if any(x["phan"] == "ket" for x in t["dong"]) else VIET, thong_tin(t) + "\nLời hiện tại:\n" + json.dumps(t["dong"], ensure_ascii=False)
+    r = _ask(cach_viet(t, any(x["phan"] == "ket" for x in t["dong"]))[0], thong_tin(t) + "\nLời hiện tại:\n" + json.dumps(t["dong"], ensure_ascii=False)
              + f"\nNgười dùng muốn sửa: {t['yeu_cau']}\nChỉ sửa đúng điều được yêu cầu, câu khác giữ nguyên từng chữ, rồi trả về trọn bản mới theo đúng cấu trúc JSON. Yêu cầu về độ dài của người dùng được ưu tiên hơn quy tắc.", 0.5)
     dong = sach_dong(r)
     if len(dong) < 3:

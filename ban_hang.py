@@ -21,6 +21,9 @@ PHAN = {"mo": "Mở đầu gây tò mò", "lat": "Không phải lỗi người x
 KIEU = {"truyen": "Truyện hài có vai (mới)", "mem": "Mềm, đổ bóng", "vien": "Viền đậm (như nhãn dán)", "phang": "Phẳng (nhẹ nhàng)"}
 NGUOI = {"auto": "Mỗi video một người", "nu": "Cô gái", "nam": "Chàng trai", "ba": "Bà", "ong": "Ông"}
 MAX_ANH, MAX_SP, MAX_MO_TA = 3, 30, 10
+DAI = {"25": "25 đến 30 giây", "40": "Khoảng 40 giây", "60": "Khoảng 1 phút"}
+KY_TU = {"25": 450, "40": 650, "60": 1000}   # ký tự Saydi cho một video, tính tròn
+SO_CHUYEN = (3, 4, 5)
 MAX_VIDEO = 200 * 2 ** 20
 DA_GUI = "Đã gửi video vào chat"   # ban_hang_viet.py ghi vào nhật ký khi Telegram đã nhận video
 MAX_CAT = 300   # sản phẩm đã làm xong nằm ở nhóm riêng, không tính vào MAX_SP
@@ -70,6 +73,11 @@ def cat_day(f: str) -> bool:
         return im.info.get("day") == "cat"
 
 
+def chu_dai() -> dict:
+    """Số chữ (ít nhất, nhiều nhất) của lời theo độ dài video."""
+    return {"25": (82, 110), "40": (110, 168), "60": (185, 230)}
+
+
 class BanHang:
     def __init__(self, bot, data: Path, assets: Path, read, write):
         self.b, self.nha, self.assets, self.read, self.write = bot, data / "ban_hang", assets, read, write
@@ -109,11 +117,11 @@ class BanHang:
         shots = ((info or {}).get("script") or {}).get("shots")
         return not shots or [s.get("text") for s in shots] == [hien(d["cau"]) for d in x.get("dong") or []]
 
-    def con_cho(self):
+    def con_cho(self, them: int = 1):
         """Chặn khi đầy. Sản phẩm đã làm xong không chiếm chỗ của sản phẩm đang làm."""
-        if sum(not x.get("cat") for x in self.sp.values()) >= MAX_SP:
+        if sum(not x.get("cat") for x in self.sp.values()) + them > MAX_SP:
             raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
-        if len(self.sp) >= MAX_CAT:
+        if len(self.sp) + them > MAX_CAT:
             raise LoiBanHang("Nhóm Đã làm xong nhiều quá rồi, bạn xoá hẳn vài cái cũ ở đó nhé.")
 
     # - giữ dữ liệu
@@ -141,7 +149,7 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc")}, "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc", "so_chuyen")}, "dai": x.get("dai") or "40", "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
@@ -176,7 +184,7 @@ class BanHang:
 
     def nhan_chon(self, x: dict, q: dict):
         b = self.b
-        for k, cho in (("giong", self.cac_giong()), ("kieu", KIEU), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
+        for k, cho in (("giong", self.cac_giong()), ("kieu", KIEU), ("dai", DAI), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
             if isinstance(q.get(k), str) and q[k] in cho:
                 x[k] = q[k]
         for k in ("ve_ai", "logo"):
@@ -185,7 +193,7 @@ class BanHang:
 
     # - thao tác từ trang
     def lam(self, q: dict):
-        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "lay_lai": self.lay_lai, "bo_note": self.bo_note}.get(q.get("action"))
+        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "nhieu": self.nhieu, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "lay_lai": self.lay_lai, "bo_note": self.bo_note}.get(q.get("action"))
         if q.get("action") == "khoa":    # hỏi thử khoá qua mạng, không giữ khoá dữ liệu trong lúc chờ
             return self.khoa_saydi(q)
         if not viec:
@@ -219,7 +227,7 @@ class BanHang:
         self.sp[i] = x
         self.luu(i)
         threading.Thread(target=self.tach, args=(i,), daemon=True).start()
-        self.viet({"id": i})
+        self.nhieu({"id": i, "so": q["so"], "lam_luon": q.get("lam_luon")}) if q.get("so") in SO_CHUYEN and x["kieu"] == "truyen" else self.viet({"id": i})
 
     # - sản phẩm từ link và ảnh chụp mô tả
     def link(self, q: dict):
@@ -466,7 +474,7 @@ class BanHang:
         i, x = self.viet_duoc(q)
         if q.get("tu_file") and not f.exists():
             raise LoiBanHang("Máy chưa nhận đủ video, bạn chọn lại video nhé.")
-        self.chay(i, "hoc", {"task": "ban_hang_hoc", "kieu": x["kieu"], **({"file": str(f)} if q.get("tu_file") else {"ghi": ghi} if ghi else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
+        self.chay(i, "hoc", {"task": "ban_hang_hoc", "kieu": x["kieu"], "dai": x.get("dai"), **({"file": str(f)} if q.get("tu_file") else {"ghi": ghi} if ghi else {"link": link}), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"]}, self.nhan_loi, "Đã viết xong lời theo video đối thủ cho")
 
     def nhan_video(self, i: str, size: int, at: int, data: bytes) -> dict:
         """Một mẩu video đối thủ người dùng gửi từ máy. Trả về đã nhận tới đâu, để mất mạng thì gửi tiếp."""
@@ -493,9 +501,60 @@ class BanHang:
                 return {"at": size, "done": True}
         return {"at": co}
 
+    def da_dung(self) -> list:
+        """Các chuyện đã kể gần đây ở mọi sản phẩm, để kể chuyện khác."""
+        return [q for _, v in sorted(self.sp.items(), key=lambda v: v[1]["luc"]) for q in v.get("chuyen") or []][-12:]
+
+    def nhieu(self, q: dict):
+        """Một lần bấm ra nhiều chuyện khác nhau cho cùng sản phẩm, mỗi chuyện một thẻ riêng. lam_luon: viết xong thì xếp hàng làm video luôn."""
+        so, luon = q.get("so"), q.get("lam_luon") is True
+        if so not in SO_CHUYEN:
+            raise LoiBanHang("Bạn chọn 3, 4 hoặc 5 chuyện nhé.")
+        i, x = self.viet_duoc(q)
+        if x["kieu"] != "truyen":
+            raise LoiBanHang("Nhiều chuyện một lần chỉ có ở kiểu Truyện hài, bạn đổi kiểu vẽ rồi bấm lại nhé.")
+        self.con_cho(so - (not x["dong"]))
+
+        def xong(x, r):
+            ban, the = r["ban"][:so], []
+            for b in ban:
+                k = i if not x["dong"] else self.nhan_ban(i)   # thẻ chưa có lời thì nhận chuyện đầu tiên
+                self.nhan_loi(self.sp[k], b)
+                self.luu(k)
+                the.append(k)
+            if len(ban) < so:
+                x["note"] = f"AI viết được {len(ban)} trong {so} chuyện. Muốn thêm thì bạn bấm viết nhiều chuyện lần nữa nhé."
+            for k in the if luon else ():
+                try:
+                    self.video({"id": k})
+                except LoiBanHang as e:   # ví dụ ảnh chưa tách nền xong: lời vẫn nằm trên thẻ, bấm Làm video sau
+                    self.sp[k]["note"] = str(e)
+                    self.luu(k)
+        self.chay(i, "nhieu", {"task": "ban_hang_nhieu", "so": so, "kieu": x["kieu"], "dai": x.get("dai"), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "da_dung": self.da_dung()}, xong, "Đã viết xong các chuyện cho")
+
+    def nhan_ban(self, i: str) -> str:
+        """Thẻ mới cùng sản phẩm, cùng ảnh, chưa có lời. Trả về mã thẻ."""
+        x, k = self.sp[i], str(int(time.time() * 1000))
+        while k in self.sp:
+            k = str(int(k) + 1)
+        nhom = x.setdefault("nhom", i)
+        x.setdefault("so_chuyen", 1)
+        moi = json.loads(json.dumps({q: v for q, v in x.items() if q not in ("dong", "tieu_de", "da_soat", "note", "ban", "vid", "nghe", "lam_xong", "da_dang", "cat", "chuyen", "hoc", "suc_khoe")}))
+        moi.update(dong=[], note="", dan=x["dan"], luc=min(v["luc"] for v in self.sp.values() if v.get("nhom") == nhom) - .001, so_chuyen=1 + max(v.get("so_chuyen") or 1 for v in self.sp.values() if v.get("nhom") == nhom))
+        (self.nha / k).mkdir(parents=True, exist_ok=True)
+        for a in x["anh"]:
+            for f in (a["goc"], a.get("tach")):
+                if f and (self.nha / i / f).exists():
+                    shutil.copy2(self.nha / i / f, self.nha / k / f)
+        self.sp[k] = moi
+        self.luu(k)
+        if any(a.get("ban") for a in moi["anh"]):
+            threading.Thread(target=self.tach, args=(k,), daemon=True).start()
+        return k
+
     def viet(self, q: dict):
         i, x = self.viet_duoc(q)
-        self.chay(i, "viet", {"task": "ban_hang_viet", "kieu": x["kieu"], "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else "", "da_dung": [q for _, v in sorted(self.sp.items(), key=lambda v: v[1]["luc"]) for q in v.get("chuyen") or []][-8:]}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
+        self.chay(i, "viet", {"task": "ban_hang_viet", "kieu": x["kieu"], "dai": x.get("dai"), "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else "", "da_dung": self.da_dung()}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
 
     def sua(self, q: dict):
         i, yc = str(q.get("id")), str(q.get("yeu_cau") or "").strip()[:1000]
@@ -503,7 +562,7 @@ class BanHang:
         if not yc:
             raise LoiBanHang("Bạn ghi điều muốn sửa trước nhé.")
         x = self.lay(i)
-        self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
+        self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("dai", "ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
 
     def giong(self, x: dict) -> str:
         return x["giong"] if x.get("giong") in self.cac_giong() and x["giong"] != "auto" else giong_saydi.CHINH if self.b.saydi.key else "adam"
