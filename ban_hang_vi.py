@@ -236,6 +236,37 @@ def khay_cat(mau="#7fb7e6", mood="", t=0.0, talk=0.0):
     return khoi("M-210 20Q-120 -70 0 -66T210 20Z", "#e2d2ae") + hat + khoi("M-240 0H240L206 150Q200 170 176 170H-176Q-200 170 -206 150Z", mau) + hop(-256, -16, 512, 38, 18, nhat(mau, .3)) + (B.mat(mood, t, talk, .8, 86) if mood else "")
 
 
+def chan(mau="#8fb4f0", mood="", t=0.0, talk=0.0):
+    """Cái chăn (mền): tấm vải dày xếp nếp, viền gấp, ô chần bông."""
+    v = 8 * sin(t * 3)
+    d = f"M-250 -150Q-130 -186 0 -152T250 -150Q262 0 {240 + v:.0f} 150Q180 186 120 152T0 160T-120 156T{-240 + v:.0f} 150Q-262 0 -250 -150Z"
+    o = "".join(day(f"M{x} -150Q{x + 10} 0 {x + v * .5:.0f} 146", dam(mau, .2), 5) for x in (-150, 150)) + day("M-248 40Q0 70 248 40", dam(mau, .2), 5)
+    return khoi(d, mau) + o + p("M-250 -150Q-130 -186 0 -152T250 -150L252 -96Q130 -100 0 -100T-252 -96Z", nhat(mau, .6)) + day("M-200 100l24 24m0 -24l-24 24M190 96l24 24m0 -24l-24 24", nhat(mau, .5), 7) + (B.mat(mood, t, talk, 1.0, 0) if mood else "")
+
+
+def vi_tien(mau="#a8643a", mood="", t=0.0, talk=0.0):
+    return p("M-120 -150L60 -186L84 -70L-100 -60Z", "#8fd39a") + p("M-60 -140L130 -160L140 -60L-60 -50Z", "#a8e2b0") + khoi("M-200 -90Q-200 -112 -176 -112H176Q200 -112 200 -90V120Q200 146 174 146H-174Q-200 146 -200 120Z", mau) + day("M-180 -88H180M-180 122H180", nhat(mau, .4), 5) + hop(96, -14, 120, 66, 26, dam(mau, .2)) + el(130, 19, 13, 13, "#ffd45e") + (B.mat(mood, t, talk, .9, 10, -40) if mood else "")
+
+
+def may_lanh(mau="#f4f7fb", mood="", t=0.0, talk=0.0):
+    gio = "".join(day(f"M{x} 128q{-18 + 6 * sin(t * 6 + x):.0f} 34 0 64t0 {40 + 20 * abs(sin(t * 4 + x)):.0f}", "#8fd0ff", 12) for x in (-160, -55, 55, 160))
+    return gio + khoi("M-270 -110Q-270 -140 -240 -140H240Q270 -140 270 -110V70Q270 110 230 110H-230Q-270 110 -270 70Z", mau) + hop(-230, 52, 460, 36, 14, "#4a5578") + day("M-210 70H210", "#8f9ec4", 6) + el(220, -100, 10, 10, "#5fd07a", 4) + (B.mat(mood, t, talk, .85, -30) if mood else "")
+
+
+def quat(mau="#7fd0e0", mood="", t=0.0, talk=0.0):
+    canh = g("".join(g(p("M0 0C-70 -40 -70 -150 0 -160C50 -150 40 -60 0 0Z", nhat(mau, .3), 7), 0, 0, 1, k * 120) for k in range(3)), 0, -110, 1, t * 500 % 360)
+    return day("M0 60V200", dam(mau, .4), 34) + khoi("M-130 200Q0 150 130 200V236H-130Z", mau) + el(0, -110, 184, 184, "#ffffff", 14, 'fill-opacity=".55"') + canh + el(0, -110, 44, 44, mau) + (B.mat(mood, t, talk, .8, -110) if mood else "")
+
+
+def xe_khach(mau="#ff8a5c", mood="", t=0.0, talk=0.0):
+    kinh = "".join(hop(x, -116, 104, 92, 14, "#bfe6ff", 7) for x in (-270, -152, -34, 84))
+    return khoi("M-310 -140Q-310 -172 -278 -172H250Q300 -172 312 -110L324 60Q324 122 290 122H-280Q-310 122 -310 90Z", mau) + p("M-308 40H322V72H-308Z", nhat(mau, .65), 0) + kinh + p("M206 -116H250Q276 -116 284 -80L296 -10H206Z", "#dff4ff", 7) + "".join(el(x, 122, 52, 52, "#3a3550") + el(x, 122, 22, 22, "#cfd6ea", 6) for x in (-190, 200)) + el(306, 56, 14, 18, "#ffe06a", 5) + (B.mat(mood, t, talk, .7, 26, 250) if mood else "")
+
+
+def vali(mau="#ff9f5c", mood="", t=0.0, talk=0.0):
+    return day("M-60 -150V-230H60V-150", dam(mau, .4), 22) + khoi("M-170 -160H170Q200 -160 200 -130V170Q200 200 170 200H-170Q-200 200 -200 170V-130Q-200 -160 -170 -160Z", mau) + day("M-120 -158V198M120 -158V198", dam(mau, .25), 14) + el(-130, 214, 24, 24, "#3a3550") + el(130, 214, 24, 24, "#3a3550") + (B.mat(mood, t, talk, .95, 10) if mood else "")
+
+
 THEM = {  # hàm, ngang, cao, mô tả cho AI, có khuôn mặt
     "buoi": (buoi, 440, 400, "quả bưởi", 1), "chanh_day": (chanh_day, 460, 420, "chanh dây (chanh leo)", 1), "cam_tuoi": (_qua_mui("#ff9a2e", "#fff0d2", "#ffb347"), 450, 420, "quả cam", 1),
     "chanh": (_qua_mui("#8cc63e", "#f6fbdc", "#cfe67a"), 450, 420, "quả chanh (vàng thì đổi mau)", 1), "dua": (dua, 420, 420, "quả dừa", 1), "dua_hau": (dua_hau, 450, 310, "dưa hấu", 1), "dua_thom": (dua_thom, 290, 460, "quả dứa", 1),
@@ -245,11 +276,14 @@ THEM = {  # hàm, ngang, cao, mô tả cho AI, có khuôn mặt
     "que": (que, 300, 420, "thanh quế", 0), "mat_ong": (mat_ong, 380, 520, "hũ mật ong", 1), "hoa": (hoa, 400, 400, "bông hoa: hoa cúc, hoa nhài, anh đào (đổi mau)", 1), "hoa_hong": (hoa_hong, 340, 370, "hoa hồng", 1),
     "oai_huong": (oai_huong, 360, 480, "hoa oải hương", 0), "dau_nanh": (_hat("#ecc873", 36, 31, False), 410, 380, "bát đậu nành, các loại đậu (đổi mau)", 1), "gao": (_hat("#fbf6e6", 14, 34, False), 410, 380, "bát gạo", 1), "hat": (_hat("#c98a4c", 26, 38, True), 410, 380, "bát hạt: hạnh nhân, óc chó, điều", 1),
     "yen_mach": (yen_mach, 300, 480, "bông yến mạch, lúa mì", 0), "than": (than, 400, 380, "than hoạt tính", 1), "muoi": (muoi, 410, 370, "bát muối", 1), "sua": (sua, 230, 420, "chai sữa tươi", 1), "vien_nang": (vien_nang, 270, 410, "viên vitamin, viên nang (đổi mau)", 1),
+    "chan": (chan, 520, 340, "cái chăn, cái mền (đổi mau)", 1), "vi_tien": (vi_tien, 410, 340, "cái ví, bóp tiền", 1), "may_lanh": (may_lanh, 560, 420, "máy lạnh, điều hoà đang thổi", 1), "quat": (quat, 380, 540, "quạt máy đang quay", 1),
+    "xe_khach": (xe_khach, 650, 350, "xe khách, xe buýt", 1), "vali": (vali, 410, 470, "vali, hành lý", 1),
     "trung": (trung, 320, 410, "quả trứng", 1), "ca": (ca, 440, 260, "con cá", 0), "meo": (_thu("#f2a65a", "nhon"), 400, 460, "con mèo", 1), "cho": (_thu("#d9a066", "cup"), 420, 420, "con chó", 1), "khay_cat": (khay_cat, 520, 260, "khay cát vệ sinh của mèo", 1),
 }
 
 _VI = r"(?:hương|vị|mùi|quả|trái|nước|vỏ|tinh dầu|chiết xuất(?: từ)?|tinh chất|lá|bột|và|từ) "
 TEN = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), b, m) for a, b, m in (   # cụm chữ trong lời, hình, màu; cụm dài đứng trước. Chữ dễ lẫn (cam kết, táo bón, công nghệ) thì phải có từ dẫn
+    (r"chăn(?! nuôi)|cái mền|đắp mền|mền mỏng", "chan", ""), (r"cái ví|chiếc ví|ví tiền|bóp tiền|(?:giấu|đựng|để|cất|mất|móc|rút|nhét) (?:ví|bóp)(?! dụ)", "vi_tien", ""), ("máy lạnh|máy điều hoà|máy điều hòa|điều hoà|điều hòa", "may_lanh", ""), ("quạt máy|cái quạt|quạt điện|quạt trần", "quat", ""), ("xe khách|xe giường nằm|xe đò", "xe_khach", ""), ("vali|va li", "vali", ""),
     ("chanh dây|chanh leo|chanh giây", "chanh_day", ""), ("bưởi", "buoi", ""), ("chanh vàng", "chanh", "#ffd83a"), ("chanh", "chanh", ""), (rf"cam tươi|cam sành|cam ngọt|{_VI}cam(?! kết)", "cam_tuoi", ""), (rf"{_VI}(?:quýt|quất)", "cam_tuoi", "#ffa928"),
     ("dưa hấu", "dua_hau", ""), ("dưa leo|dưa chuột", "dua_leo", ""), ("dừa", "dua", ""), ("dứa", "dua_thom", ""), (rf"{_VI}táo(?! bón)|táo xanh|táo đỏ", "tao", ""), (rf"{_VI}nho(?! nhỏ)|hạt nho", "nho", ""), ("dâu tây", "dau_tay", ""), ("việt quất", "nho", "#4a5fb8"), ("dâu tằm", "nho", "#5a2142"),
     ("chuối", "chuoi", ""), (rf"{_VI}bơ", "bo", ""), ("xoài", "xoai", ""), ("cà rốt", "ca_rot", ""), ("cà chua", "ca_chua", ""), ("bạc hà", "bac_ha", ""), ("trà xanh|chè xanh|lá trà|lá chè", "tra_xanh", ""), ("nha đam|lô hội", "nha_dam", ""), ("gừng", "gung", ""),

@@ -18,7 +18,7 @@ AO = [("#7fe0cb", "#2fa99a"), ("#c9b0ff", "#7d5bd0"), ("#ffb85c", "#e8772e"), ("
 QUAN = [("#4a68b8", "#2b3f80"), ("#4a5578", "#2a3050"), ("#6b5a4a", "#3f332b"), ("#3f3760", "#241d3d"), ("#d9c7a3", "#a58e63"), ("#5f8f7a", "#35594a")]
 # kiểu tóc và kiểu áo của từng loại người; "" là kiểu gốc
 KIEU_TOC = {"nu": ("", "bob", "duoi_ngua", "hai_bim", "xoan_dai", "bui_cao", "dai"), "nam": ("", "dinh", "re_ngoi", "xoan", "mu", "vuot", "ngo", "gai"),
-            "be": ("", "dinh", "bob", "hai_bim", "mu"), "ba": ("", "xoan_ba", "khan"), "ong": ("", "vuot", "mu_noi")}
+            "be": ("", "dinh", "bob", "hai_bim", "mu"), "ba": ("", "xoan_ba", "bob"), "ong": ("", "vuot", "mu_noi")}
 KIEU_AO = {"nu": ("no", "cham", "yem", "vay", "hoodie", "tim", "ao_khoac"), "nam": ("soc", "ca_vat", "hoodie", "caro", "the_thao", "ao_khoac", "so_mi"),
            "be": ("soc", "yem", "the_thao", "cham"), "ba": ("no", "ba_ba", "cham"), "ong": ("gi_le", "caro", "ba_ba", "so_mi")}
 NHOM = {"nu": "nu", "ban_nu": "nu", "nam": "nam", "ban_nam": "nam", "be": "be", "ba": "ba", "ong": "ong"}
@@ -147,7 +147,7 @@ def _boc(kieu: str, R) -> dict:
     n = NHOM[kieu]
     gia = n in ("ba", "ong")
     toc, sang = R.choice(BAC if gia else TOC)
-    d = {"toc": R.choice(KIEU_TOC[n]), "ao": R.choice(KIEU_AO[n]), "da": R.choice(DA), "mau_toc": toc, "sang": sang, "mau_ao": R.choice(AO), "quan": R.choice(QUAN), "mu": R.choice(AO)[1]}
+    d = {"toc": R.choice(KIEU_TOC[n]), "ao": R.choice(KIEU_AO[n]), "da": R.choice([*DA[:2] * 3, *DA[2:4]]), "mau_toc": toc, "sang": sang, "mau_ao": R.choice(AO), "quan": R.choice(QUAN), "mu": R.choice(AO)[1]}
     if d["toc"] == "khan":   # khăn trùm đầu có màu, không phải màu tóc
         d["mau_toc"] = R.choice(AO[:6])
     if gia:

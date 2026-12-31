@@ -133,6 +133,71 @@ def nen_tram_xe(m, ten):
     return s + r(440, 1090, 470, 34, G("#f2b277", "#c07a45"), 10) + r(440, 980, 470, 34, G("#f2b277", "#c07a45"), 10) + l("M500,1124 V1230 M850,1124 V1230", 20)
 
 
+# --- trong xe khách: hai góc nhìn, ban đêm và ban ngày -------------------------------------
+
+def _ghe(x, y, k, c, lat=1):
+    """Một ghế nhìn từ phía trước: tựa đầu khăn trắng, lưng ghế, tay vịn."""
+    return g(r(-120, -330, 240, 420, G(*c), 60) + r(-84, -372, 168, 130, G(*c), 46) + r(-84, -372, 168, 74, G("#ffffff", "#dfe4f5"), 34, 7) + r(-150, -40, 44, 170, G(B.dam(c[0], .15), B.dam(c[1], .2)), 18, 8) + r(106, -40, 44, 170, G(B.dam(c[0], .15), B.dam(c[1], .2)), 18, 8) + r(-116, 40, 232, 90, G(B.nhat(c[0], .15), c[1]), 30, 9), x, y, k)
+
+
+GHE = ("#5fc4b6", "#2a8a80")
+
+
+def _xe_doc(dem):
+    """Đứng ở đầu xe nhìn dọc lối đi."""
+    def ve(m, ten):
+        a, b = ("#6f6fa8", "#45457a") if dem else (m or ("#ffe9c9", "#eec08f"))
+        troi = ("#1f2358", "#6a5ac0") if dem else ("#7cc9ff", "#fff1c9")
+        s = r(-300, -300, 1700, 2700, G(a, b), 0, 0) + p("M-300,-300 H1400 L760,560 H320Z", G(B.nhat(a, .35), a)) + p("M300,560 H780 V1150 H300Z", G(B.dam(a, .08), B.dam(b, .1)))
+        s += r(400, 610, 280, 200, G(*troi), 20, 9) + (e(600, 680, 26, 26, "#ffefad", 0) if dem else e(600, 680, 30, 30, "#ffd45e", 0)) + r(420, 840, 240, 280, G(B.dam(a, .2), B.dam(b, .25)), 14) + l("M540,840 V1120", 7)
+        for d in (-1, 1):   # cửa sổ hai bên, giá để đồ, đèn trần
+            for x0, x1, y0, y1 in ((560, 860, 470, 1060), (300, 520, 560, 950)):
+                X = lambda q: 540 + d * q   # noqa: E731
+                s += p(f"M{X(x1)},{y0 - (x1 - 560) * .3:.0f} L{X(x0)},{y0 + (860 - x0) * .13:.0f} V{y1 - (860 - x0) * .13:.0f} L{X(x1)},{y1 + (x1 - 560) * .3:.0f}Z", G(*troi), 10) + p(f"M{X(x1)},{y0 - (x1 - 560) * .3:.0f} L{X(x1 - 70)},{y0 + 4} Q{X(x1 - 30)},{(y0 + y1) / 2} {X(x1 - 80)},{y1} L{X(x1)},{y1 + (x1 - 560) * .3:.0f}Z", G("#ff9fb0", "#d9527a"), 7)
+            s += p(f"M{540 + d * 900},180 L{540 + d * 250},520 V590 L{540 + d * 900},340Z", G("#f4f1ff", "#b9b4d8")) + "".join(e(540 + d * q, 640 - q * .52, 20 * q / 300, 11 * q / 300, "#5a5478", 6) + e(540 + d * q, 640 - q * .52, 10 * q / 300, 5 * q / 300, "#cfeeff", 0) for q in (330, 450, 620))
+        s += p("M470,-300 H610 L570,560 H510Z", "#fff6c9", 0, o=.55 if dem else .8)
+        s += p("M320,1150 H760 L1300,2400 H-220Z", G("#6d6a90", "#3f3b62")) + "".join(l(f"M{540 - 220 - (y - 1150) * .43:.0f},{y} H{540 + 220 + (y - 1150) * .43:.0f}", 4, "#2b2750", .5) for y in (1200, 1270, 1370, 1500, 1680, 1900))
+        for y, k in ((1130, .5), (1210, .68), (1340, .95), (1540, 1.3)):
+            s += "".join(_ghe(540 + d * (150 + 330 * k), y, k, GHE) for d in (-1, 1))
+        return s
+    return ve
+
+
+def _xe_ngang(dem):
+    """Ngồi trong xe nhìn ra cửa sổ lớn bên hông."""
+    def ve(m, ten):
+        a, b = ("#6f6fa8", "#45457a") if dem else (m or ("#ffe9c9", "#eec08f"))
+        s = r(-300, -300, 1700, 2700, G(a, b), 0, 0) + r(-300, 60, 1700, 190, G("#f4f1ff", "#b9b4d8"), 0) + l("M-300,220 H1400", 6, "#8f8ab8") + "".join(e(x, 156, 46, 26, "#5a5478", 8) + e(x, 156, 24, 12, "#cfeeff", 0) for x in (60, 420, 780, 1140))
+        for x in (-260, 330, 920):
+            s += r(x, 400, 520, 620, G("#1f2358", "#6a5ac0") if dem else G("#7cc9ff", "#fff1c9"), 60, 14)
+            s += f_(f"M{x + 14},960 V800 Q{x + 130},700 {x + 260},790 Q{x + 400},720 {x + 506},810 V960 Q{x + 500},1008 {x + 440},1008 H{x + 70} Q{x + 18},1006 {x + 14},960Z", "#3a3a78" if dem else "#6fbf7a")
+            s += (e(x + 400, 520, 40, 40, "#ffefad", 0) + "".join(e(x + q, 470 + q * .5 % 170, 4, 4, "#fff", 0) for q in (60, 130, 210, 300, 350))) if dem else may(x + 330, 540, .8)
+            s += p(f"M{x + 10},400 h96 Q{x + 70},700 {x + 110},1018 H{x + 10}Z", G("#ff9fb0", "#d9527a"), 8) + p(f"M{x + 510},400 h-96 Q{x + 450},700 {x + 410},1018 H{x + 510}Z", G("#ff9fb0", "#d9527a"), 8)
+        s += r(-300, 1060, 1700, 1340, G(B.dam(a, .12), B.dam(b, .2)), 0) + l("M-300,1100 H1400", 8, B.nhat(a, .4))
+        return s + "".join(_ghe(x, 1350, 1.35, GHE) for x in (-90, 325, 755, 1170))
+    return ve
+
+
+def mau_ghe(bo) -> tuple:
+    d = bang_mau(bo["so"]) if bo and "so" in bo else {}
+    return tuple(d.get(h[1:], h) for h in GHE)
+
+
+def _truoc_xe(t, ghe=GHE):
+    """Hàng ghế phía trước, che chân người ngồi sau."""
+    return "".join(g(r(-215, -190, 430, 900, G(*ghe), 90, 11) + r(-150, -250, 300, 170, G(*ghe), 70, 11) + r(-150, -250, 300, 92, G("#ffffff", "#dfe4f5"), 46, 9) + l("M-150,40 Q0,70 150,40", 7, B.dam(ghe[1], .3), .6), x, 1640 + 3 * sin(t * 9 + x), 1) for x in (60, 1020))
+
+
+def _den_duong(t, ghe=GHE):
+    """Đèn đường, cột cây trôi ngược qua cửa sổ: xe đang chạy."""
+    s = ""
+    for x in (-246, 344, 934):
+        for i in range(2):
+            u = (t * .9 + i * .5 + x * .0007) % 1
+            s += e(x + 492 * (1 - u), 640 + 30 * i, 60, 14, "#ffe9a0", 0, o=round(.75 * sin(pi * u), 2))
+    return s
+
+
 # --- thế giới nhỏ ------------------------------------------------------------------------
 
 def nen_lau_dai(m, ten):
@@ -176,10 +241,12 @@ def nen_hanh_tinh(m, ten):
     return s + (bien_go(ten) if ten else "")
 
 
-V.NEN.update({"phong_ngu_sang": (nen_phong_ngu_sang, "phòng ngủ buổi sáng, lúc thức dậy"), "ca_phe": (nen_ca_phe, "quán cà phê"), "sieu_thi": (nen_sieu_thi, "siêu thị, kệ hàng"), "gym": (nen_gym, "phòng tập gym"), "lop_hoc": (nen_lop_hoc, "lớp học"), "cua_hang": (nen_cua_hang, "cửa hàng nhỏ, hợp cảnh bán hàng"),
+V.NEN.update({"xe_khach": (_xe_doc(True), "TRONG xe khách ban đêm, nhìn dọc lối đi hai hàng ghế"), "ghe_xe": (_xe_ngang(True), "TRONG xe khách ban đêm, ngồi ghế cạnh cửa sổ"), "xe_khach_ngay": (_xe_doc(False), "TRONG xe khách, xe buýt ban ngày, nhìn dọc lối đi"), "ghe_xe_ngay": (_xe_ngang(False), "TRONG xe khách, xe buýt ban ngày, ngồi ghế cạnh cửa sổ"),
+              "phong_ngu_sang": (nen_phong_ngu_sang, "phòng ngủ buổi sáng, lúc thức dậy"), "ca_phe": (nen_ca_phe, "quán cà phê"), "sieu_thi": (nen_sieu_thi, "siêu thị, kệ hàng"), "gym": (nen_gym, "phòng tập gym"), "lop_hoc": (nen_lop_hoc, "lớp học"), "cua_hang": (nen_cua_hang, "cửa hàng nhỏ, hợp cảnh bán hàng"),
               "cong_vien": (nen_cong_vien, "công viên có hồ và ghế đá"), "bien": (nen_bien, "bãi biển"), "san_thuong": (nen_san_thuong, "sân thượng phơi đồ, nhìn ra thành phố"), "tram_xe": (nen_tram_xe, "trạm chờ xe buýt"),
               "lau_dai": (nen_lau_dai, "vương quốc có lâu đài, đổi được màu"), "nha_may": (nen_nha_may, "nhà máy, phòng máy có ống và bánh răng, đổi được màu"), "hanh_tinh": (nen_hanh_tinh, "hành tinh lạ ngoài vũ trụ, đổi được màu")})
-V.TRONG_NHA |= {"phong_ngu_sang", "ca_phe", "sieu_thi", "gym", "lop_hoc", "cua_hang"}
+XE = {"xe_khach", "ghe_xe", "xe_khach_ngay", "ghe_xe_ngay"}
+V.TRONG_NHA |= {*XE, "phong_ngu_sang", "ca_phe", "sieu_thi", "gym", "lop_hoc", "cua_hang"}
 NGOAI = {"cong_vien", "bien", "san_thuong", "tram_xe"}
 DOI_THUONG = V.TRONG_NHA | NGOAI                       # nơi người chính sống, không có bảng tên
 THE_GIOI = ("hem", "hang", "rung", "lau_dai", "nha_may", "hanh_tinh", "vuon", "pho", "dem", "san_khau")
@@ -253,6 +320,37 @@ def _gan(cu: list, khoa: str, n: int) -> list:
     return [x for q in cu[-n:] for x in (q.get(khoa) if isinstance(q.get(khoa), list) else [q.get(khoa)]) if x]
 
 
+# --- nơi được gọi tên trong lời ---------------------------------------------------------------
+
+NOI = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (
+    ("xe khách|xe giường nằm|xe đò|cabin|trên xe|lên xe|trong xe|đi xe đêm|chuyến xe|xe đường dài|bác tài|ghế xe", "xe_khach"), ("bãi biển|đi biển|ra biển|tắm biển|bờ biển", "bien"), ("công viên|chạy bộ|dắt chó", "cong_vien"),
+    ("siêu thị|đi chợ", "sieu_thi"), ("quán cà phê|đi cà phê|quán nước|quán trà", "ca_phe"), ("phòng tập|phòng gym|tập gym|đi gym|nâng tạ", "gym"),
+    ("lớp học|đi học|tới lớp|đến lớp|cô giáo|thầy giáo|trên lớp|tới trường|đến trường", "lop_hoc"), ("văn phòng|công ty|đi họp|cuộc họp|phòng họp|sếp|đồng nghiệp|công sở|đi làm", "van_phong"),
+    ("nhà bếp|vào bếp|trong bếp|gian bếp|nấu ăn|nấu cơm|rửa bát|rửa chén|cái chảo|cái nồi|bếp ga|nồi cơm", "bep"), ("phòng tắm|nhà tắm|đi tắm|tắm xong|gội đầu|đánh răng|rửa mặt|soi gương|bồn cầu|nhà vệ sinh|toa lét", "phong_tam"),
+    ("sáng ra|thức dậy|tỉnh dậy|ngủ dậy|sáng dậy|tủ đồ|tủ quần áo", "phong_ngu_sang"), ("phòng ngủ|trên giường|đi ngủ|nửa đêm|ba giờ sáng", "phong_ngu"), ("phòng khách|sofa|xem phim|ti vi|tivi", "phong_khach"),
+    ("trạm xe|bến xe|chờ xe|đón xe", "tram_xe"), ("sân thượng|phơi đồ|phơi quần áo|dây phơi", "san_thuong"), ("ngoài đường|ra đường|kẹt xe|vỉa hè|xuống phố|đèn đỏ|ngoài phố", "pho"))]
+
+
+def noi_trong(cau: str) -> str:
+    """Nơi mà câu này gọi tên, trống nếu không có."""
+    c = cau.lower()
+    return next((n for mau, n in NOI if mau.search(c)), "")
+
+
+def goc_chuyen(loi: list) -> str:
+    """Nơi xảy ra cả câu chuyện: nơi được gọi tên sớm nhất trong nửa đầu, hoặc nhiều lần nhất."""
+    dem: dict = {}
+    for i, c in enumerate(loi):
+        if n := noi_trong(c):
+            dem[n] = dem.get(n, 0) + (3 if i < 3 else 1)
+    return max(dem, key=lambda k: dem[k]) if dem else ""
+
+
+def goc_nhin(n: str, i: int, toi: bool = True) -> str:
+    """Trong xe thì đổi góc nhìn theo cảnh, và chọn ngày hay đêm."""
+    return ("xe_khach", "ghe_xe")[i % 2] + ("" if toi else "_ngay") if n in XE else n
+
+
 def bo_moi(cu: list, R_=random) -> dict:
     """Bộ của video mới: nơi ở và nơi kết khác các video gần đây."""
     def boc(ds, khoa, n):
@@ -274,7 +372,10 @@ def dan_ai(cu: list, bo: dict) -> str:
     """Lời dặn AI chọn nơi chốn khác các video gần đây."""
     ten = lambda ds: ", ".join(dict.fromkeys(ds))   # noqa: E731
     tg, dt = _gan(cu, "the_gioi", 3), _gan(cu, "doi_thuong", 2)
-    s = f'\nMỗi video phải ở những nơi khác nhau. Nếu lời kể không nói rõ nơi nào thì nơi đời thường lần này là "{bo["nha"]}".'
+    if bo.get("goc"):
+        s = f'\nCâu chuyện này xảy ra ở "{bo["goc"]}": mọi cảnh đời thường trước phần kết ở đúng nơi đó, trừ câu gọi tên nơi khác. Cho người ở đó làm việc khác nhau, đừng đứng yên.'
+    else:
+        s = f'\nMỗi video phải ở những nơi khác nhau. Nếu lời kể không nói rõ nơi nào thì nơi đời thường lần này là "{bo["nha"]}".'
     if dt:
         s += f" Vừa dùng ở video trước, tránh nếu lời kể không bắt buộc: {ten(dt)}."
     if tg:
@@ -315,3 +416,7 @@ def ghi_nho(kich: dict) -> dict:
     tg = [c for c in canh if c.get("bien") or c["nen"] in ("hang", "rung")]
     return {"so": kich["bo"]["so"], "ket": kich["bo"]["ket"], "doi_thuong": sorted({c["nen"] for c in canh if c not in tg}), "the_gioi": sorted({c["nen"] for c in tg}),
             "mau_tg": sorted({f'{c["nen"]}|{c.get("mau") or ""}' for c in tg if c["nen"] in DOI_MAU}), "ten": next((c["bien"] for c in tg if c.get("bien")), "")}
+
+
+V.TRUOC.update({"ghe_xe": _truoc_xe, "ghe_xe_ngay": _truoc_xe})
+V.SAU.update({"ghe_xe": _den_duong})

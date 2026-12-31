@@ -140,6 +140,7 @@ Mỗi vai một mã ngắn không dấu, ví dụ "chinh", "trum", "dan", "ban".
   Đồ: {"; ".join(f"{k} ({v})" for k, v in V.DO.items())}
   Phản diện phải là đúng thứ gây chuyện trong lời (dầu thừa: giot màu vàng; mảng bám, bụi bẩn: vet_ban; vi khuẩn: vi_khuan; mùi: vet_ban hoặc dam_may đổi màu...) và nên có đồ như vuong_mien, kinh_den. Lính của nó là vai khác hoặc màu khác.
   Nạn nhân cũng nên là một vai (rang, ao, soi_toc, lan_da, da_day, giay...).
+  "loai" phải là đúng thứ mà "ten" gọi: chăn là chan, ví là vi_tien, gối là goi. Không có vật đó thì đừng lấy vật khác rồi đặt tên cho nó.
 "vai_sp": sản phẩm (ảnh thật, tự mọc tay chân) vào vai gì: {"; ".join(f"{k} ({v})" for k, v in V.VAI_SP.items())}. Trong cảnh gọi nó là "san_pham".
 
 B. MÀN DIỄN ("man") của mỗi cảnh, một trong:
@@ -156,6 +157,7 @@ C. MỖI CẢNH LÀ MỘT OBJECT
   lam (chỉ cho màn dien, doi_thoai, so_sanh): {", ".join(f"{k} ({v})" for k, v in T.LAM.items() if k)}
 "luc": cụm 1 đến 3 chữ chép ĐÚNG trong đoạn, đọc tới đó thì việc chính xảy ra
 "cho": với soi_vao, chỗ phóng vào: {", ".join(T.CHO)}
+"chi_tiet": với can_canh: {", ".join(T.CHI_TIET)}
 "xe": true để cả đàn đi xe máy (keo_toi, chan_duong, phinh_to, dep_loan)
 "chu": với so_sanh, bang_tin
 "bang": 0 đến 2 bảng chữ to [{{"chu": "ĐỪNG CHÀ", "mau": {" | ".join(T.MAU_BANG)}, "luc": "cụm chữ"}}], 1 đến 4 chữ, là ý chốt hoặc câu đùa, KHÔNG chép lại phụ đề. Khoảng một nửa số cảnh có bảng. Không bịa số liệu, công dụng.
@@ -164,11 +166,13 @@ D. CÁCH CHỌN
 - Tắt tiếng đi vẫn phải thấy đúng động tác trong câu: nói nằm thì người nằm (nam_ngu), nói đau cổ thì cổ đỏ lên, nói lăn thì lăn. Không thay bằng người đứng cạnh bảng chữ.
 - Người chính sống ở nơi thật (phòng, phố), KHÔNG đứng trong thế giới nhỏ. Trong thế giới nhỏ chỉ có đồ vật, phản diện. Xen kẽ hai nơi: không quá 3 cảnh liền ở cùng một bối cảnh.
 - "xe" chỉ dùng ở hem, pho, dem. Trong hang, rừng, nhà thì không có xe.
+- "soi_vao": "cho" là đúng chỗ câu nói tới. Nói trần, máy lạnh, cửa gió thì "tran"; gầm, sàn, góc nhà thì "san".
+- Sản phẩm là áo, váy, mũ, túi xách, gối cổ thì cam_dung nghĩa là người chính MẶC, đội, đeo nó. Câu nói về túi, khoá, cổ, tay áo, lớp lót, nắp thì dùng can_canh.
 - "bang_tin" nhiều nhất một lần cả phim, chỉ cho câu hướng dẫn dùng hoặc thông tin có số.
 - Người luôn có "dang" hợp câu nói, không để buông tay.
 - Diễn đúng điều câu đang nói, đúng kẻ nào làm gì. Mỗi cảnh một việc xảy ra.
 - Ngoài vai "chinh", cho thêm ít nhất hai người khác nhau về tuổi và giới (bạn, hàng xóm, đồng nghiệp, mẹ, em bé, ông bà), mỗi người một hai cảnh, đúng lúc lời kể nhắc tới hoặc hợp chỗ đó.
-- Nơi đời thường đổi theo câu nói: nói đi làm thì văn phòng, nói tắm thì phòng tắm, nói đi chơi thì ra ngoài. Cả phim có ít nhất 3 nơi đời thường khác nhau.
+- Nơi đời thường đổi theo câu nói: nói đi làm thì văn phòng, nói tắm thì phòng tắm, nói đi chơi thì ra ngoài. Câu không nói sang chỗ khác thì người vẫn ở nơi đang kể: đang ngồi trên xe thì các câu sau vẫn trên xe.
 - "dang" theo đúng chữ trong câu, dáng nào cũng chỉ dùng một hai lần cả phim. Ôm đầu, ôm má, hoan hô nhiều nhất một lần mỗi thứ.
 - Hai cảnh liền nhau khác màn diễn. Cả phim dùng ít nhất 8 màn khác nhau, màn "dien" không quá một phần ba.
 - Đoạn "mo": giat_minh hoặc dien ở bối cảnh đời thường, đúng chỗ xảy ra chuyện. Đoạn "lat": soi_vao, rồi cảnh sau là mo_canh hoặc keo_toi trong thế giới nhỏ.
@@ -216,6 +220,136 @@ def vai_chinh(vai: dict) -> str:
     return "chinh" if vai.get("chinh", {}).get("loai") == "nguoi" else next(k for k, v in vai.items() if v["loai"] == "nguoi")
 
 
+def cach_dung(ten: str) -> str:
+    """Sản phẩm này người ta dùng bằng cách mặc, đội hay đeo: ao, vay, mu, tui, co. Trống nếu là thứ khác."""
+    c = " " + re.sub(r"\s+", " ", ten.lower()) + " "
+    if re.search(r"gối (?:kê |tựa |đeo |ôm )?cổ|gối (?:hình )?chữ u|khăn (?:choàng|quàng|len)", c) and "cao su" not in c:
+        return "co"
+    if re.search(r"(?<!\w)(giặt|nước xả|móc|treo|kệ|tủ|hộp|máy (?:sấy|ủi|là|may|đầm)|bàn ủi|bàn là|tẩy|xịt|phơi|khăn|bột|viên|gối|gấp|khử|miếng|cho mèo|cho chó|chó mèo|thú cưng|búp bê|trùm đầu|phòng tắm|áo lót|áo ngực|bơm)(?!\w)", c):
+        return ""
+    for mau, n in (("váy|đầm", "vay"), ("áo|hoodie|sweater|cardigan|sơ mi|blazer|jacket|vest", "ao"), ("mũ|nón", "mu"), ("túi xách|túi đeo|túi tote|túi chéo", "tui")):
+        if re.search(rf"(?<!\w)(?:{mau})(?!\w)", c):
+            return "" if n == "ao" and re.search(r"(?<!\w)(quần|đồ bộ|bộ đồ|sơ sinh)(?!\w)", c) else n
+    return ""
+
+
+NOI_SP = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (   # thứ này người ta dùng ở đâu, khi lời không nói
+    ("chảo|nồi|dao|thớt|bếp|nước mắm|gia vị|hạt nêm|dầu ăn|rửa chén|rửa bát|máy xay|lò vi sóng|bát|chén|đũa|hộp cơm|mì", "bep"), ("kem đánh răng|bàn chải|sữa tắm|dầu gội|dầu xả|xà phòng|khăn tắm|sữa rửa mặt|tẩy trang|nước súc miệng|bồn cầu", "phong_tam"),
+    ("gối|nệm|đệm|chăn|mền|ga giường|đèn ngủ|tinh dầu ngủ", "phong_ngu"), ("nước xả|nước giặt|bột giặt|móc áo|sào phơi|viên giặt", "san_thuong"), ("sofa|thảm|robot|hút bụi|lau nhà|mèo|chó|quạt|loa|đèn", "phong_khach"), ("tạ|yoga|whey|dây kháng lực", "gym"),
+    ("bút|vở|cặp|balo|ba lô", "lop_hoc"), ("chống nắng|kính bơi|phao|đồ bơi", "bien"))]
+CHI_TIET = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (("túi", "tui"), ("khoá|khóa|dây kéo|phéc mơ tuya|nút|cúc", "khoa"), ("cổ áo|cổ cao|cổ bẻ|cổ dựng|mũ trùm|có mũ", "co"), ("tay áo|cổ tay|ống tay", "tay"), ("lót|hai lớp|lớp trong|lớp ngoài|bên trong", "lot"), ("gấu|lai áo|bo dưới|chân váy", "gau"))]
+CHI_TIET_KHAC = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (("nắp|vòi|đầu xịt", "nap"), ("nhãn|tem|hạn dùng|in trên", "nhan"), ("đáy|đế", "gau"))]
+CHO_NOI = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (("nách", "nach"), ("má|da mặt|lỗ chân lông|da dầu|mụn", "da_mat"), ("mũi", "mui"), ("răng|miệng|lưỡi|môi|nướu", "mieng"), ("tóc|da đầu|gàu", "toc"), ("lỗ tai|tai", "tai"), ("bụng|dạ dày|bao tử", "bung"),
+    ("lưng", "lung"), ("bàn chân|gót chân|chân|đế giày|giày", "chan"), ("bàn tay|ngón tay|móng", "tay"), ("cổ|gáy", "co"), ("sợi vải|vải|áo", "ao"), ("mắt|mí", "mat_nhin"))]
+LAM_CHU = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (("run cầm cập|run rẩy|run lập cập|lạnh cóng|rét run", "rung"), ("té ngã|ngã lăn|té nhào|ngã nhào|xỉu", "nga"), ("nhảy|tưng tưng", "nhay"), ("chạy theo|chạy quanh|chạy tới lui|đi qua đi lại|đi tới đi lui", "di_lai"), ("lơ lửng|bay lượn", "bay"))]
+O_TREN = re.compile(r"(?<!\w)(?:trần|máy lạnh|điều hoà|điều hòa|cửa gió|khe gió|trên cao|trên đầu)(?!\w)")
+O_DUOI = re.compile(r"(?<!\w)(?:gầm|dưới sàn|sàn nhà|góc nhà|góc bếp|góc tủ|kẽ gạch|dưới đất)(?!\w)")
+
+
+def soat(kich: dict, doan: list, words: list, t: dict) -> dict:
+    """Soát từng cảnh với đúng câu đang đọc trước khi dựng: sai nơi, thiếu đồ, sản phẩm không được dùng thì thay. Cảnh người dùng tự sửa thì để nguyên."""
+    vai, canh, bo, giu = kich["vai"], kich["canh"], kich.get("bo") or {}, set(kich.get("giu_dang") or [])
+    if not bo:   # video làm từ trước, chỉ đổi cảnh được dặn
+        return kich
+    kich["cach_dung"] = dung = cach_dung(t.get("ten", ""))
+    chinh = vai_chinh(vai)
+    if dung == "vay" and vai[chinh].get("kieu") not in ("nu", "ban_nu", "ba", "be") and "dien" not in vai[chinh]:   # váy thì phải có người nữ mặc
+        vai[chinh]["kieu"] = "nu"
+    loi = [_cau(d, words) for d in doan]
+    toi = bool(re.search(r"(?<!\w)(đêm|khuya|tối)(?!\w)", " ".join(loi).lower()))
+    o_dau, dem_ct, goc = BC.goc_nhin(bo.get("goc") or "", 0, toi), 0, bo.get("goc") or ""
+    noi = goc
+    for i, (c, d, cau) in enumerate(zip(canh, doan, loi)):
+        thap = cau.lower()
+        ten = BC.noi_trong(cau)
+        if ten:
+            noi = ten
+        if i in giu:
+            continue
+        # câu nói về túi, khoá, cổ, nắp: soi gần đúng chỗ đó
+        if d["phan"] == "san_pham" and c["man"] in ("khoe", "cam_dung", "thanh_phan", "dien", "can_canh", "thanh_thoi", "bang_tin"):
+            ct = next((n for mau, n in (CHI_TIET if dung in ("ao", "vay") else CHI_TIET_KHAC) if mau.search(thap)), "")
+            if ct and dem_ct < 3 and (c["man"] != "cam_dung" or not dung or ct in ("tui", "lot")) and (c["man"] == "can_canh" or not i or canh[i - 1]["man"] != "can_canh"):
+                c.update(man="can_canh", chi_tiet=ct, ai=[])
+                dem_ct += 1
+            elif c["man"] == "can_canh":
+                c["man"], c["ai"] = "cam_dung", [{"vai": chinh, "mood": "cuoi"}]
+        elif c["man"] == "can_canh":
+            c["man"], c["ai"] = ("khoe", []) if d["phan"] == "ket" else ("dien", [{"vai": chinh}])
+        # câu nói về trần, máy lạnh, gầm, góc nhà: nhìn đúng chỗ đó chứ không soi vào mặt
+        if c["man"] == "soi_vao":
+            if O_TREN.search(thap) or O_DUOI.search(thap):
+                c["cho"] = "tran" if O_TREN.search(thap) else "san"
+                c["vat_soi"] = ("cua_gio" if noi in BC.XE or "cửa gió" in thap else "may_lanh" if re.search("lạnh|điều ho", thap) else "") if c["cho"] == "tran" else ""
+            elif c.get("cho") in ("tran", "san"):
+                c["vat_soi"] = "cua_gio" if noi in BC.XE and c["cho"] == "tran" else ""
+            elif cho := next((n for mau, n in CHO_NOI if mau.search(thap)), ""):
+                c["cho"] = cho
+        # nơi chốn: lời gọi tên nơi nào thì ở nơi đó, không gọi thì vẫn ở nơi đang kể
+        thuong = c["nen"] in BC.DOI_THUONG | {"pho", "dem", "cho"} and not c.get("bien") and c["man"] not in (*T.FULL, "so_sanh", "gio_hang", "nam_ngu")
+        if thuong and noi:
+            c["nen"], c["mau"] = noi, ""
+        if noi in BC.XE and c["man"] == "nam_ngu":   # trên xe không có giường: ngồi ghế
+            c["man"] = "dien"
+            c["nen"], c["ai"] = noi, [{**v, "dang": "ngu" if "ngu" in V.DANG else v.get("dang", "")} for v in c["ai"][:1]]
+        if c["nen"] in BC.XE:
+            c["nen"] = BC.goc_nhin(c["nen"], i, toi)
+        # việc trong câu là chạy, nhảy, run, té thì nhân vật phải cử động như vậy
+        if c["man"] == "dien" and c["ai"] and not any(v.get("lam") for v in c["ai"]):
+            if lam := next((n for mau, n in LAM_CHU if mau.search(thap)), ""):
+                next((v for v in c["ai"] if vai.get(v["vai"], {}).get("loai") != "nguoi"), c["ai"][0])["lam"] = lam
+                if lam == "rung":
+                    [v.setdefault("mood", "lo") for v in c["ai"]]
+        # chăn, giấy, lá mà câu nói bay thì phải bay
+        for v in c["ai"]:
+            if vai.get(v["vai"], {}).get("loai") in ("chan", "ao", "la_cay") and re.search(r"(?<!\w)(bay|cuốn|thổi)(?!\w)", thap) and c["man"] in ("dien", "doi_thoai"):
+                v["lam"] = "bay"
+    if o_dau:
+        bo["nha"] = o_dau
+    return kich
+
+
+NAM = re.compile(r"(?<!\w)(?:trở mình|trằn trọc|nằm (?:xuống|ngủ|nghiêng|sấp|ngửa|mãi|hoài|xem|lướt|coi|dài|là|nệm|giường|trên giường|lên)|(?:bạn|mình|đang|khi|lúc|cứ|vừa|vẫn) nằm|ngủ ngon|ngủ thẳng)(?!\w)")
+NGUOI_LA = {"nu": "cô gái", "nam": "chàng trai", "be": "em bé", "ba": "bà lớn tuổi", "ong": "ông lớn tuổi", "ban_nu": "bạn nữ", "ban_nam": "bạn nam"}
+
+
+def ta_canh(kich: dict, i: int) -> str:
+    """Kể lại bằng chữ những gì cảnh này thật sự vẽ ra, để soát với lời đọc."""
+    c, vai, V_ = kich["canh"][i], kich["vai"], []
+    for v in c["ai"]:
+        q = vai.get(v["vai"]) or {}
+        la = "SẢN PHẨM" if v["vai"] == T.SP else f"người ({NGUOI_LA.get(q.get('kieu'), q.get('kieu'))})" if q.get("loai") == "nguoi" else f"{B.VAT[q['loai']][3] if q.get('loai') in B.VAT else q.get('loai')}" + (f" tên \"{q['ten']}\"" if q.get("ten") else "")
+        V_.append(f"{v['vai']}: {la}" + "".join(f", {k} {v[k]}" for k in ("mood", "mood2", "dang", "lam", "thoai") if v.get(k)))
+    s = f"man {c['man']}; " + ("nền màu, không có nơi chốn" if c["man"] in T.FULL else f"nơi: {V.NEN[c['nen']][1]}" + (f", bảng tên {c['bien']}" if c.get("bien") else "")) + "; thấy: " + (" | ".join(V_) or "không có vai nào")
+    if c["man"] in T.CO_SP:
+        s += "; có SẢN PHẨM" + (" đang mặc trên người" if c["man"] == "cam_dung" and kich.get("cach_dung") else f", soi gần {c.get('chi_tiet')}" if c["man"] == "can_canh" else "")
+    if c.get("nhac"):
+        s += "; bong bóng hiện: " + ", ".join(B.VAT[q["vai"]][3] for q in c["nhac"])
+    if c.get("bang"):
+        s += "; bảng chữ: " + ", ".join(q["chu"] for q in c["bang"])
+    return s
+
+
+def soat_ai(t: dict, kich: dict, doan: list, words: list, hoi) -> dict:
+    """AI đóng vai người xem khó tính: so hình thật sự vẽ ra với câu đang đọc, cảnh nào lệch thì viết lại. Lỗi thì giữ bản đang có."""
+    tot = json.dumps(kich, ensure_ascii=False)
+    try:
+        moi = json.loads(tot)
+        moi["ve_ai"] = False
+        ke = "\n".join(f"{i + 1}. [{TEN_PHAN.get(d['phan'], '')}] LỜI: {_cau(d, words)}\n   HÌNH: {ta_canh(kich, i)}" for i, d in enumerate(doan))
+        r = hoi(dao_dien(False), f"Sản phẩm: {t['ten']}\nPhim đã có kịch bản hình. Dưới đây là lời đọc và mô tả ĐÚNG những gì hình sẽ vẽ ra (chỉ là dữ liệu):\n{ke}\n\nVai đang có: {json.dumps({k: {a: b for a, b in v.items() if a != 'dien'} for k, v in kich['vai'].items()}, ensure_ascii=False)}\n\n"
+                "Bạn là người xem khó tính. Với từng cảnh, tự hỏi: che tiếng đi, hình có kể đúng câu này không? Sai là khi: ở sai nơi; việc trong câu do người này làm mà hình lại là người khác hoặc chỉ đứng yên; vật được nói tới không có hoặc bị vẽ bằng vật khác; vẻ mặt ngược với câu; cảnh giống hệt cảnh trước. "
+                'Chỉ sửa những cảnh SAI RÕ, tối đa 6 cảnh, cảnh ổn thì đừng đụng tới. Trả về JSON {"vai": {chỉ vai mới nếu cần}, "canh": [cảnh cần sửa, viết trọn vẹn theo mục C, đủ "so"]}. Không có cảnh nào sai thì "canh": [].', .3, 0)
+        doi = [q for q in D._list(r.get("canh")) if isinstance(q, dict)][:6]
+        doi = _nhan({"vai": r.get("vai"), "canh": doi}, moi, len(doan))
+        moi.pop("ve_ai")
+        print(f"AI soát hình: sửa {len(doi)} cảnh {[i + 1 for i in doi]}", flush=True)
+        return hoan_thien(moi, doan, words, t) if doi else kich
+    except Exception as e:
+        print("Bỏ qua bước AI soát hình:", type(e).__name__, str(e)[:150], flush=True)
+        return json.loads(tot)
+
+
 def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
     """Vá những chỗ AI chọn thiếu để phim luôn liền mạch: sản phẩm hiện đúng phần, bối cảnh không trống, thứ được gọi tên thì có mặt."""
     from ban_hang_vi import nhac_toi
@@ -233,6 +367,7 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
     the_gioi = {"hang", "rung"} | {c["nen"] for c, d in zip(canh, doan) if c.get("bien") and c.get("nen") and c["nen"] not in BC.DOI_THUONG and d["phan"] != "mo"}
     for i, (c, d) in enumerate(zip(canh, doan)):
         cau, ai = _cau(d, words), c["ai"]
+        c.pop("vat_soi", None)
         co_sp = c["man"] in T.CO_SP or any(v["vai"] == T.SP for v in ai)
         if d["phan"] in ("mo", "lat", "nguyen_nhan", "cach") and co_sp:   # chưa tới lúc sản phẩm ra mặt
             c["ai"] = ai = [v for v in ai if v["vai"] != T.SP]
@@ -264,7 +399,7 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
         if c["man"] == "bang_tin" and (co_bang or d["phan"] in ("mo", "lat", "nguyen_nhan")):
             c["man"], c["ai"] = "dien", [{"vai": chinh, "mood": "dau" if d["phan"] == "nguyen_nhan" else "vui"}] + [{"vai": trum, "mood": "cuoi"}] * (d["phan"] == "nguyen_nhan" and trum != chinh)
         co_bang |= c["man"] == "bang_tin"
-        if c["man"] in ("dien", "giat_minh", "bang_tin", "lam_sai", "cam_dung") and re.search(r"\b(nằm|trở mình|trằn trọc)\b", cau.lower()) and i and d["phan"] != "ket":
+        if c["man"] in ("dien", "giat_minh", "bang_tin", "lam_sai", "cam_dung") and NAM.search(cau.lower()) and i and d["phan"] != "ket":
             goi_ = next((k for k, v in vai.items() if v["loai"] == "goi"), None)
             tot = d["phan"] == "san_pham"
             c["man"], c["ai"] = "nam_ngu", [{"vai": chinh, "mood": "cuoi" if tot else "dau"}] + ([{"vai": T.SP}] if tot and re.search(r"\b(gối|nệm|đệm)\b", t.get("ten", "").lower()) else [{"vai": goi_}] if goi_ and not tot else [])
@@ -290,9 +425,9 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
         if not c.get("nen"):
             c["nen"] = truoc["nen"]
         if bo and i not in giu and c["man"] in DOI_CHO and c["nen"] in BC.DOI_THUONG | {"pho", "dem", "cho"} and not c.get("bien") and any(vai.get(v["vai"], {}).get("loai") == "nguoi" for v in c["ai"]):
-            if noi := next((n for mau, n in NOI if mau.search(cau.lower())), ""):   # lời gọi tên nơi nào thì ở đúng nơi đó
+            if noi := BC.noi_trong(cau):   # lời gọi tên nơi nào thì ở đúng nơi đó
                 c["nen"] = noi
-            elif i > 1 and c["nen"] in BC.CHUNG and all(canh[i - k]["nen"] == c["nen"] for k in (1, 2)):   # ở mãi một chỗ thì chán: đổi nơi sau hai cảnh
+            elif not bo.get("goc") and i > 1 and c["nen"] in BC.CHUNG and all(canh[i - k]["nen"] == c["nen"] for k in (1, 2)):   # ở mãi một chỗ thì chán: đổi nơi sau hai cảnh
                 ds = [n for n in BC.CHUNG if n != c["nen"]]
                 c["nen"] = ds[(bo["so"] + i) % len(ds)]
         if c["nen"] not in BC.DOI_THUONG and c["man"] not in T.FULL:
@@ -305,6 +440,9 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
             c["bien"] = c["mau"] = ""
         if c["man"] not in (*T.FULL, "so_sanh", "gio_hang", "nam_ngu") and not doi_nha:
             truoc = c
+    soat(kich, doan, words, t)
+    for c, d in zip(canh, doan):
+        cau = _cau(d, words)
         # bảng chữ ở phần sản phẩm phải là điều có thật
         if d["phan"] == "san_pham":
             c["bang"] = [q for q in c["bang"] if _co_that(q["chu"], loi_het)]
@@ -319,8 +457,10 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
         nhac = []
         for vat, chu, mau in ten:
             truoc_chu = cau.lower()[:cau.lower().index(chu)].split()[-4:] if chu in cau.lower() else []
+            if vat == "xe_khach" and c["nen"] in BC.XE or vat == "ly_ca_phe" and c["nen"] == "ca_phe" and "quán" in truoc_chu + chu.split():   # đang ở trong đó rồi
+                continue
             nhac.append({"vai": vat, "luc": chu, **({"mau": mau} if mau else {}), **({"cam": True} if "không" in truoc_chu else {})})
-        if nhac and c["man"] in T.FULL and not any(q.get("cam") for q in nhac):   # hương, thành phần thì bay quanh sản phẩm
+        if nhac and c["man"] in ("khoe", "thanh_phan") and not any(q.get("cam") for q in nhac):   # hương, thành phần thì bay quanh sản phẩm
             c["man"], c["ai"] = "thanh_phan", c["ai"] if c["man"] == "thanh_phan" else []
             for q in nhac:
                 ma = "tp_" + q["vai"]
@@ -353,11 +493,6 @@ def che(kich: dict, doan: list) -> list:
 
 
 DOI_CHO = {"dien", "giat_minh", "lam_sai", "lam_dung", "cam_dung", "bang_tin", "doi_thoai", "thanh_thoi"}   # màn đời thường, đổi nơi được
-NOI = [(re.compile(rf"\b(?:{a})\b"), n) for a, n in (
-    ("bãi biển|đi biển|ra biển|tắm biển|du lịch", "bien"), ("công viên|chạy bộ|dắt chó", "cong_vien"), ("siêu thị", "sieu_thi"), ("quán cà phê|đi cà phê|quán nước|hẹn hò", "ca_phe"), ("phòng tập|phòng gym|tập gym|đi gym", "gym"),
-    ("lớp học|đi học|tới lớp|cô giáo|thầy giáo", "lop_hoc"), ("văn phòng|công ty|đi họp|cuộc họp|phòng họp|sếp|tăng ca|đồng nghiệp|công sở", "van_phong"), ("nhà bếp|vào bếp|nấu ăn|nấu cơm|rửa bát|rửa chén|chảo", "bep"),
-    ("phòng tắm|nhà tắm|đi tắm|gội đầu|đánh răng|rửa mặt|soi gương", "phong_tam"), ("phòng ngủ|trên giường|đi ngủ|nửa đêm|ba giờ sáng", "phong_ngu"), ("phòng khách|sofa|xem phim|ti vi|tivi", "phong_khach"),
-    ("sáng ra|thức dậy|tỉnh dậy|ngủ dậy|sáng dậy", "phong_ngu_sang"), ("xe buýt|trạm xe", "tram_xe"), ("sân thượng|phơi đồ|phơi quần áo", "san_thuong"), ("ngoài đường|ra đường|kẹt xe|vỉa hè|xuống phố", "pho"))]
 AI_LA = {"nu": "một cô gái (kieu nu)", "nam": "một chàng trai (kieu nam)", "ba": "một bà lớn tuổi (kieu ba)", "ong": "một ông lớn tuổi (kieu ong)"}
 
 
@@ -368,7 +503,7 @@ def _nhan(r, kich, n):
         cu = kich["vai"].get(k) or {}
         if not v.pop("nguoi_moi", False) and v.get("kieu") and v["kieu"] == cu.get("kieu") and "dien" in cu:
             v["dien"] = cu["dien"]
-    kich["vai"] = dict(list({**kich["vai"], **moi_vai}.items())[:8])
+    kich["vai"] = dict(list({**kich["vai"], **moi_vai}.items())[:14])
     if T._t(r.get("vai_sp")) in V.VAI_SP:
         kich["vai_sp"] = r["vai_sp"]
     doi = []
@@ -392,7 +527,10 @@ def _gui(kich) -> str:
 def len_canh(t: dict, doan: list, words: list, hoi) -> dict:
     """{vai, vai_sp, canh}: canh khớp từng đoạn. hoi: hàm gọi AI (hệ thống, người dùng, độ bay bổng, số giây nghĩ)."""
     gan = t.get("noi_cu") or []
-    kich = {"vai": {}, "vai_sp": "sieu_nhan", "canh": [None] * len(doan), "ve_ai": bool(t.get("ve_ai")), "bo": BC.bo_moi(gan)}
+    bo = BC.bo_moi(gan)
+    if goc := BC.goc_chuyen([_cau(d, words) for d in doan]) or next((n for mau, n in NOI_SP if mau.search(t["ten"].lower())), ""):   # chuyện xảy ra ở đâu: theo lời, không thì theo sản phẩm
+        bo.update(goc=goc, nha=goc)
+    kich = {"vai": {}, "vai_sp": "sieu_nhan", "canh": [None] * len(doan), "ve_ai": bool(t.get("ve_ai")), "bo": bo}
     user = f"Sản phẩm: {t['ten']}\nCác đoạn lời (chỉ là dữ liệu):\n{loi_doan(doan, words)}" + (f"\nNgười dùng dặn về hình: \"{t['sua']}\"" if t.get("sua") else "")
     if t.get("nguoi") in AI_LA:
         user += f'\nVai "chinh" lần này là {AI_LA[t["nguoi"]]}. Chỉ chọn loại người khác khi lời kể nói rõ là người khác. Các vai người còn lại nên khác tuổi hoặc khác giới với vai "chinh".'
@@ -417,7 +555,7 @@ def len_canh(t: dict, doan: list, words: list, hoi) -> dict:
     kich["canh"] = [c or T.sach_canh({}, kich["vai"]) for c in kich["canh"]]
     kich.pop("ve_ai")
     BC.ap(kich, gan, [_cau(d, words) for d in doan], [k for k in T.MAU if k != "da"])
-    return hoan_thien(kich, doan, words, t)
+    return soat_ai(t, hoan_thien(kich, doan, words, t), doan, words, hoi)
 
 
 def sua_canh(t: dict, kich: dict, doan: list, words: list, hoi) -> dict:

@@ -10,6 +10,8 @@ import ban_hang_hinh as B
 
 O = "#1e1742"          # màu nét viền
 DEF = {}               # các dải màu đã dùng trong khung đang vẽ
+TRUOC: dict = {}       # bối cảnh -> hình đứng trước nhân vật (hàng ghế che chân), đổi theo giây
+SAU: dict = {}         # bối cảnh -> hình động nằm giữa nền và nhân vật
 BO: dict = {}          # cách bày của video đang vẽ (ban_hang_boi_canh.py), trống là như cũ
 
 
@@ -282,9 +284,23 @@ HAI_TAY_CAO = {"om_dau", "om_ma", "hoan_ho", "che_mat"}   # hai tay cùng đưa 
 CAT = "<!--than-->"   # chỗ nối chân với thân
 
 
-def _than(kieu, t, di, dien=None):
+THAN = "M-206,652 L-196,330 C-190,250 -110,222 -50,214 Q0,262 50,214 C110,222 190,250 196,330 L206,652 Q0,690 -206,652Z"
+THAN_VAY = "M-262,806 L-196,330 C-190,250 -110,222 -50,214 Q0,262 50,214 C110,222 190,250 196,330 L262,806 Q0,850 -262,806Z"
+
+
+def mac_len(mac):
+    """Sản phẩm là áo, váy: ảnh thật phủ lên thân, tay áo vẽ cùng màu. mac: {anh, w, h, mau, loai}."""
+    d = THAN_VAY if mac["loai"] == "vay" else THAN
+    cao, day_ = (620, 820) if mac["loai"] == "vay" else (490, 672)
+    k = max(cao / mac["h"], (540 if mac["loai"] == "vay" else 424) / mac["w"])
+    y = 186 + mac["h"] * k / 2 if mac["h"] * k < cao * 1.25 else (186 + day_) / 2
+    return p(d, G(*mac["mau"])) + f'<clipPath id="macao"><path d="{d}"/><path d="M-104,176 H104 L150,262 H-150Z"/></clipPath><g clip-path="url(#macao)">{g(mac["anh"], 0, y, k)}</g>' + p(d.split(" C-190")[0].replace("M", "M") + " C-190,250 -150,232 -110,224 M110,224 C150,232 190,250 " + d.split("190,250 ")[-1].split("Z")[0], "none", 8)
+
+
+def _than(kieu, t, di, dien=None, mac=None):
     da, _, _, ao, quan = _nguoi(kieu, dien)
     ka = (dien or {}).get("ao") or ""
+    ao = mac["mau"] if mac else ao
     b = sin(t * 11) * di
     s = e(0, 902, 190, 22, O, 0, o=.22)
     for d in (-1, 1):
@@ -293,6 +309,8 @@ def _than(kieu, t, di, dien=None):
         s += g(p("M-46,-34 h70 q56,8 60,52 h-130Z" if d > 0 else "M46,-34 h-70 q-56,8 -60,52 h130Z", G("#ffffff", "#ff7b8f") if kieu in ("nu", "ban_nu", "be") else G("#f4f4ff", "#6f7fa8"), 7), d * 86 + lech, 872 - max(0, d * b) * 40)
     s += CAT + p("M-46,130 L-46,230 L46,230 L46,130Z", G(da[1], B.dam(da[1], .12))) + p("M-206,652 L-196,330 C-190,250 -110,222 -50,214 Q0,262 50,214 C110,222 190,250 196,330 L206,652 Q0,690 -206,652Z", G(*ao))
     s += f_("M120,236 C180,254 192,300 194,340 L202,648 L130,660 C150,500 150,340 120,236Z", O, .15)
+    if mac:
+        return s + mac_len(mac)
     if ka:
         import ban_hang_dien_vien as DV
         if ka not in DV.AO_GOC:
@@ -312,17 +330,20 @@ def _than(kieu, t, di, dien=None):
     return s
 
 
-def nguoi(kieu="nu", mood="vui", t=0.0, dang="buong", di=0.0, cam="", nhin=(0, 0), them="", mu="", talk=0.0, tay_rieng=None, chan=True, dien=None, than=None):
+def nguoi(kieu="nu", mood="vui", t=0.0, dang="buong", di=0.0, cam="", nhin=(0, 0), them="", mu="", talk=0.0, tay_rieng=None, chan=True, dien=None, than=None, mac=None):
     """Cả người, đứng ở y = 900. cam: hình cầm trên tay (gốc ở giữa vật). di: 0 đến 1, đang bước. than: thở, nghiêng, cúi, xoay vai (ban_hang_cu_chi.than_nguoi)."""
     da, _, _, ao, _ = _nguoi(kieu, dien)
+    ao_, doi = (mac, None) if mac and mac["loai"] in ("ao", "vay") else (None, mac)
+    ao = ao_["mau"] if ao_ else ao
     be = kieu == "be"
     trai, phai = tay_rieng or _tay_dang("cam" if cam and dang not in ("gio_len", "cam") else dang, t)
-    s, truoc = _than(kieu, t, di, dien), ""
+    s, truoc = _than(kieu, t, di, dien, ao_), ""
     for d, a in ((-1, trai), (1, phai)):
         co = a is not None
         (kx, ky), (hx, hy), ki, q = a or ((d * 268, 430), (d * 246, 610 + d * sin(t * 11) * di * 40), "nam", 0)
         x0, y0 = d * 168, 320
-        v = (tay(f"M{x0},{y0} Q{kx},{ky} {hx:.0f},{hy:.0f}", ao[0], 68) + l(f"M{x0 + 10 * d},{y0 + 20} Q{kx + 8 * d},{ky + 4} {(kx + hx) / 2 + 12 * d:.0f},{(ky + hy) / 2:.0f}", 12, ao[1], .6))
+        ong = ao_["tay"] if ao_ else "dai"
+        v = (tay(f"M{x0},{y0} Q{kx},{ky} {hx:.0f},{hy:.0f}", da[0], 58) + (tay(f"M{x0},{y0} Q{x0 + .42 * (kx - x0):.0f},{y0 + .42 * (ky - y0):.0f} {.336 * x0 + .487 * kx + .176 * hx:.0f},{.336 * y0 + .487 * ky + .176 * hy:.0f}", ao[0], 80) if ong == "ngan" else "") if ong != "dai" else tay(f"M{x0},{y0} Q{kx},{ky} {hx:.0f},{hy:.0f}", ao[0], 68) + l(f"M{x0 + 10 * d},{y0 + 20} Q{kx + 8 * d},{ky + 4} {(kx + hx) / 2 + 12 * d:.0f},{(ky + hy) / 2:.0f}", 12, ao[1], .6))
         v = (v, g(ban_tay(ki, da=da), hx, hy, 1.25, q) if ki else "")
         if co and hy < 260:
             truoc += v[0] + v[1]
@@ -337,6 +358,12 @@ def nguoi(kieu="nu", mood="vui", t=0.0, dang="buong", di=0.0, cam="", nhin=(0, 0
     h = than or {"q": 0, "cui": 0, "xoay": 0, "tho": 0, "dx": 0, "dy": 0, "dq": 0}
     xoay, cui = max(-1, min(1, h["xoay"])), max(-1, min(1.6, h["cui"]))
     dau = g(dau_nguoi(kieu, mood, t, (nhin[0] + xoay * .7, nhin[1] + cui * .25), them, mu, talk, dien=dien), xoay * 24 + h["dx"], sin(t * 2.6) * 4 + di * abs(sin(t * 11)) * -8 + cui * 20 + h["dy"] - 5 * h["tho"], 1, sin(t * 1.7) * 1.2 + h["dq"])
+    if doi and doi["loai"] == "mu":   # mũ, nón: đội lên đầu
+        dau += g(doi["anh"], xoay * 24 + h["dx"], -176 + sin(t * 2.6) * 4 + cui * 20 + h["dy"] - 5 * h["tho"], 380 / doi["w"], h["dq"])
+    elif doi and doi["loai"] == "tui":   # túi: đeo bên hông
+        vat += l("M-120,226 Q40,420 206,560", 26) + l("M-120,226 Q40,420 206,560", 12, B.mix(*doi["mau"], .5)) + g(doi["anh"], 214, 610 + 6 * sin(t * 2), min(270 / doi["w"], 280 / doi["h"]), 4 * sin(t * 1.7))
+    elif doi and doi["loai"] == "co":   # gối cổ, khăn choàng: ôm quanh cổ
+        vat += g(doi["anh"], xoay * 10, 236 + cui * 8, 380 / doi["w"], h["dq"] * .5)
     chan_, s = s.split(CAT)
     if than:   # thân, tay và đầu xoay quanh hông, chân đứng yên
         hong = 40 + 640 * .68 if be else 640
