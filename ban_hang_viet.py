@@ -17,8 +17,9 @@ from pathlib import Path
 
 import ban_hang_dung as D
 import ban_hang_hinh as B
+import ban_hang_kich as K
 
-PHAN = {"mo": "Mở đầu", "lat": "Gỡ lỗi", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Sản phẩm"}
+PHAN = {"mo": "Mở đầu", "lat": "Gỡ lỗi", "nguyen_nhan": "Nguyên nhân", "cach": "Cách xử lý", "san_pham": "Sản phẩm", "ket": "Kết vui"}   # "ket" chỉ có ở kiểu truyện hài
 IT, NHIEU = 105, 148          # số chữ của lời cho khoảng 40 giây
 LUU_Y = {"suc_khoe": "Hình minh hoạ · Không thay thế tư vấn y tế", "": "Hình minh hoạ"}
 
@@ -101,11 +102,12 @@ def sach_dong(data) -> list:
             continue
         out.append({"phan": x.get("phan") if x.get("phan") in PHAN else (out[-1]["phan"] if out else "mo"), "cau": cau, "cam_xuc": x.get("cam_xuc") if x.get("cam_xuc") in ("normal", "shock", "sad", "angry") else "normal"})
     # sản phẩm chỉ ở cuối: câu nào đứng sau câu sản phẩm đầu tiên cũng thuộc phần đó
-    k = next((i for i, x in enumerate(out) if x["phan"] == "san_pham"), None)
-    for x in out[k:] if k is not None else []:
-        x["phan"] = "san_pham"
+    k, ket = next((i for i, x in enumerate(out) if x["phan"] == "san_pham"), None), False
+    for x in out[k:] if k is not None else []:   # truyện hài thì còn phần kết sau sản phẩm
+        ket = x["phan"] == "ket" or ket
+        x["phan"] = "ket" if ket else "san_pham"
     if out and k is None:
-        for x in out[-2:] if len(out) > 3 else out[-1:]:
+        for x in (out[-2:] if len(out) > 3 else out[-1:]):
             x["phan"] = "san_pham"
     return out[:24]
 
@@ -118,17 +120,19 @@ def thong_tin(t: dict) -> str:
 def viet(t: dict) -> dict:
     """Viết lời mới cho sản phẩm. t: ten, thong_tin, dan, cu (tiêu đề các lời đã viết, để khác đi), mau (cách làm học từ video khác, xem hoc_tiktok.py)."""
     user = thong_tin(t) + (f"\nLời cũ mở đầu bằng: \"{t['cu']}\". Lần này chọn góc khác hẳn." if t.get("cu") else "") + (t.get("mau") or "") + "\nViết lời đọc."
-    data = _ask(VIET, user, 0.95, 150)
+    truyen = t.get("kieu") == K.KIEU
+    cach_viet, it, nhieu, giua = (K.VIET, K.IT, K.NHIEU, "120 đến 150") if truyen else (VIET, IT, NHIEU, "115 đến 140")
+    data = _ask(cach_viet, user, 0.95, 220 if truyen else 150)
     dong = sach_dong(data)
     for _ in range(2):
-        n, thieu = dem(dong), [PHAN[k] for k in PHAN if k not in {x["phan"] for x in dong}]
+        n, thieu = dem(dong), [PHAN[k] for k in PHAN if k not in {x["phan"] for x in dong} and (truyen or k != "ket")]
         if not co_ten(t, dong):
             thieu.append(f"tên sản phẩm \"{t['ten']}\" trong phần san_pham")
-        if IT <= n <= NHIEU and not thieu:
+        if it <= n <= nhieu and not thieu:
             break
-        loi = (f"Lời đang có {n} chữ, cần 115 đến 140 chữ: " + ("viết thêm chi tiết cụ thể." if n < IT else "cắt bớt.") if not IT <= n <= NHIEU else "") + (f" Thiếu: {', '.join(thieu)}." if thieu else "")
-        moi = _ask(VIET, user + f"\nBản trước:\n{json.dumps(dong, ensure_ascii=False)}\n{loi} Sửa lại và trả về trọn bản mới.", 0.7)
-        if (d := sach_dong(moi)) and (abs(dem(d) - 127) < abs(n - 127) or thieu):
+        loi = (f"Lời đang có {n} chữ, cần {giua} chữ: " + ("viết thêm chi tiết cụ thể." if n < it else "cắt bớt.") if not it <= n <= nhieu else "") + (f" Thiếu: {', '.join(thieu)}." if thieu else "")
+        moi = _ask(cach_viet, user + f"\nBản trước:\n{json.dumps(dong, ensure_ascii=False)}\n{loi} Sửa lại và trả về trọn bản mới.", 0.7)
+        if (d := sach_dong(moi)) and (abs(dem(d) - (it + nhieu) // 2) < abs(n - (it + nhieu) // 2) or thieu):
             dong, data = d, {**data, **{k: moi[k] for k in ("tieu_de", "suc_khoe") if k in moi}}
     if len(dong) < 4:
         raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
@@ -138,7 +142,7 @@ def viet(t: dict) -> dict:
 
 def soat(t: dict, dong: list) -> tuple:
     try:
-        r = _ask(SOAT, thong_tin(t) + "\nLời cần soát:\n" + json.dumps(dong, ensure_ascii=False), 0.2)
+        r = _ask(SOAT + (K.SOAT_THEM if any(x["phan"] == "ket" for x in dong) else ""), thong_tin(t) + "\nLời cần soát:\n" + json.dumps(dong, ensure_ascii=False), 0.2)
         moi = sach_dong(r)
         if len(moi) == len(dong) and (co_ten(t, moi) or not co_ten(t, dong)) and [x["phan"] for x in moi] == [x["phan"] for x in dong]:
             return moi, [str(x)[:160] for x in D._list(r.get("da_sua"))][:3] if moi != dong else []
@@ -149,7 +153,7 @@ def soat(t: dict, dong: list) -> tuple:
 
 def sua(t: dict) -> dict:
     """Sửa lời theo yêu cầu của người dùng."""
-    r = _ask(VIET, thong_tin(t) + "\nLời hiện tại:\n" + json.dumps(t["dong"], ensure_ascii=False)
+    r = _ask(K.VIET if any(x["phan"] == "ket" for x in t["dong"]) else VIET, thong_tin(t) + "\nLời hiện tại:\n" + json.dumps(t["dong"], ensure_ascii=False)
              + f"\nNgười dùng muốn sửa: {t['yeu_cau']}\nChỉ sửa đúng điều được yêu cầu, câu khác giữ nguyên từng chữ, rồi trả về trọn bản mới theo đúng cấu trúc JSON. Yêu cầu về độ dài của người dùng được ưu tiên hơn quy tắc.", 0.5)
     dong = sach_dong(r)
     if len(dong) < 3:
@@ -239,7 +243,7 @@ def chia_doan(words: list, dong: list) -> list:
         for m in manh:
             n = max(1, round(dai(m) / 2.8)) if dai(m) > 3.9 else 1
             moc = [m[0] + round((m[1] - m[0]) * q / n) for q in range(n + 1)]
-            doan += [{"tu": moc[q], "den": moc[q + 1], "sp": x["phan"] == "san_pham"} for q in range(n) if moc[q + 1] > moc[q]]
+            doan += [{"tu": moc[q], "den": moc[q + 1], "sp": x["phan"] == "san_pham", "phan": x["phan"]} for q in range(n) if moc[q + 1] > moc[q]]
     gon = []
     for d in doan:  # câu cụt dưới 0,8 giây thì đi chung cảnh với câu trước
         if gon and gon[-1]["sp"] == d["sp"] and words[d["den"] - 1]["end"] - words[d["tu"]]["start"] < .8:
@@ -784,7 +788,8 @@ def lam(viec: dict) -> dict:
     nha, t0 = Path(viec["thu_muc"]), time.time()
     lam_viec = Path(os.environ.get("TMPDIR") or "/tmp", f"ban-hang-{os.getpid()}")
     lam_viec.mkdir(parents=True, exist_ok=True)
-    dong = [dict(x) for x in viec["dong"]]
+    truyen = viec.get("kieu") == K.KIEU
+    dong = [dict(x) if truyen or x["phan"] != "ket" else {**x, "phan": "san_pham"} for x in viec["dong"]]
     do = None
     if log := os.environ.get("NHAT_KY"):
         do = tien_do.Follow(log, tien_do.Meter({"shots": [{"text": hien(x["cau"])} for x in dong]}, "ban-hang", "ban-hang", Path(local_run.ASSETS, tien_do.RATES)))
@@ -798,28 +803,44 @@ def lam(viec: dict) -> dict:
         dau_van = hashlib.sha1(json.dumps([[d["sp"], *(w["text"] for w in words[d["tu"]:d["den"]])] for d in doan], ensure_ascii=False).encode()).hexdigest()
         cu = json.loads((nha / "canh.json").read_text(encoding="utf-8")) if (nha / "canh.json").exists() else {}
         print("TIENDO đang chọn hình cho từng câu", flush=True)
-        if viec.get("sua") and cu.get("dau_van") == dau_van:
+        hop = cu.get("dau_van") == dau_van and cu.get("kieu", "") == (K.KIEU if truyen else "")   # cảnh đã chọn lần trước còn dùng được
+        kich = {}
+        if truyen:
+            if viec.get("sua") and hop:
+                kich = K.sua_canh(viec, cu["kich"], doan, words, _ask)
+            else:
+                kich = cu["kich"] if viec.get("giu_canh") and hop else K.len_canh(viec, doan, words, _ask)
+            canh, ve = kich["canh"], ve_them({k: v["mo_ta"] for k, v in kich["vai"].items() if v["loai"] == "ve"}, Path(local_run.ASSETS, "ban_hang_vat"))
+        elif viec.get("sua") and hop:
             canh, ve = sua_canh(viec, cu["canh"], doan, words), cu.get("ve") or {}
-        elif viec.get("giu_canh") and cu.get("dau_van") == dau_van:
+        elif viec.get("giu_canh") and hop:
             canh, ve = cu["canh"], cu.get("ve") or {}
         else:
             canh, can = len_canh(viec, doan, words)
             ve = ve_them(can, Path(local_run.ASSETS, "ban_hang_vat"))
         ve = {k: v for k, v in ve.items() if Path(v).exists()}
-        for c in canh:  # vật vẽ không được thì bỏ khỏi cảnh
+        for c in canh if not truyen else ():  # vật vẽ không được thì bỏ khỏi cảnh
             c["hinh"] = [v for v in c.get("hinh") or [] if v["loai"] != "ve" or v["ten"] in ve]
             if any(q["hinh"]["loai"] == "ve" and q["hinh"]["ten"] not in ve for q in c.get("so_sanh") or []):
                 c.pop("so_sanh")
-        (nha / "canh.json").write_text(json.dumps({"dau_van": dau_van, "canh": canh, "ve": ve}, ensure_ascii=False), encoding="utf-8")
+        (nha / "canh.json").write_text(json.dumps({"dau_van": dau_van, "kieu": K.KIEU, "kich": kich} if truyen else {"dau_van": dau_van, "canh": canh, "ve": ve}, ensure_ascii=False), encoding="utf-8")
         canh = json.loads(json.dumps(canh))
-        xep_san_pham(canh, doan, len(viec["anh"]), viec.get("kieu") == "mem")
+        if not truyen:
+            xep_san_pham(canh, doan, len(viec["anh"]), viec.get("kieu") == "mem")
         for i, (c, d) in enumerate(zip(canh, doan)):
             c.update(tu=d["tu"], den=d["den"], tu_giay=0 if not i else max(0, words[d["tu"]]["start"] - .06))
         for i, c in enumerate(canh):
             c["den_giay"] = canh[i + 1]["tu_giay"] if i + 1 < len(canh) else dai
-        D.hoan_thien(canh)
+        if truyen:   # hình AI không vẽ được thì vai đó đổi thành một vật có sẵn
+            for k, c in enumerate([c for c in canh if c["man"] == "khoe"]):   # có nhiều ảnh sản phẩm thì mỗi cảnh khoe một ảnh
+                c["anh"] = k
+            kich = {**kich, "vai": {k: {**v, "ma": k} if k in ve else {"loai": "bui", **({"ten": v["ten"]} if v.get("ten") else {})} if v["loai"] == "ve" else v for k, v in kich["vai"].items()}}
+        else:
+            D.hoan_thien(canh)
         plan = {"canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
+        if truyen:
+            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec))
         moc = [c["den_giay"] * D.FPS for c in canh]
         print(f"TIENDO đang dựng hình 0/{len(canh)}", flush=True)
         noi = [0]

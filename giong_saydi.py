@@ -30,7 +30,7 @@ def bieu_cam(dong: list) -> dict:
     out[0] = "[surprise-oh]" if dong[0].get("cam_xuc") == "shock" else "[question-oh]"
     if len(dong) > 1:
         out[len(dong) - 1] = "[laughter]"
-    for the, dung in (("[sigh]", lambda x: x["phan"] == "lat"), ("[dissatisfaction-hnn]", lambda x: x.get("cam_xuc") == "angry")):
+    for the, dung in (("[sigh]", lambda x: x.get("cam_xuc") == "sad" if any(q["phan"] == "ket" for q in dong) else x["phan"] == "lat"), ("[dissatisfaction-hnn]", lambda x: x.get("cam_xuc") == "angry")):
         k = next((i for i, x in enumerate(dong) if dung(x) and not {i - 1, i, i + 1} & set(out)), None)
         if k is not None:
             out[k] = the

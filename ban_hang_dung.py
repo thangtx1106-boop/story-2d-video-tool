@@ -697,6 +697,9 @@ class Phim:
                 m[0].save(buf, "PNG")
                 self.logo = (m, "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode())
 
+    def chuan_bi(self):
+        self.khung(0)
+
     def su_kien(self) -> list:
         out = [e for c in self.canh for e in c.sk]
         return out + [(c.dau - .08, "vut") for c in self.canh[1:] if c.c["chuyen"] != "cat"] + [(c.dau, "pop") for c in self.canh[1:] if c.c["chuyen"] == "cat"]
@@ -786,8 +789,16 @@ def anh_khung(svg: str, rong: int = 0) -> bytes:
     return bytes(resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts=True, font_files=B.FONT_FILES, **({"width": rong} if rong else {})))
 
 
+def lam_phim(plan: dict):
+    """Bộ dựng hình hợp với kiểu của video."""
+    if plan.get("kieu") == "truyen":
+        from ban_hang_truyen import PhimTruyen
+        return PhimTruyen(plan)
+    return Phim(plan)
+
+
 def ve_doan(plan_file: str, a: int, b: int, out: str):
-    phim = Phim(json.loads(Path(plan_file).read_text(encoding="utf-8")))
+    phim = lam_phim(json.loads(Path(plan_file).read_text(encoding="utf-8")))
     mem = B.But.mem
     vao = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", str(FPS)] if mem else ["-f", "image2pipe", "-framerate", str(FPS), "-c:v", "png"]
     ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", *vao, "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
@@ -831,6 +842,29 @@ def tieng_dong(su_kien: list, dai: float, out: str, sr: int = 44100):
         if loai == "sai":
             t = truc(.34)
             return np.sign(np.sin(2 * pi * 150 * t)) * np.exp(-t * 6) * .16 * (t % .17 < .12)
+        if loai == "coi":   # còi xe máy, mỗi lần một nốt khác nhau
+            d, f = rng.choice([.12, .17, .24]), rng.choice([390, 430, 470, 520])
+            t = truc(d)
+            return np.convolve(np.sign(np.sin(2 * pi * f * t)) + np.sign(np.sin(2 * pi * f * 1.26 * t)), np.ones(12) / 12, "same") * np.minimum(1, np.minimum(t, d - t) * 90) * .1
+        if loai == "tuyt":   # còi cảnh sát
+            t = truc(.42)
+            return np.sin(2 * pi * (2350 * t + 3 * np.sin(2 * pi * 34 * t))) * np.minimum(1, np.minimum(t, .42 - t) * 60) * .2
+        if loai == "dong_co":
+            t = truc(1.7)
+            return np.convolve(np.sign(np.sin(2 * pi * (62 * t + 9 * t ** 2))) * (.6 + .4 * np.sin(2 * pi * 17 * t)), np.ones(40) / 40, "same") * np.sin(pi * t / 1.7) ** .6 * .2
+        if loai in ("do", "rao"):   # đồ đổ ầm xuống; bước chân lao xao
+            t = truc(.7 if loai == "do" else 1.2)
+            return np.convolve(rng.standard_normal(len(t)), np.ones(60 if loai == "do" else 24) / (60 if loai == "do" else 24), "same") * (np.exp(-t * 6) * (1 + np.sin(2 * pi * 13 * t)) * 2.2 if loai == "do" else np.maximum(0, np.sin(2 * pi * 7 * t)) ** 3 * np.sin(pi * t / 1.2) * .8)
+        if loai in ("chum", "phinh"):   # tụt xuống, phình lên
+            t = truc(.6)
+            f = 900 * np.exp(-t * 2.2) if loai == "chum" else 160 + 700 * t
+            return np.sin(2 * pi * np.cumsum(f) / sr) * np.exp(-t * 3 if loai == "chum" else -t * 1.2) * np.minimum(1, (.6 - t) * 20) * .3
+        if loai == "buoc":
+            t = truc(.07)
+            return np.sin(2 * pi * 170 * t) * np.exp(-t * 50) * .5
+        if loai == "rinh":   # rón rén: ba nốt trầm
+            t = truc(.9)
+            return sum(np.where(t > k * .24, np.sin(2 * pi * f * t) * np.exp(-np.maximum(0, t - k * .24) * 11), 0) for k, f in enumerate((196, 185, 175))) * .4
         t = truc(1.1)  # lung_linh
         return sum(np.where(t > k * .08, np.sin(2 * pi * f * t) * np.exp(-np.maximum(0, t - k * .08) * 6), 0) for k, f in enumerate((1047, 1319, 1568, 2093, 2637))) * .16
     truoc = -9
@@ -876,8 +910,8 @@ def dung(plan: dict, giong: str, nhac: str, out: str, workdir: str, tell=print):
     os.makedirs(workdir, exist_ok=True)
     pf = os.path.join(workdir, "plan.json")
     Path(pf).write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
-    phim, tong = Phim(plan), round(plan["dai"] * FPS)
-    phim.khung(0)
+    phim, tong = lam_phim(plan), round(plan["dai"] * FPS)
+    phim.chuan_bi()   # hỏng gì thì báo lỗi ngay, khỏi đợi các tiến trình vẽ
     tieng_dong(phim.su_kien(), plan["dai"], os.path.join(workdir, "dong.wav"))
     tron_tieng(giong, nhac, os.path.join(workdir, "dong.wav"), plan["dai"], os.path.join(workdir, "tieng.m4a"))
     so = min(int(os.environ.get("SONG_SONG") or 0) or os.cpu_count() or 1, 16, max(1, tong // 40))
