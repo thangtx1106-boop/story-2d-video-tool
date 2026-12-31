@@ -430,6 +430,8 @@ class BanHang:
 
     def nhan_loi(self, x: dict, r: dict):
         x.update(dong=r["dong"], tieu_de=r["tieu_de"], da_soat=r.get("da_soat") or [])
+        if r.get("chuyen"):    # nhớ các chuyện đã kể, để lần sau và sản phẩm sau kể chuyện khác
+            x["chuyen"] = [*(x.get("chuyen") or []), r["chuyen"]][-4:]
         if "suc_khoe" in r:    # lời viết mới từ đầu, không phải bản sửa
             x["suc_khoe"], x["hoc"] = r["suc_khoe"], r.get("hoc")
 
@@ -489,7 +491,7 @@ class BanHang:
 
     def viet(self, q: dict):
         i, x = self.viet_duoc(q)
-        self.chay(i, "viet", {"task": "ban_hang_viet", "kieu": x["kieu"], "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else ""}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
+        self.chay(i, "viet", {"task": "ban_hang_viet", "kieu": x["kieu"], "ten": x["ten"], "thong_tin": x["thong_tin"], "dan": x["dan"], "cu": hien(x["dong"][0]["cau"]) if x["dong"] else "", "da_dung": [q for _, v in sorted(self.sp.items(), key=lambda v: v[1]["luc"]) for q in v.get("chuyen") or []][-8:]}, self.nhan_loi, "Đã viết xong lời cho video bán hàng")
 
     def sua(self, q: dict):
         i, yc = str(q.get("id")), str(q.get("yeu_cau") or "").strip()[:1000]
