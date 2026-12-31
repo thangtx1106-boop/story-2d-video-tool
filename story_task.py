@@ -595,7 +595,7 @@ def main() -> int:
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
         local_run.use_store()
-        res = {"source": source, "video_words": video_words, "video_pick": video_pick, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete, "ban_hang_viet": ban_hang_viet.viet, "ban_hang_sua": ban_hang_viet.sua, "ban_hang_hoc": hoc_tiktok.viet, "ban_hang_nghe": ban_hang_viet.nghe, "ban_hang_link": doc_link.tu_link, "ban_hang_chup": doc_link.tu_anh_chup}[task["task"]](task)
+        res = {"source": source, "video_words": video_words, "video_pick": video_pick, "ideas": lambda t: from_source(t, ideas), "write": lambda t: from_source(t, write), "edit": edit, "post": post, "cover": cover, "remember": remember, "char": char, "bg": bg, "delete": delete, "ban_hang_viet": ban_hang_viet.viet, "ban_hang_nhieu": ban_hang_viet.viet_nhieu, "ban_hang_sua": ban_hang_viet.sua, "ban_hang_hoc": hoc_tiktok.viet, "ban_hang_nghe": ban_hang_viet.nghe, "ban_hang_link": doc_link.tu_link, "ban_hang_chup": doc_link.tu_anh_chup}[task["task"]](task)
     except app.LLMError as e:
         res = {"ok": False, "error": str(e)}
     except Exception as e:

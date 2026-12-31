@@ -53,6 +53,7 @@ MAN = {   # tên: (cần mấy vai trong "ai", lời giải thích cho AI)
     "nam_ngu": (1, "nhìn từ trên xuống giường: vai 1 (người) nằm, đầu gối lên vai 2 (cái gối, hoặc sản phẩm nếu nó là gối, nệm). mood dau, met, lo thì trằn trọc, chỗ đau (cho) đỏ lên; mood vui, cuoi thì ngủ ngon. BẮT BUỘC dùng khi câu nói về nằm, ngủ, trở mình"),
     "so_sanh": (2, "màn hình chia đôi: vai 1 bên trái (sai, đỏ), vai 2 bên phải (đúng, xanh); chu: hai cụm chữ của hai bên"),
     "bang_tin": (0, "bảng phấn ghi từng dòng trong chu (2 đến 4 dòng, có thật trong lời), vai 1 (nếu có) đứng chỉ"),
+    "hoi": (1, "vai 1 (người) nhìn thẳng vào người xem và chìa tay mời, khung bình luận bật lên. Chỉ dùng cho câu hỏi người xem ngay trước câu giỏ hàng"),
     "gio_hang": (0, "câu mời xem giỏ hàng: sản phẩm trong giỏ, mũi tên chỉ góc dưới bên trái. Chỉ dùng ở câu nhắc giỏ hàng"),
 }
 CO_SP = {"can_canh", "cuu", "dep_loan", "duoi_chay", "khoe", "thanh_phan", "cam_dung", "gio_hang"}
@@ -720,6 +721,20 @@ class Canh:
             ng = self.phim.vai(v["vai"])["loai"] == "nguoi"
             s += self.dat({**v, "dang": v.get("dang") or "chi"}, 790, self.chan + 70, .5 if ng else .62 if v["vai"] == SP else .95, t)
         return s, [(a, 540, 1080, 1.0), (b, 540, 1070, 1.05)]
+
+    def m_hoi(self, t):
+        """Câu hỏi cho người xem: người chính nhìn thẳng, khung bình luận bật lên từng dòng đang gõ."""
+        a, b, v = self.a, self.b, self.ai[0]
+        s = g(self.ve(v, t, self.mood(v, t, "cuoi"), nhin=(0, 0)), 540, self.chan, 1.0)
+        self.keu(a + .25, "pop")
+        o = r(-330, -170, 660, 340, "#ffffff", 46, 10) + g(chu("Còn bạn thì sao?", 0, 0, 58, O), 0, -92)
+        for j, (mau, rong) in enumerate((("#ff9fb0", 300), ("#7fc4ff", 210))):   # hai người đang gõ câu trả lời
+            tj = a + .55 + j * .4
+            self.keu(tj, "pop")
+            cham = "".join(e(-150 + q * 46, 8 * sin(t * 9 - q * .9), 13, 13, "#8a86a8", 0) for q in range(3))
+            o += g(e(-262, 0, 34, 34, mau, 7) + e(-262, -8, 11, 11, "#fff", 0) + p("M-282,20 Q-262,-2 -242,20Z", "#fff", 0) + r(-212, -34, rong, 68, "#eef0fa", 34, 0) + cham, 0, -14 + j * 92, nay((t - tj) / .3))
+        self.them = g(o, 540, 1385 + 6 * sin(t * 2.2), nay((t - a - .2) / .35))
+        return s, [(a, 540, 1010, 1.1), (b, 540, 1000, 1.18)]
 
     def m_gio_hang(self, t):
         a, b = self.a, self.b
