@@ -581,7 +581,7 @@ $("h-go").onclick=()=>{
   if(NEWSP.thong_tin.trim().length<10){toast("Bạn ghi vài dòng công dụng, dung tích, ai dùng nhé. AI không đọc được chữ trên ảnh.");return $("h-info").focus()}
   act("api/banhang",{action:"tao",...NEWSP,anh:NEWSP.anh.map(a=>a.data)},()=>{Object.assign(NEWSP,{anh:[],ten:"",thong_tin:"",dan:""});for(const i of ["h-name","h-info","h-tone"])$(i).value="";$("h-new").open=false;drawNewSale();toast("Đã nhận, AI đang viết lời.")})};
 const saleWords=t=>t.replace(/\{[^{}]*\}/g," ").split(/\s+/).filter(Boolean).length;
-const SBUSY={link:"Đang đọc thông tin sản phẩm, thường dưới 1 phút...",chup:"Đang đọc chữ trong ảnh, khoảng 1 phút...",viet:"AI đang viết lời và soát lại, khoảng 1-2 phút...",hoc:"Đang nghe video đối thủ rồi viết lời mới, khoảng 2-3 phút...",sua:"AI đang sửa lời, khoảng 1 phút...",nghe:"Đang đọc thử, khoảng 1-2 phút..."};
+const SBUSY={link:"Đang đọc thông tin sản phẩm, thường dưới 1 phút...",chup:"Đang đọc chữ trong ảnh, khoảng 1 phút...",viet:"AI đang nghĩ nhiều ý, chọn ý hay nhất rồi viết và soát lại, khoảng 3-6 phút...",hoc:"Đang nghe video đối thủ rồi viết lời mới, khoảng 2-3 phút...",sua:"AI đang sửa lời, khoảng 1 phút...",nghe:"Đang đọc thử, khoảng 1-2 phút..."};
 function saleCard(x){
   const t=BH[x.id]=BH[x.id]||{loi:{}},c=h("div",{class:"card"}),part=p=>p in t.loi?t.loi[p]:x.dong.filter(d=>d.phan===p).map(d=>d.cau).join("\n");
   const loi=()=>Object.fromEntries(Object.keys(S.ban_phan).map(p=>[p,part(p)]));

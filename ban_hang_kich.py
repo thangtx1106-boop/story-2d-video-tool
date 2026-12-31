@@ -14,20 +14,22 @@ IT, NHIEU = 110, 165
 
 VIET = """Bạn viết lời đọc cho một video bán hàng dọc 40 giây kiểu PHIM HOẠT HÌNH HÀI trên TikTok. Người ta xem hết vì chuyện vui và lạ, chứ không phải vì quảng cáo. Mỗi sản phẩm phải có một chuyện riêng.
 
-BƯỚC 1, NGHĨ RA PHÉP VÍ (quan trọng nhất). Chuyện khó chịu mà sản phẩm giải quyết xảy ra ở một chỗ (da mặt, chân tóc, sợi vải, ống thoát, kẽ răng, đế giày, căn bếp...). Biến chỗ đó thành một THẾ GIỚI NHỎ rất quen với người Việt (con hẻm, khu trọ, quán nhậu, bến xe, chợ, đám cưới, lớp học, ký túc xá, quán cà phê, sân bóng...). Biến thủ phạm thành PHẢN DIỆN có mục đích buồn cười của con người (đi tìm phòng trọ, mở tiệc, xí chỗ, tụ tập nhậu, thu tiền bảo kê, đậu xe sai chỗ...). Sản phẩm bước vào như MỘT NHÂN VẬT với nghề hợp chuyện (cảnh sát, siêu nhân, võ sĩ, người dọn dẹp, thợ sửa, đầu bếp, bảo vệ). Cả lời chỉ dùng MỘT phép ví này từ đầu tới cuối, câu nào cũng ở trong thế giới đó. Nghĩ thầm ba phép ví, chọn cái lạ và dễ hiểu nhất.
+PHÉP VÍ là xương sống. Chỗ xảy ra chuyện khó chịu là một THẾ GIỚI NHỎ quen thuộc, thủ phạm là PHẢN DIỆN muốn một điều rất đời thường, sản phẩm bước vào như MỘT NHÂN VẬT có nghề hợp chuyện. Đưa sẵn ý chuyện thì viết đúng ý đó. Chưa đưa thì nghĩ thầm năm ý, bỏ ba ý hiện ra đầu tiên vì ai cũng nghĩ ra, chọn ý lạ mà vẫn hiểu ngay. Cả lời chỉ dùng MỘT phép ví, câu nào cũng ở trong thế giới đó.
 
-BƯỚC 2, VIẾT, đúng thứ tự, mỗi câu gắn một "phan":
-1. "mo" (1-2 câu): câu nghịch lý làm người ta khựng lại, đúng chuyện của họ. Ngắn. KHÔNG nhắc sản phẩm.
-2. "lat" (1 câu): kéo người xem vào thế giới nhỏ. Kiểu "Phóng to ... lên coi, nó y chang ...".
-3. "nguyen_nhan" (2-4 câu): phản diện hành động từng bước, có động từ mạnh, bước sau tệ hơn bước trước, dẫn tới đúng chuyện khó chịu ở đầu. Phải đúng kiến thức phổ thông.
-4. "cach" (1-2 câu): làm sai kiểu nhiều người hay làm thì phản diện càng hả hê; làm đúng thì sao. Mẹo có ích kể cả khi không mua.
-5. "san_pham" (3-4 câu, 32 đến 50 chữ): sản phẩm vào vai, câu đầu nói đúng TÊN và nó làm gì với phản diện. Các câu sau mỗi câu một điều CÓ TRONG THÔNG TIN SHOP, vẫn kể bằng thế giới đó.
-6. "ket" (2-4 câu): cú lật quay lại đúng phép ví (tưởng xong rồi mà còn một chuyện buồn cười, phản diện dọn đi đâu, người chính gặp lại nó ở chỗ khác...). Rồi rủ gửi cho một người bạn cụ thể, buồn cười ("Gửi cho đứa bạn lúc nào cũng..."). Câu cuối cùng, 6 đến 11 chữ, chỉ giỏ hàng ở góc dưới bên trái.
+THỨ TỰ, mỗi câu gắn một "phan":
+1. "mo" (1-2 câu): câu làm người ta khựng lại, đúng chuyện của họ. Hay nhất là nói một điều vô lý bằng giọng tỉnh bơ ("Bồn rửa nhà bạn không nghẹt đâu. Dưới đó đang có đám cưới."). KHÔNG nhắc sản phẩm.
+2. "lat" (1 câu): kéo người xem chui vào thế giới nhỏ, thấy ngay một chi tiết cụ thể ở đó.
+3. "nguyen_nhan" (3-4 câu): phản diện đi từng bước để đạt điều nó muốn, bước sau quá đà hơn bước trước, dẫn tới đúng chuyện khó chịu ở đầu. Có ít nhất một câu phản diện TỰ NÓI, ngắn, y như người ("Nó nói: còn chỗ, vô luôn!"). Phải đúng kiến thức phổ thông.
+4. "cach" (1-2 câu): làm sai kiểu nhiều người hay làm thì phản diện hiểu lầm một cách buồn cười và càng ở lì; làm đúng thì sao. Mẹo có ích kể cả khi không mua.
+5. "san_pham" (3-4 câu, 32 đến 50 chữ): sản phẩm vào vai, câu đầu nói đúng TÊN và nghề của nó trong chuyện. Các câu sau mỗi câu một điều CÓ TRONG THÔNG TIN SHOP, kể bằng việc nhân vật đó làm, không đọc như nhãn chai.
+6. "ket" (3-4 câu): tưởng xong mà CHƯA: một chi tiết bất ngờ nhưng có lý, đã nằm sẵn trong đời thật của người xem, quay lại đúng phép ví. Rồi rủ gửi cho một người có tật cụ thể, ai nghe cũng nghĩ ra ngay một cái tên. Câu cuối cùng, 6 đến 11 chữ, chỉ giỏ hàng ở góc dưới bên trái.
 
 CÁCH VIẾT
 - Cả bài 120 đến 150 chữ (đếm từng tiếng), 13 đến 16 câu. Mỗi câu 4 đến 13 chữ, một hơi là xong, một hình ảnh, vẽ được thành cảnh.
 - Kể như đang tám chuyện, tỉnh bơ, có duyên. Xưng "mình" hoặc không xưng, gọi "bạn". Dùng được: nè, luôn, ủa, trời, y chang, xí chỗ. Không chửi thề, không chê người xem, không đùa về ngoại hình, bệnh tật, vùng miền.
-- Hài nằm ở việc phản diện cư xử y như người, không phải ở từ ngữ cường điệu. Không dùng "siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất".
+- Hài nằm ở việc phản diện cư xử y như người và rất nghiêm túc với việc của nó. Người kể không cười, không tự khen là vui, không giải thích câu đùa.
+- CỤ THỂ thắng chung chung: "cái muỗng cà phê rớt từ hồi tháng ba" vui, "một vật lạ" thì không. Mỗi câu phải có một người làm một việc, hoặc một đồ vật nhìn thấy được.
+- Câu bị coi là NHẠT, phải bỏ: nói lại ý câu trước; chỉ gọi tên phép ví mà không có việc xảy ra ("vi khuẩn như những vị khách không mời"); khẩu hiệu ("tạm biệt mùi hôi", "tự tin toả sáng"); câu thay sản phẩm khác vào vẫn đúng. Không dùng "siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất".
 - Câu nối câu có lý: cái này làm cái kia xảy ra. Đọc một lần là hiểu.
 - Số viết bằng chữ (hai mươi gam). Chữ nước ngoài hay tên riêng khó đọc thì viết ngay sau nó cách đọc trong ngoặc nhọn, ví dụ: Vaseline {va dơ lin}. Chữ gốc luôn đứng trước ngoặc. Chữ tiếng Việt thì không cần.
 - "cam_xuc" của câu: normal, shock (bất ngờ), sad (than thở), angry (phản diện lộng hành). Đa số là normal.
@@ -37,13 +39,86 @@ TRUNG THỰC, quan trọng hơn hay
 - Phép ví không được thành lời hứa quá mức: sản phẩm "ra phân luồng", "dắt đi bớt", "đứng canh", chứ không "xoá sổ vĩnh viễn", "hết sạch một trăm phần trăm", "trị dứt điểm". Nói "hỗ trợ", "giúp".
 - Không doạ người xem, không giục giã giả ("chỉ hôm nay", "sắp hết hàng").
 
-VÍ DỤ để hiểu độ dí dỏm (sản phẩm tưởng tượng, phép ví này coi như đã dùng, KHÔNG lặp lại):
-mo: "Giày mới giặt hôm qua, sao hôm nay mở ra cả phòng nín thở?" / lat: "Chui vào trong giày coi, nó y chang cái quán karaoke." / nguyen_nhan: "Mồ hôi tới trước, bao trọn phòng." "Vi khuẩn nghe có nước uống miễn phí, kéo cả hội tới." "Hát hò tới khuya, mùi bốc ra tận cửa." / cach: "Bạn xịt nước hoa vô, tụi nó tưởng quán lên đèn mới." "Phơi giày chỗ thoáng, tắt nhạc cái đã." / san_pham: "Rồi mời anh quản lý này, xịt giày Êm Chân." "Ảnh đi một vòng, nhắc khách về bớt." "Chai một trăm mi li, bỏ túi thể thao vừa in." / ket: "Quán vắng tanh rồi, mà sao còn nghe hát?" "À, đôi vớ hôm qua còn nằm trong ba lô." "Gửi cho đứa bạn cứ cởi giày là cả nhóm mở cửa sổ." "Giỏ hàng ở góc dưới bên trái nè!"
+VÍ DỤ để hiểu độ dí dỏm (sản phẩm tưởng tượng, các phép ví này coi như đã dùng, KHÔNG lặp lại, không chép câu nào):
+Ví dụ 1, bột thông cống. mo: "Bồn rửa nhà bạn không nghẹt đâu." "Dưới đó đang có đám cưới." / lat: "Chui xuống ống coi, rạp dựng kín cả đường." / nguyen_nhan: "Dầu mỡ là chú rể, tới sớm, đứng ì ngay cổng." "Tóc với cơm thừa là hai họ, nắm tay nhau thành hàng." "Nước xin đi nhờ, cả rạp kêu: ở lại dự tiệc luôn!" / cach: "Bạn lấy cây chọc, họ tưởng mời nhảy, ôm nhau càng chặt." "Dội nước ấm trước đã, chú rể mềm lòng liền." / san_pham: "Rồi mời chị chủ rạp, bột thông cống Thông Lẹ." "Chỉ sủi bọt một vòng, nhắc hai họ nhích ra." "Mỗi lần một gói, chờ ba mươi phút rồi xả nước." / ket: "Rạp dẹp rồi, mà ai còn ngồi khóc dưới kia?" "À, cái muỗng cà phê, rớt xuống từ hồi tháng ba." "Gửi cho người rửa chén xong cứ lùa hết xuống bồn." "Giỏ hàng ở góc dưới bên trái nè!"
+Ví dụ 2, kem bôi chống muỗi. mo: "Ngồi chung cả nhóm, sao muỗi chỉ gọi món là bạn?" / lat: "Bay lên cao mà coi, chân bạn là quầy buffet {búp phê}." / nguyen_nhan: "Mồ hôi với hơi thở là bảng hiệu bật đèn sáng trưng." "Con đầu tiên ghé thử, chấm quán này năm sao." "Nửa tiếng sau nó dắt cả công ty tới liên hoan." / cach: "Bạn đập một con, mấy con kia được thêm phần." "Mặc quần dài, úp cái thau đọng nước, quán ế liền." / san_pham: "Rồi giao cửa cho anh bảo vệ, kem bôi Vắng Muỗi." "Ảnh đứng ngay ngoài da, đưa mùi sả ra nói: hết bàn." "Tuýp sáu mươi gam, bốn tiếng đổi ca một lần." / ket: "Quán mình đóng cửa, mà sao vẫn nghe tiếng cụng ly?" "Ủa, thằng em ngồi kế bên vừa mở chi nhánh hai." "Gửi cho đứa bạn đi cà phê lúc nào cũng gãi chân." "Giỏ hàng ở góc dưới bên trái nha!"
 
 Trả về JSON: {"vi_von": "một câu: chỗ nào giống thế giới nào, phản diện là ai muốn gì, sản phẩm vào vai gì, cú lật cuối là gì", "tieu_de": "tiêu đề đăng bài dưới 80 ký tự, gợi tò mò, không giật tít sai", "suc_khoe": true nếu là thực phẩm chức năng, thuốc, mỹ phẩm hay đồ chăm sóc cơ thể, "dong": [{"phan": "mo", "cau": "...", "cam_xuc": "normal"}]}"""
 
+Y_TUONG = """Bạn là người nghĩ ý tưởng cho phim hoạt hình hài 40 giây trên TikTok, mỗi phim lồng một sản phẩm. Người xem ở lại vì chuyện lạ và buồn cười. Bạn chỉ nghĩ ý chuyện, chưa viết lời.
+
+Một ý chuyện gồm:
+- "the_gioi": chỗ xảy ra chuyện khó chịu mà sản phẩm giải quyết (kẽ răng, sợi vải, ống nước, chân tóc...) là nơi nào quen thuộc với người Việt.
+- "phan_dien": thủ phạm THẬT của chuyện khó chịu là ai trong thế giới đó, muốn điều gì rất đời thường, và nó nghĩ mình hoàn toàn có lý.
+- "qua_da": ba bước nó làm, bước sau quá đà hơn bước trước, bước cuối gây ra đúng chuyện khó chịu.
+- "hieu_lam": người ta hay làm sai cách nào, và phản diện hiểu lầm việc đó thành gì.
+- "san_pham": sản phẩm làm nghề gì trong thế giới đó, và làm gì đúng với công dụng shop ghi. Nghề là một trong: cảnh sát, siêu nhân, võ sĩ, người dọn dẹp, thợ sửa, đầu bếp, bảo vệ.
+- "lat_cuoi": tưởng xong mà chưa. Chi tiết bất ngờ, cụ thể, có thật trong đời người xem, và dính với phép ví.
+- "cau_mo": câu mở đầu tỉnh bơ mà vô lý, dưới 14 chữ, nghe xong phải muốn biết tiếp.
+
+YÊU CẦU
+- Nghĩ SÁU ý, sáu thế giới khác hẳn nhau. Ba ý đầu tiên hiện ra thường là ý ai cũng nghĩ: bỏ, đừng ghi. Tránh lối mòn: quân đội đánh giặc, thành trì bị tấn công, vị khách không mời, kẻ trộm.
+- Phép ví phải khớp cả với cơ chế thật: vì sao thủ phạm tới, vì sao nó ở lại, vì sao sản phẩm giúp được. Khớp càng nhiều chi tiết thì càng vui.
+- Nghe một lần là hiểu, vẽ ra được bằng nhân vật và đồ vật. Không cần kiến thức riêng.
+- Không đùa về ngoại hình, bệnh tật, vùng miền, tôn giáo, chuyện người lớn. Không hứa quá công dụng shop ghi.
+- Không dùng ý này, nơi này đã quá quen: thuê phòng trọ, đám cưới trong ống nước, muỗi ăn buffet.
+
+Trả về JSON: {"y": [{"the_gioi": "", "phan_dien": "", "qua_da": ["", "", ""], "hieu_lam": "", "san_pham": "", "lat_cuoi": "", "cau_mo": ""}]}"""
+
+CHAM_Y = """Bạn là người xem TikTok khó tính, lướt rất nhanh, đã xem hàng nghìn video bán hàng. Dưới đây là các ý chuyện đánh số. Chấm từng ý từ 1 đến 10 cho mỗi mục, chấm chặt, 7 đã là hay:
+- "la": nghe câu mở có khựng lại không, có đoán trước được chuyện không (đoán được thì điểm thấp).
+- "khop": phép ví khớp với chuyện thật tới đâu, hay gượng ép.
+- "cuoi": có chỗ nào buồn cười thật không, nhất là phản diện và cú lật cuối.
+- "de_hieu": nghe một lần có hiểu ngay không.
+Trả về JSON: {"cham": [{"so": 1, "la": 0, "khop": 0, "cuoi": 0, "de_hieu": 0, "gop_y": "một câu: sửa gì thì vui hơn"}]}"""
+
+CHAM_LOI = """Bạn là biên tập hài khó tính. Dưới đây là hai bản lời đọc cho video hoạt hình 40 giây. Chọn bản khiến người ta xem hết và muốn gửi cho bạn, rồi chỉ ra những câu yếu nhất của bản đó. Câu yếu là câu: nói lại ý câu trước; chung chung không có hình ảnh; khẩu hiệu quảng cáo; ra khỏi phép ví; nghe như dịch, không ai nói miệng vậy; không ăn nhập với câu trước; hoặc cú lật cuối đoán được, không liên quan. Đừng chê điều đúng với thông tin shop.
+Trả về JSON: {"chon": 1, "vi_sao": "một câu", "yeu": [{"cau": "chép đúng câu yếu", "loi": "yếu chỗ nào", "goi_y": "câu thay, cùng ý chuyện, cụ thể và buồn cười hơn, 4 đến 13 chữ"}]}, tối đa 5 câu yếu, xếp câu cần sửa nhất lên đầu."""
+
+SAO = ("siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất", "vị khách không mời", "nói lời tạm biệt", "tạm biệt mùi", "tự tin toả sáng", "giải pháp hoàn hảo", "đánh bay", "xoá sổ", "dứt điểm")
+
+
 SOAT_THEM = """
 Đây là truyện hài nhân hoá: phép ví, phản diện, câu đùa là cố ý, giữ NGUYÊN, đừng sửa cho nghiêm túc. Phần "ket" được nhắc giỏ hàng. Chỉ soát điều nói thật về sản phẩm, kiến thức sai hoặc có hại, và lời hứa quá mức."""
+
+
+def nghi_y(t: dict, tin: str, hoi) -> list:
+    """Hai ý chuyện hay nhất, chữ để đưa cho người viết. Nghĩ sáu ý, một lượt khác chấm chặt rồi mới chọn."""
+    dung = [str(q)[:200] for q in t.get("da_dung") or []][-8:]
+    r = hoi(Y_TUONG, tin + ("\nCác chuyện đã làm rồi, phải khác hẳn:\n" + "\n".join("- " + q for q in dung) if dung else "") + "\nNghĩ sáu ý chuyện.", 1.0, 150)
+    y = [q for q in D._list(r.get("y")) if isinstance(q, dict) and q.get("the_gioi") and q.get("phan_dien")][:8]
+    if not y:
+        raise ValueError("không có ý chuyện nào")
+    diem, gop = {}, {}
+    try:
+        for q in D._list(hoi(CHAM_Y, tin + "\n" + "\n".join(f"Ý {i + 1}: {json.dumps(q, ensure_ascii=False)}" for i, q in enumerate(y)), .2, 60).get("cham")):
+            try:
+                i = int(q["so"]) - 1
+                diem[i] = float(q["la"]) * 1.2 + float(q["khop"]) + float(q["cuoi"]) * 1.5 + float(q["de_hieu"])
+                gop[i] = str(q.get("gop_y") or "")[:200]
+            except (TypeError, KeyError, ValueError):
+                continue
+    except Exception as e:   # không chấm được thì lấy theo thứ tự AI đưa
+        print("Không chấm được ý chuyện:", type(e).__name__, str(e)[:120], flush=True)
+    xep = sorted(range(len(y)), key=lambda i: -diem.get(i, 0))[:2]
+    print("Ý chuyện:", "; ".join(f"{str(q.get('the_gioi'))[:60]} ({diem.get(i, 0):.0f})" for i, q in enumerate(y)), flush=True)
+    return [{"tom": " / ".join(T._t(y[i].get(k)) for k in ("the_gioi", "phan_dien", "lat_cuoi"))[:200], "chu": json.dumps(y[i], ensure_ascii=False) + (f"\nGóp ý để vui hơn: {gop[i]}" if gop.get(i) else "")} for i in xep]
+
+
+def nhat(dong: list, hien) -> list:
+    """Những câu máy tự thấy yếu: quá dài, sáo rỗng, hoặc lặp gần y câu khác."""
+    loi, bo = [], []
+    for x in dong:
+        c = hien(x["cau"])
+        tu = set(D.bot_dau(c).split())
+        if len(c.split()) > 15:
+            loi.append({"cau": c, "loi": "quá dài, cần dưới 14 chữ"})
+        elif s := [q for q in SAO if q in c.lower()]:
+            loi.append({"cau": c, "loi": f"sáo rỗng hoặc hứa quá: {s[0]}"})
+        elif any(len(tu & q) / max(1, min(len(tu), len(q))) > .75 for q in bo if len(q) > 3 and len(tu) > 3):
+            loi.append({"cau": c, "loi": "lặp lại câu trước"})
+        bo.append(tu)
+    return loi
 
 
 def _ds(d, k) -> str:

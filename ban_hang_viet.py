@@ -117,12 +117,11 @@ def thong_tin(t: dict) -> str:
             + (f"\nShop dặn thêm về lời: {t['dan']}" if t.get("dan") else ""))
 
 
-def viet(t: dict) -> dict:
-    """Viết lời mới cho sản phẩm. t: ten, thong_tin, dan, cu (tiêu đề các lời đã viết, để khác đi), mau (cách làm học từ video khác, xem hoc_tiktok.py)."""
-    user = thong_tin(t) + (f"\nLời cũ mở đầu bằng: \"{t['cu']}\". Lần này chọn góc khác hẳn." if t.get("cu") else "") + (t.get("mau") or "") + "\nViết lời đọc."
+def _viet_mot(t: dict, user: str, nghi: int, nhiet: float = 0.95) -> tuple:
+    """Một bản lời đủ phần, đủ độ dài: (dữ liệu AI trả, các câu)."""
     truyen = t.get("kieu") == K.KIEU
     cach_viet, it, nhieu, giua = (K.VIET, K.IT, K.NHIEU, "120 đến 150") if truyen else (VIET, IT, NHIEU, "115 đến 140")
-    data = _ask(cach_viet, user, 0.95, 220 if truyen else 150)
+    data = _ask(cach_viet, user, nhiet, nghi)
     dong = sach_dong(data)
     for _ in range(2):
         n, thieu = dem(dong), [PHAN[k] for k in PHAN if k not in {x["phan"] for x in dong} and (truyen or k != "ket")]
@@ -136,8 +135,61 @@ def viet(t: dict) -> dict:
             dong, data = d, {**data, **{k: moi[k] for k in ("tieu_de", "suc_khoe") if k in moi}}
     if len(dong) < 4:
         raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
+    return data, dong
+
+
+def _viet_truyen(t: dict, user: str) -> tuple:
+    """Truyện hài: nghĩ nhiều ý rồi chấm, viết hai bản từ hai ý hay nhất, chọn một, viết lại câu nhạt. Trả về (dữ liệu, các câu, tóm tắt chuyện)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    t0 = time.time()
+    y = K.nghi_y(t, thong_tin(t), _ask)
+
+    def mot(q):
+        try:
+            return (*_viet_mot(t, user + f"\nViết đúng theo ý chuyện này, được sửa chi tiết cho vui và khớp hơn:\n{q['chu']}", 120), q["tom"])
+        except Exception as e:
+            print("Một bản lời bị hỏng:", type(e).__name__, str(e)[:150], flush=True)
+    with ThreadPoolExecutor(2) as nhom:
+        ban = [x for x in nhom.map(mot, y) if x]
+    if not ban:
+        raise ValueError("AI viết lời bị thiếu, bạn bấm viết lại nhé")
+    chon, yeu = 0, []
+    if time.time() - t0 > 480:   # AI đang chậm: việc này có hạn 15 phút, lấy luôn bản đã có
+        return ban[0]
+    try:
+        r = _ask(K.CHAM_LOI, thong_tin(t) + "".join(f"\nBản {i + 1}:\n" + "\n".join(f"[{x['phan']}] {hien(x['cau'])}" for x in b[1]) for i, b in enumerate(ban)), 0.3, 60)
+        chon = 1 if len(ban) > 1 and str(r.get("chon")).strip() == "2" else 0
+        yeu = [{k: str(q.get(k) or "")[:200] for k in ("cau", "loi", "goi_y")} for q in D._list(r.get("yeu")) if isinstance(q, dict)][:5]
+        print(f"Chọn bản {chon + 1}: {str(r.get('vi_sao') or '')[:200]}", flush=True)
+    except Exception as e:
+        print("Không chấm được lời:", type(e).__name__, str(e)[:150], flush=True)
+    data, dong, tom = ban[chon]
+    if yeu := K.nhat(dong, hien) + yeu:
+        try:
+            r = _ask(K.VIET, user + f"\nÝ chuyện: {tom}\nBản hiện tại:\n{json.dumps(dong, ensure_ascii=False)}\nBiên tập chê các câu sau, goi_y chỉ để tham khảo:\n{json.dumps(yeu, ensure_ascii=False)}\nViết lại những câu bị chê cho cụ thể, buồn cười và nối được với câu trước, câu sau. Câu không bị chê giữ nguyên từng chữ. Trả về trọn bản mới.", 0.8, 60)
+            moi = sach_dong(r)
+            if K.IT <= dem(moi) <= K.NHIEU and co_ten(t, moi) and {x["phan"] for x in moi} >= {x["phan"] for x in dong} and len(K.nhat(moi, hien)) <= len(K.nhat(dong, hien)):
+                dong = moi
+        except Exception as e:   # viết lại không được thì bản đã chọn vẫn dùng được
+            print("Không viết lại được câu nhạt:", type(e).__name__, str(e)[:150], flush=True)
+    return data, dong, tom
+
+
+def viet(t: dict) -> dict:
+    """Viết lời mới cho sản phẩm. t: ten, thong_tin, dan, cu (câu mở của lời đã viết, để khác đi), da_dung (các chuyện đã làm), mau (cách làm học từ video khác, xem hoc_tiktok.py)."""
+    user = thong_tin(t) + (f"\nLời cũ mở đầu bằng: \"{t['cu']}\". Lần này chọn góc khác hẳn." if t.get("cu") else "") + (t.get("mau") or "") + "\nViết lời đọc."
+    tom = ""
+    if t.get("kieu") == K.KIEU and not t.get("mau"):
+        try:
+            data, dong, tom = _viet_truyen(t, user)
+        except Exception as e:
+            print("Nghĩ chuyện nhiều bước không được, viết thẳng:", type(e).__name__, str(e)[:150], flush=True)
+            data, dong = _viet_mot(t, user, 120)
+    else:
+        data, dong = _viet_mot(t, user, 220 if t.get("kieu") == K.KIEU else 150)
     dong, sua_gi = soat(t, dong)
-    return {"ok": True, "tieu_de": D._chu(data.get("tieu_de"), 90) or t["ten"], "suc_khoe": data.get("suc_khoe") is True, "dong": dong, "da_soat": sua_gi}
+    return {"ok": True, "tieu_de": D._chu(data.get("tieu_de"), 90) or t["ten"], "suc_khoe": data.get("suc_khoe") is True, "dong": dong, "da_soat": sua_gi, **({"chuyen": tom} if tom else {})}
 
 
 def soat(t: dict, dong: list) -> tuple:
