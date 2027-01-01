@@ -1048,6 +1048,7 @@ def lam(viec: dict, goi: str = "") -> dict:
             else:
                 moi_noi = not (viec.get("giu_canh") and hop)
                 kich = K.len_canh({**viec, "noi_cu": noi_cu}, doan, words, _ask) if moi_noi else cu["kich"]
+            kich["net"] = K.net_ve(viec, None if moi_noi else cu["kich"].get("net", ""))
             moi = DV.phan_vai(kich["vai"], K.vai_chinh(kich["vai"]), gan)
             canh, ve = kich["canh"], ve_them({k: v["mo_ta"] for k, v in kich["vai"].items() if v["loai"] == "ve"}, Path(local_run.ASSETS, "ban_hang_vat"))
         elif viec.get("sua") and hop:
@@ -1084,7 +1085,7 @@ def lam(viec: dict, goi: str = "") -> dict:
         plan = {"tieu_de": viec["tieu_de"], "canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
         if truyen:
-            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec), bo=kich.get("bo"), giu_dang=kich.get("giu_dang"), cach_dung=kich.get("cach_dung"), la_sac=kich.get("la_sac"), gioi_giong=gioi_giong(viec["giong"]))
+            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec), bo=kich.get("bo"), giu_dang=kich.get("giu_dang"), cach_dung=kich.get("cach_dung"), la_sac=kich.get("la_sac"), net=kich["net"], gioi_giong=gioi_giong(viec["giong"]))
         nhac = nhac_nen(viec.get("nhac") or "", dai, str(lam_viec))
         if goi:
             dong_goi(plan, str(lam_viec / "giong.wav"), nhac, [hien(x["cau"]) for x in dong], time.time() - t0, goi)
