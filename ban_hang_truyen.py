@@ -10,6 +10,7 @@ import random
 import re
 from math import cos, exp, log, pi, sin
 
+import ban_hang_bia as BIA
 import ban_hang_boi_canh as BC
 import ban_hang_cu_chi as CC
 import ban_hang_dung as D
@@ -849,6 +850,9 @@ class PhimTruyen:
             for v in c.get("ai") or []:
                 self.ra_mat.setdefault(v["vai"], i)
         self.canh = [Canh(c, i, self) for i, c in enumerate(plan["canh"])]
+        self.het_bia = BIA.het(plan)   # khung tiêu đề đứng trước, cảnh đầu diễn ngay sau đó
+        if self.het_bia:
+            self.canh[0].a = self.het_bia
         self.moc = [c.a for c in self.canh]
         self.cum = self._cum()
         self.lich = CC.lich(self)
@@ -987,7 +991,7 @@ class PhimTruyen:
         for c in self.canh:
             c.quay_may((c.a + c.b) / 2)
         out = [q for c in self.canh for q in c.sk if c.a - .5 <= q[0] < c.b]
-        return out + [(c.a - .06, "vut") for c in self.canh[1:] if self.vut(c.i)]
+        return out + [(c.a - .06, "vut") for c in self.canh[1:] if self.vut(c.i)] + ([(.02, "bup"), (self.het_bia - .06, "vut")] if self.het_bia else [])
 
     def _cum(self) -> list:
         """Phụ đề từng cụm 1 đến 3 chữ, ngắt ở dấu câu và không cắt đôi từ ghép."""
@@ -1078,6 +1082,10 @@ class PhimTruyen:
         V.DEF.clear()
         V.DEF.update(self._mau_sp)
         B.PIN[1] = i < self.mac_tu
+        if t < self.het_bia - 1e-6:
+            s = BIA.khung(self, t)
+            a = cv2.cvtColor(cv2.imdecode(np.frombuffer(self._png(s, f"0 0 {W} {H}", W), np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+            return cv2.blur(a, (91, 1)) if self.het_bia - t < VUT * .7 else a
         s, (x, y, z), tren = c.quay_may(t)
         nen = None
         if c.c["man"] in FULL:

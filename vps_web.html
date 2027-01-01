@@ -620,15 +620,16 @@ function saleCard(x){
       const a=h("textarea",{class:"s","aria-label":name,maxlength:3000,oninput:e=>{t.loi[p]=e.target.value;tick()}});a.value=part(p);a.rows=Math.max(2,part(p).split("\n").reduce((n,s)=>n+Math.ceil((s.length||1)/38),0));a.style.minHeight="0";
       c.append(h("span",{class:"lb"},name),a)}
     tick();c.append(count);
+    if(x.kieu==="truyen")c.append(fold("hb"+x.id,"Khung tiêu đề đầu video",saleBia(x,t,go,setX)));
     if(x.da_soat&&x.da_soat.length)c.append(h("p",{class:"hint"},"Đã tự soát theo thông tin bạn đưa: "+x.da_soat.join("; ")));
     if(x.nghe)c.append(h("audio",{controls:true,src:x.nghe,preload:"none",style:"width:100%;margin-top:8px"}));
-    const kept=()=>{t.loi={}},ta=h("textarea",{class:"s","aria-label":"Nhờ AI sửa lời",maxlength:1000,placeholder:"VD: câu mở đầu hỏi về mùi mồ hôi, giọng vui hơn",oninput:e=>t.sua=e.target.value});ta.value=t.sua||"";
+    const kept=()=>{t.loi={};delete t.bia},bia=()=>t.bia?{bia:t.bia}:{},ta=h("textarea",{class:"s","aria-label":"Nhờ AI sửa lời",maxlength:1000,placeholder:"VD: câu mở đầu hỏi về mùi mồ hôi, giọng vui hơn",oninput:e=>t.sua=e.target.value});ta.value=t.sua||"";
     if(x.kieu==="truyen"&&!part("ket").trim())c.append(h("div",{class:"warn"},"Lời này chưa phải truyện hài: không có phản diện hay cú lật cuối, nên làm video kiểu Truyện hài sẽ nhạt. ",
       h("button",{class:"sec act",style:"width:100%",onclick:async()=>{if(await ask("Viết lại thành truyện hài? Lời hiện tại sẽ mất."))go("viet",{},kept)}},"Viết lại thành truyện hài")));
-    c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("video",{loi:loi()},()=>{kept();toast("Đã xếp hàng làm video.")})},x.vid?"Làm video mới":"Làm video"),
-        h("button",{class:"sec",onclick:()=>go("nghe",{loi:loi()},kept)},"Nghe thử lời đọc")),
+    c.append(h("div",{class:"g act"},h("button",{class:"pri",onclick:()=>go("video",{loi:loi(),...bia()},()=>{kept();toast("Đã xếp hàng làm video.")})},x.vid?"Làm video mới":"Làm video"),
+        h("button",{class:"sec",onclick:()=>go("nghe",{loi:loi(),...bia()},kept)},"Nghe thử lời đọc")),
       fold("hs"+x.id,"Nhờ AI sửa lời hoặc viết bản khác",h("div",{class:"g"},h("div",{},lenUI(x,setX)),ta,h("div",{class:"g g2"},
-        h("button",{class:"sec",onclick:()=>ta.value.trim()?go("sua",{loi:loi(),yeu_cau:ta.value},()=>{kept();delete t.sua}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
+        h("button",{class:"sec",onclick:()=>ta.value.trim()?go("sua",{loi:loi(),...bia(),yeu_cau:ta.value},()=>{kept();delete t.sua}):toast("Bạn ghi điều muốn sửa trước nhé.")},"Sửa theo ý trên"),
         h("button",{class:"sec",onclick:async()=>{if(await ask("Viết lại từ đầu? Lời hiện tại sẽ mất."))go("viet",{},kept)}},"Viết bản khác")))));
     if(x.kieu==="truyen")c.append(fold("hm"+x.id,"Viết thêm 3 đến 5 chuyện khác",manyUI(x,t,go,()=>it,()=>{t.tin={};toast("AI đang viết các chuyện mới.")})));
   }
@@ -679,6 +680,13 @@ function saleDone(x){   // sản phẩm đã làm xong: một dòng gọn
 }
 const SVID=new Map();  // thẻ được dựng lại thì video không phải tải lại
 function salePlayer(v){let e=SVID.get(v.id);if(!e){e=h("video",{"data-src":v.src+"#t=0.5",controls:true,playsinline:true,preload:"none"});near.observe(e);SVID.set(v.id,e)}return e}
+function saleBia(x,t,go,setX){  // dải tím, dòng vàng và nhãn trắng hiện ở giây đầu, TikTok lấy làm ảnh bìa
+  const val=k=>(t.bia||x.bia||{})[k]||"",inp=(k,label,max,ph)=>{const e=h("input",{"aria-label":label,maxlength:max,placeholder:ph,oninput:()=>{t.bia={nho:val("nho"),lon:val("lon"),nhan:val("nhan"),[k]:e.value}}});e.value=val(k);return [h("span",{class:"lb"},label),e]};
+  return h("div",{},seg([[true,"Có khung"],[false,"Không khung"]],x.khung!==false,v=>setX({khung:v}),"g2"),
+    ...(x.khung===false?[]:[...inp("nho","Dòng nhỏ chữ trắng",24,"Cắm sạc cả đêm mà"),...inp("lon","Dòng lớn chữ vàng",17,"Pin vẫn 15%?"),...inp("nhan","Nhãn trắng phía dưới",40,"thủ phạm là thứ không ai ngờ tới"),
+      h("p",{class:"hint"},"Khung hiện hơn một giây đầu video để làm ảnh bìa trên TikTok. Để trống dòng lớn thì AI tự viết."+(x.sua_duoc?"":" Sửa xong bấm Làm video."))]),
+    x.sua_duoc&&h("button",{class:"sec act",style:"width:100%",onclick:()=>go("hinh",{yeu_cau:"",...(t.bia?{bia:t.bia}:{})},()=>{delete t.bia;toast("Đã xếp hàng dựng lại với khung này.")})},"Dựng lại video với khung này"));
+}
 function saleFix(x,t,go){
   const v=S.videos.find(v=>v.id===x.vid),ta=h("textarea",{class:"s","aria-label":"Muốn sửa hình chỗ nào",maxlength:1000,placeholder:"VD: giây 12 đổi thành cái áo bị vi khuẩn bám",oninput:e=>t.hinh=e.target.value});ta.value=t.hinh||"";
   return h("div",{style:"border-block:1px solid var(--line);margin:16px 0;padding:12px 0"},h("b",{},"Video đã xong"),v?salePlayer(v):h("p",{class:"hint"},"Video nằm ở mục Video."),v&&ttButton(v),
