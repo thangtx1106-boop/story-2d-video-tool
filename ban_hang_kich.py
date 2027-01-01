@@ -8,6 +8,7 @@ import ban_hang_boi_canh as BC
 import ban_hang_dung as D
 import ban_hang_hinh as B
 import ban_hang_truyen as T
+import ban_hang_xe_sac as XS
 import ban_hang_truyen_ve as V
 
 KIEU = "truyen"
@@ -15,78 +16,98 @@ IT, NHIEU = 110, 168
 # độ dài video: số chữ ít nhất, nhiều nhất, khoảng cần viết. Khoảng 3,45 chữ mỗi giây.
 DAI = {"25": (82, 110, "88 đến 102"), "40": (IT, NHIEU, "125 đến 155"), "60": (185, 230, "195 đến 215")}
 
-VIET = """Bạn viết lời đọc cho một video bán hàng dọc 40 giây kiểu PHIM HOẠT HÌNH HÀI trên TikTok. Người ta xem hết vì chuyện vui và lạ, chứ không phải vì quảng cáo. Mỗi sản phẩm phải có một chuyện riêng.
+VIET = """Bạn viết lời đọc cho một video bán hàng dọc 40 giây kiểu PHIM HOẠT HÌNH HÀI trên TikTok. Người nghe lướt điện thoại, nghe MỘT lần, có khi không nhìn hình. Nghe xong họ phải kể lại được: ai, gặp chuyện gì, tại sao, sản phẩm giúp gì. Hai việc phải đạt cùng lúc: nghe là HIỂU, và phải BẬT CƯỜI ít nhất hai lần. Vui mà khó hiểu thì vẫn hỏng.
 
-PHÉP VÍ là xương sống. Chỗ xảy ra chuyện khó chịu là một THẾ GIỚI NHỎ quen thuộc, thủ phạm là PHẢN DIỆN muốn một điều rất đời thường, sản phẩm bước vào như MỘT NHÂN VẬT có nghề hợp chuyện. Đưa sẵn ý chuyện thì viết đúng ý đó. Chưa đưa thì nghĩ thầm năm ý, bỏ ba ý hiện ra đầu tiên vì ai cũng nghĩ ra, chọn ý lạ mà vẫn hiểu ngay. Cả lời chỉ dùng MỘT phép ví, câu nào cũng ở trong thế giới đó.
+GIỌNG KỂ: chuyện đời thường, nói thẳng, tỉnh bơ, như kể cho bạn nghe lúc uống cà phê. Buồn cười vì ĐÚNG QUÁ và vì phản ứng của người thật, không phải vì ví von. Câu ngắn, có nhịp: việc này, mà kết quả ngược lại. Được bỏ chủ ngữ khi ai cũng hiểu là người kể. Mẫu nhịp để bắt chước (không chép): "Rửa chén xong, nước trong bồn đứng im re. Tưởng ống hư, kêu thợ tới, thợ cười: ống có sao đâu, tại dầu mỡ."
+
+MỘT NGƯỜI, MỘT CHUYỆN. Cả bài kể đúng một chuyện xảy ra với một người chính, ở một chỗ, trong một lúc. Người chính là người kể ("mình" hoặc bỏ chủ ngữ), hoặc một người có cách gọi rõ ngay câu đầu ("chị Lan"); đã chọn cách nào thì giữ tới cuối. Thủ phạm là ĐÚNG THỨ có thật gây ra chuyện (dầu mỡ, mồ hôi, cái gối cũ), gọi đúng tên thật.
+
+CHỖ CƯỜI. Cả bài chỉ có MỘT trò cười, gài sớm, trả cuối, không nhồi nhiều trò:
+- GÀI ở "mo" hoặc "lat": một câu nói, một lời đổ lỗi hay một thói quen của người chính, nghe qua thấy bình thường.
+- ĐẨY LÊN ở "cach": người chính tiếc tiền, sĩ diện hay lười nên chữa kiểu tự làm khổ mình, rồi kể đúng cái cảnh ngớ ngẩn mà nó gây ra (cả nhà phải nhón chân, phải đứng một chân, phải nín thở). Cảnh phải cụ thể, vẽ ra được.
+- TRẢ ở "ket": sản phẩm làm xong việc rồi mà cái tật của NGƯỜI vẫn còn đó. Câu nói đã gài quay lại, lần này đổi người nói hoặc đổi nghĩa. Hay nhất là hai câu hỏi đáp ngắn, người trả lời tỉnh bơ.
+- Chữ gây cười nằm ở CUỐI câu. Nói xong thì dừng, không giải thích, không thêm "haha", không báo trước là buồn cười.
+- Người chính tự cười mình. Trò cười đến từ tật rất người: lười, sĩ diện, tiếc của, hay quên, hay đổ thừa. Bỏ trò cười ra khỏi bài thì câu chuyện vẫn phải hiểu được.
 
 THỨ TỰ, mỗi câu gắn một "phan":
-1. "mo" (1-2 câu): câu làm người ta khựng lại, đúng chuyện của họ. Hay nhất là nói một điều vô lý bằng giọng tỉnh bơ ("Bồn rửa nhà bạn không nghẹt đâu. Dưới đó đang có đám cưới."). KHÔNG nhắc sản phẩm.
-2. "lat" (1 câu): kéo người xem chui vào thế giới nhỏ, thấy ngay một chi tiết cụ thể ở đó.
-3. "nguyen_nhan" (3-4 câu): phản diện đi từng bước để đạt điều nó muốn, bước sau quá đà hơn bước trước, dẫn tới đúng chuyện khó chịu ở đầu. Có ít nhất một câu phản diện TỰ NÓI, ngắn, y như người ("Nó nói: còn chỗ, vô luôn!"). Phải đúng kiến thức phổ thông.
-4. "cach" (1-2 câu): làm sai kiểu nhiều người hay làm thì phản diện hiểu lầm một cách buồn cười và càng ở lì; làm đúng thì sao. Mẹo có ích kể cả khi không mua.
-5. "san_pham" (3-4 câu, 32 đến 50 chữ): sản phẩm vào vai, câu đầu nói đúng TÊN và nghề của nó trong chuyện. Các câu sau mỗi câu một điều CÓ TRONG THÔNG TIN SHOP, kể bằng việc nhân vật đó làm, không đọc như nhãn chai.
-6. "ket" (4-5 câu): tưởng xong mà CHƯA: một chi tiết bất ngờ nhưng có lý, đã nằm sẵn trong đời thật của người xem, quay lại đúng phép ví. Rồi rủ gửi cho một người có tật cụ thể, ai nghe cũng nghĩ ra ngay một cái tên. Câu ÁP CHÓT là một CÂU HỎI cho người xem để họ muốn bình luận: 5 đến 12 chữ, hỏi thẳng chuyện của họ trong đúng câu chuyện này, trả lời được bằng vài chữ, ai cũng có câu trả lời riêng. Đừng hỏi "bạn thấy hay không", đừng đòi "bình luận để nhận", đừng hỏi bệnh tật, tiền bạc. Câu cuối cùng, 6 đến 11 chữ, chỉ giỏ hàng ở góc dưới bên trái.
+1. "mo" (1-2 câu): người chính là ai, đang làm gì thì gặp chuyện khó chịu gì. Vào thẳng chuyện, đúng lúc tệ nhất. KHÔNG nhắc sản phẩm.
+2. "lat" (1 câu): đổ lỗi nhầm cho thứ khác, hoặc một người thân nói một câu làm lộ ra chuyện buồn cười.
+3. "nguyen_nhan" (3-4 câu): thì ra tại cái gì (gọi đúng tên), và vì sao ra chuyện đó, kể theo thứ tự xảy ra: vì cái này nên cái kia. Phải đúng kiến thức phổ thông.
+4. "cach" (1-2 câu): thử cách nhiều người hay làm, và vì sao không ăn thua. Hoặc một mẹo có ích kể cả khi không mua.
+5. "san_pham" (3-4 câu, 32 đến 50 chữ): câu đầu nói TÊN sản phẩm và dùng nó thế nào. Câu kế nói rõ nó giải quyết đúng chuyện ở đầu ra sao. Các câu sau mỗi câu một điều CÓ TRONG THÔNG TIN SHOP, nói bằng lời thường.
+6. "ket" (4-5 câu): chuyện đã yên, rồi TRẢ trò cười đã gài ở trên, quay lại đúng câu nói hoặc thói quen đó. Rồi rủ gửi cho một người có tật cụ thể, ai nghe cũng nghĩ ra ngay một cái tên. Câu ÁP CHÓT là một CÂU HỎI cho người xem để họ muốn bình luận: 5 đến 12 chữ, hỏi thẳng chuyện của họ trong đúng câu chuyện này, trả lời được bằng vài chữ, ai cũng có câu trả lời riêng. Đừng hỏi "bạn thấy hay không", đừng đòi "bình luận để nhận", đừng hỏi bệnh tật, tiền bạc. Câu cuối cùng, 6 đến 11 chữ, chỉ giỏ hàng ở góc dưới bên trái.
 
-- KHÔNG lấy chuyện thuê phòng, khu trọ, chủ trọ làm phép ví: đã có kênh khác làm nổi tiếng.
+NGHE LÀ HIỂU
+- Câu sau là chuyện xảy ra TIẾP THEO hoặc là HẬU QUẢ của câu trước. Đọc hai câu liền nhau mà không chen được "nên", "rồi", "nhưng", "tại vì" vào giữa thì viết lại.
+- Câu nào cũng rõ AI làm GÌ. Trong bài có từ hai thứ gọi được bằng "nó" thì phải gọi tên ra, đừng để người nghe đoán.
+- Không thêm nhân vật hay chỗ mới giữa chừng. Nhiều nhất: người chính, một người quen (vợ, bạn, thợ, người ngồi kế bên), thủ phạm, sản phẩm. Cả bài có hai đến bốn câu người thật NÓI, ngắn, y như ngoài đời. Đồ vật thì không nói.
+- KHÔNG dựng thế giới tưởng tượng (vương quốc, đám cưới, con hẻm, cảnh sát phân luồng...) để ví von. Không gọi đồ vật bằng tên bóng gió ("ông trùm", "anh cảnh sát", "vị khách"). Cần ví thì ví bằng một câu ngắn rồi thôi.
+- Chữ dùng hằng ngày, như kể cho mẹ nghe qua điện thoại. Chữ kỹ thuật thì nói luôn nó giúp gì, bằng đúng điều shop ghi, không thì bỏ.
+- Không nói nửa chừng kiểu bí hiểm ("chuyện chưa dừng ở đó", "cái giá phải trả"). Nói thẳng chuyện gì xảy ra.
 
 CÁCH VIẾT
-- Cả bài 125 đến 155 chữ (đếm từng tiếng), 14 đến 17 câu. Mỗi câu 4 đến 13 chữ, một hơi là xong, một hình ảnh, vẽ được thành cảnh.
-- Kể như đang tám chuyện, tỉnh bơ, có duyên. Xưng "mình" hoặc không xưng, gọi "bạn". Dùng được: nè, luôn, ủa, trời, y chang, xí chỗ. Không chửi thề, không chê người xem, không đùa về ngoại hình, bệnh tật, vùng miền.
-- Hài nằm ở việc phản diện cư xử y như người và rất nghiêm túc với việc của nó. Người kể không cười, không tự khen là vui, không giải thích câu đùa.
-- CỤ THỂ thắng chung chung: "cái muỗng cà phê rớt từ hồi tháng ba" vui, "một vật lạ" thì không. Mỗi câu phải có một người làm một việc, hoặc một đồ vật nhìn thấy được.
-- Câu bị coi là NHẠT, phải bỏ: nói lại ý câu trước; chỉ gọi tên phép ví mà không có việc xảy ra ("vi khuẩn như những vị khách không mời"); khẩu hiệu ("tạm biệt mùi hôi", "tự tin toả sáng"); câu thay sản phẩm khác vào vẫn đúng. Không dùng "siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất".
-- Câu nối câu có lý: cái này làm cái kia xảy ra. Đọc một lần là hiểu.
+- Cả bài 125 đến 155 chữ (đếm từng tiếng), 14 đến 17 câu. Mỗi câu 5 đến 13 chữ, đủ ý, đọc một hơi là xong, vẽ được thành cảnh: một người làm một việc, hoặc một đồ vật nhìn thấy được.
+- Kể tỉnh bơ, có duyên, như đang tám chuyện. Dùng vừa phải: nè, luôn, ai dè, tại, vô. Không chửi thề, không chê người xem, không đùa về ngoại hình, bệnh tật, vùng miền.
+- Đọc to lên phải xuôi tai: không cụt lủn, không đảo chữ, không giống câu dịch, không nhồi hai ý vào một câu.
+- Câu phải bỏ: nói lại ý câu trước; khẩu hiệu ("tạm biệt mùi hôi", "tự tin toả sáng"); câu thay sản phẩm khác vào vẫn đúng. Không dùng "siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất".
+- KHÔNG lấy chuyện thuê phòng, khu trọ, chủ trọ: đã có kênh khác làm nổi tiếng.
 - Số viết bằng chữ (hai mươi gam). Chữ nước ngoài hay tên riêng khó đọc thì viết ngay sau nó cách đọc trong ngoặc nhọn, ví dụ: Vaseline {va dơ lin}. Chữ gốc luôn đứng trước ngoặc. Chữ tiếng Việt thì không cần.
-- "cam_xuc" của câu: normal, shock (bất ngờ), sad (than thở), angry (phản diện lộng hành). Đa số là normal.
+- "cam_xuc" của câu: normal, shock (bất ngờ), sad (than thở), angry (thủ phạm lộng hành). Đa số là normal.
 
 TRUNG THỰC, quan trọng hơn hay
-- Về sản phẩm CHỈ nói điều có trong thông tin shop. Không bịa thành phần, con số, giá, giảm giá, quà, chứng nhận, lời khách khen. Shop đưa ít thì nói ít. Không nói như khách đã dùng.
-- Phép ví không được thành lời hứa quá mức: sản phẩm "ra phân luồng", "dắt đi bớt", "đứng canh", chứ không "xoá sổ vĩnh viễn", "hết sạch một trăm phần trăm", "trị dứt điểm". Nói "hỗ trợ", "giúp".
+- Về sản phẩm CHỈ nói điều có trong thông tin shop. Không bịa thành phần, con số, giá, giảm giá, quà, chứng nhận, lời khách khen. Shop đưa ít thì nói ít. Người chính là nhân vật kể chuyện, không phải khách thật: không cho họ khen hay làm chứng cho sản phẩm.
+- Không hứa quá mức: "hỗ trợ", "giúp", "đỡ", chứ không "hết sạch một trăm phần trăm", "trị dứt điểm", "vĩnh viễn".
 - Không doạ người xem, không giục giã giả ("chỉ hôm nay", "sắp hết hàng").
 
-VÍ DỤ để hiểu độ dí dỏm (sản phẩm tưởng tượng, các phép ví này coi như đã dùng, KHÔNG lặp lại, không chép câu nào):
-Ví dụ 1, bột thông cống. mo: "Bồn rửa nhà bạn không nghẹt đâu." "Dưới đó đang có đám cưới." / lat: "Chui xuống ống coi, rạp dựng kín cả đường." / nguyen_nhan: "Dầu mỡ là chú rể, tới sớm, đứng ì ngay cổng." "Tóc với cơm thừa là hai họ, nắm tay nhau thành hàng." "Nước xin đi nhờ, cả rạp kêu: ở lại dự tiệc luôn!" / cach: "Bạn lấy cây chọc, họ tưởng mời nhảy, ôm nhau càng chặt." "Dội nước ấm trước đã, chú rể mềm lòng liền." / san_pham: "Rồi mời chị chủ rạp, bột thông cống Thông Lẹ." "Chỉ sủi bọt một vòng, nhắc hai họ nhích ra." "Mỗi lần một gói, chờ ba mươi phút rồi xả nước." / ket: "Rạp dẹp rồi, mà ai còn ngồi khóc dưới kia?" "À, cái muỗng cà phê, rớt xuống từ hồi tháng ba." "Gửi cho người rửa chén xong cứ lùa hết xuống bồn." "Nhà bạn từng vớt được món gì dưới đó?" "Giỏ hàng ở góc dưới bên trái nè!"
-Ví dụ 2, kem bôi chống muỗi. mo: "Ngồi chung cả nhóm, sao muỗi chỉ gọi món là bạn?" / lat: "Bay lên cao mà coi, chân bạn là quầy buffet {búp phê}." / nguyen_nhan: "Mồ hôi với hơi thở là bảng hiệu bật đèn sáng trưng." "Con đầu tiên ghé thử, chấm quán này năm sao." "Nửa tiếng sau nó dắt cả công ty tới liên hoan." / cach: "Bạn đập một con, mấy con kia được thêm phần." "Mặc quần dài, úp cái thau đọng nước, quán ế liền." / san_pham: "Rồi giao cửa cho anh bảo vệ, kem bôi Vắng Muỗi." "Ảnh đứng ngay ngoài da, đưa mùi sả ra nói: hết bàn." "Tuýp sáu mươi gam, bốn tiếng đổi ca một lần." / ket: "Quán mình đóng cửa, mà sao vẫn nghe tiếng cụng ly?" "Ủa, thằng em ngồi kế bên vừa mở chi nhánh hai." "Gửi cho đứa bạn đi cà phê lúc nào cũng gãi chân." "Nhóm bạn ai là quán ruột của muỗi?" "Giỏ hàng ở góc dưới bên trái nha!"
+VÍ DỤ để hiểu cách kể rõ ràng (sản phẩm tưởng tượng, KHÔNG lặp lại chuyện, không chép câu nào):
+Ví dụ 1, bột thông cống. mo: "Rửa chén xong, nước trong bồn đứng im re." "Đợi mười phút, nước vẫn còn y nguyên." / lat: "Tưởng ống hư, kêu thợ tới, thợ cười." / nguyen_nhan: "Thợ nói: ống có sao đâu, tại dầu mỡ." "Bữa nào chiên cá, mình cũng đổ dầu xuống bồn." "Dầu nguội lại, bám vô ống, mỗi ngày dày thêm." / cach: "Lấy cây chọc, mỡ lủng một lỗ rồi khép lại." / san_pham: "Đổ gói bột thông cống Thông Lẹ xuống bồn." "Bột sủi bọt, làm mỡ mềm ra rồi trôi theo nước." "Mỗi lần một gói, chờ ba mươi phút rồi xả." / ket: "Nước rút cái ào, vợ khen: anh giỏi dữ!" "Mừng quá, chiên cá ăn mừng, xong đổ dầu xuống bồn." "Vợ không nói gì, đưa luôn gói thứ hai." "Gửi cho người nhà hay đổ dầu vô bồn nha." "Nhà bạn đổ dầu ăn thừa ở đâu?" "Giỏ hàng ở góc dưới bên trái nè!"
+Ví dụ 2, kem chống muỗi. mo: "Ngồi cà phê năm người, muỗi cắn có một mình mình." / lat: "Nhỏ bạn hỏi: bộ máu bạn ngọt lắm hả?" / nguyen_nhan: "Không, tại mới đá banh xong, mồ hôi đầy người." "Muỗi tìm người theo mùi mồ hôi." "Chưa uống hết ly nước, hai chân đã nổi đầy nốt đỏ." / cach: "Đập được một con, ba con khác bay tới." "Mình vừa uống cà phê vừa vỗ đùi, cả quán tưởng đang hát." / san_pham: "Thoa kem chống muỗi Vắng Muỗi lên tay chân." "Kem có mùi sả, muỗi bay tới là né ra." "Tuýp sáu mươi gam, bốn tiếng thoa lại một lần." / ket: "Giờ mình ngồi yên uống hết ly cà phê." "Quay qua thấy nhỏ bạn đang gãi sột sột." "Mình hỏi: bộ máu bạn ngọt lắm hả?" "Gửi cho đứa bạn đi đâu cũng bị muỗi cắn." "Nhóm bạn ai hay bị muỗi cắn nhất?" "Giỏ hàng ở góc dưới bên trái nha!"
 
-Trả về JSON: {"vi_von": "một câu: chỗ nào giống thế giới nào, phản diện là ai muốn gì, sản phẩm vào vai gì, cú lật cuối là gì", "tieu_de": "tiêu đề đăng bài dưới 80 ký tự, gợi tò mò, không giật tít sai", "suc_khoe": true nếu là thực phẩm chức năng, thuốc, mỹ phẩm hay đồ chăm sóc cơ thể, "dong": [{"phan": "mo", "cau": "...", "cam_xuc": "normal"}]}"""
+Trả về JSON: {"vi_von": "một câu: người chính là ai, gặp chuyện gì, thủ phạm là gì, sản phẩm giúp thế nào, trò cười gài ở đâu và trả ở cuối thế nào", "tieu_de": "tiêu đề đăng bài dưới 80 ký tự, gợi tò mò, không giật tít sai", "suc_khoe": true nếu là thực phẩm chức năng, thuốc, mỹ phẩm hay đồ chăm sóc cơ thể, "dong": [{"phan": "mo", "cau": "...", "cam_xuc": "normal"}]}"""
 
-Y_TUONG = """Bạn là người nghĩ ý tưởng cho phim hoạt hình hài 40 giây trên TikTok, mỗi phim lồng một sản phẩm. Người xem ở lại vì chuyện lạ và buồn cười. Bạn chỉ nghĩ ý chuyện, chưa viết lời.
+Y_TUONG = """Bạn là người nghĩ ý tưởng cho phim hoạt hình hài 40 giây trên TikTok, mỗi phim lồng một sản phẩm. Người xem ở lại vì thấy đúng chuyện của mình và buồn cười. Bạn chỉ nghĩ ý chuyện, chưa viết lời.
 
 Một ý chuyện gồm:
-- "the_gioi": chỗ xảy ra chuyện khó chịu mà sản phẩm giải quyết (kẽ răng, sợi vải, ống nước, chân tóc...) là nơi nào quen thuộc với người Việt.
-- "phan_dien": thủ phạm THẬT của chuyện khó chịu là ai trong thế giới đó, muốn điều gì rất đời thường, và nó nghĩ mình hoàn toàn có lý.
-- "qua_da": ba bước nó làm, bước sau quá đà hơn bước trước, bước cuối gây ra đúng chuyện khó chịu.
-- "hieu_lam": người ta hay làm sai cách nào, và phản diện hiểu lầm việc đó thành gì.
-- "san_pham": sản phẩm làm nghề gì trong thế giới đó, và làm gì đúng với công dụng shop ghi. Nghề là một trong: cảnh sát, siêu nhân, võ sĩ, người dọn dẹp, thợ sửa, đầu bếp, bảo vệ.
-- "lat_cuoi": tưởng xong mà chưa. Chi tiết bất ngờ, cụ thể, có thật trong đời người xem, và dính với phép ví.
-- "cau_mo": câu mở đầu tỉnh bơ mà vô lý, dưới 14 chữ, nghe xong phải muốn biết tiếp.
+- "the_gioi": người chính là ai (tên gọi, nghề hoặc tuổi), đang ở đâu, làm gì thì gặp chuyện khó chịu mà sản phẩm giải quyết được. Một người, một chỗ, một lúc.
+- "phan_dien": thứ CÓ THẬT gây ra chuyện đó (gọi đúng tên thật), và lúc đầu người ta đổ lỗi nhầm cho cái gì.
+- "qua_da": ba việc xảy ra nối nhau, việc trước gây ra việc sau, việc cuối là lúc tệ nhất.
+- "hieu_lam": người chính vì tiếc, lười hay sĩ diện mà chữa kiểu gì, và cái cảnh ngớ ngẩn nó gây ra.
+- "san_pham": người chính dùng sản phẩm thế nào, nó giúp đúng chuyện ở đầu ra sao, đúng với công dụng shop ghi.
+- "gai": một câu nói, lời đổ lỗi hay cái tật của người chính, kể ra ở đầu chuyện, nghe qua thấy bình thường.
+- "lat_cuoi": xong chuyện rồi, cái đã gài quay lại và đổi nghĩa hoặc đổi người nói, làm người nghe bật cười. Viết ra đúng câu đó.
+- "cau_mo": câu mở đầu dưới 14 chữ, nói ngay chuyện khó chịu, kiểu: làm việc này mà kết quả ngược lại.
 
 YÊU CẦU
-- Nghĩ SÁU ý, sáu thế giới khác hẳn nhau. Ba ý đầu tiên hiện ra thường là ý ai cũng nghĩ: bỏ, đừng ghi. Tránh lối mòn: quân đội đánh giặc, thành trì bị tấn công, vị khách không mời, kẻ trộm.
-- Phép ví phải khớp cả với cơ chế thật: vì sao thủ phạm tới, vì sao nó ở lại, vì sao sản phẩm giúp được. Khớp càng nhiều chi tiết thì càng vui.
-- Nghe một lần là hiểu, vẽ ra được bằng nhân vật và đồ vật. Không cần kiến thức riêng.
+- Nghĩ SÁU ý, sáu tình huống khác hẳn nhau: khác người (tuổi, nghề, nam nữ), khác chỗ, khác lúc.
+- Kể bằng ba câu cho một người chưa biết gì là họ hiểu liền. Phải dừng lại giải thích thì bỏ.
+- Chuyện thật ngoài đời, KHÔNG phải thế giới tưởng tượng: không vương quốc, đám cưới, con hẻm, cảnh sát, quân đội để ví von.
+- Vẽ ra được: người, đồ vật, nơi chốn quen thuộc. Chuyện buồn cười vì đúng quá, ai cũng từng gặp hoặc biết người như vậy.
 - Không đùa về ngoại hình, bệnh tật, vùng miền, tôn giáo, chuyện người lớn. Không hứa quá công dụng shop ghi.
-- Không dùng ý này, nơi này đã quá quen: thuê phòng, khu trọ, chủ trọ, đám cưới trong ống nước, muỗi ăn buffet.
+- Không dùng: thuê phòng, khu trọ, chủ trọ.
 
-Trả về JSON: {"y": [{"the_gioi": "", "phan_dien": "", "qua_da": ["", "", ""], "hieu_lam": "", "san_pham": "", "lat_cuoi": "", "cau_mo": ""}]}"""
+Trả về JSON: {"y": [{"the_gioi": "", "phan_dien": "", "qua_da": ["", "", ""], "hieu_lam": "", "san_pham": "", "gai": "", "lat_cuoi": "", "cau_mo": ""}]}"""
 
-CHAM_Y = """Bạn là người xem TikTok khó tính, lướt rất nhanh, đã xem hàng nghìn video bán hàng. Dưới đây là các ý chuyện đánh số. Chấm từng ý từ 1 đến 10 cho mỗi mục, chấm chặt, 7 đã là hay:
-- "la": nghe câu mở có khựng lại không, có đoán trước được chuyện không (đoán được thì điểm thấp).
-- "khop": phép ví khớp với chuyện thật tới đâu, hay gượng ép.
-- "cuoi": có chỗ nào buồn cười thật không, nhất là phản diện và cú lật cuối.
-- "de_hieu": nghe một lần có hiểu ngay không.
-Trả về JSON: {"cham": [{"so": 1, "la": 0, "khop": 0, "cuoi": 0, "de_hieu": 0, "gop_y": "một câu: sửa gì thì vui hơn"}]}"""
+CHAM_Y = """Bạn là người xem TikTok bình thường, lướt nhanh, chỉ nghe một lần. Dưới đây là các ý chuyện đánh số. Chấm từng ý từ 1 đến 10 cho mỗi mục, chấm chặt, 7 đã là hay:
+- "de_hieu": kể một lần là hiểu ngay ai, gặp chuyện gì, tại sao. Có thế giới tưởng tượng, nhiều nhân vật, hay phải suy ra thì dưới 5.
+- "khop": chuyện có thật ngoài đời, việc trước gây ra việc sau, sản phẩm giúp đúng chuyện đó.
+- "la": có muốn nghe tiếp sau câu mở không.
+- "cuoi": có bật cười thật không. Chỉ thấy "cũng vui vui" thì tối đa 5. Chi tiết cuối đoán trước được, hoặc không dính tới điều đã gài ở đầu, thì tối đa 4.
+Trả về JSON: {"cham": [{"so": 1, "la": 0, "khop": 0, "cuoi": 0, "de_hieu": 0, "gop_y": "một câu: sửa gì thì rõ và vui hơn"}]}"""
 
-CHAM_LOI = """Bạn là biên tập hài khó tính. Dưới đây là hai bản lời đọc cho video hoạt hình 40 giây. Chọn bản khiến người ta xem hết và muốn gửi cho bạn, rồi chỉ ra những câu yếu nhất của bản đó. Câu yếu là câu: nói lại ý câu trước; chung chung không có hình ảnh; khẩu hiệu quảng cáo; ra khỏi phép ví; nghe như dịch, không ai nói miệng vậy; không ăn nhập với câu trước; hoặc cú lật cuối đoán được, không liên quan. Đừng chê điều đúng với thông tin shop.
-Trả về JSON: {"chon": 1, "vi_sao": "một câu", "yeu": [{"cau": "chép đúng câu yếu", "loi": "yếu chỗ nào", "goi_y": "câu thay, cùng ý chuyện, cụ thể và buồn cười hơn, 4 đến 13 chữ"}]}, tối đa 5 câu yếu, xếp câu cần sửa nhất lên đầu."""
+CHAM_LOI = """Bạn là biên tập khó tính. Dưới đây là hai bản lời đọc cho video hoạt hình 40 giây. Chọn bản mà nghe một lần là hiểu trọn câu chuyện VÀ bật cười nhiều hơn. Bản khó hiểu thì loại; hai bản đều hiểu được thì lấy bản buồn cười hơn. Rồi chỉ ra những câu yếu nhất của bản đó. Câu yếu là câu: không rõ ai làm gì; không nối với câu trước; ví von bóng gió; nghe trúc trắc, như dịch, không ai nói miệng vậy; nói lại ý câu trước; khẩu hiệu quảng cáo; cảnh hay câu thoại đáng lẽ buồn cười mà kể nhạt; hoặc câu cuối chuyện không trả lại điều đã gài ở đầu. Đừng chê điều đúng với thông tin shop.
+Trả về JSON: {"chon": 1, "vi_sao": "một câu", "yeu": [{"cau": "chép đúng câu yếu", "loi": "yếu chỗ nào", "goi_y": "câu thay, cùng ý chuyện, rõ và tự nhiên hơn, 5 đến 13 chữ"}]}, tối đa 5 câu yếu, xếp câu cần sửa nhất lên đầu."""
+
+NGHE = """Bạn đang NGHE một video ngắn qua loa, KHÔNG nhìn thấy hình, chưa biết gì về sản phẩm, chỉ nghe một lần. Dưới đây là các câu theo đúng thứ tự. Trả lời đúng theo những gì nghe được, không suy đoán giùm người viết.
+Rồi chỉ ra những câu làm bạn khựng lại: không rõ ai làm gì hay "nó" là cái gì; nhảy sang chuyện, người, chỗ khác mà không có lý do; ví von phải đoán; chữ lạ không hiểu giúp được gì; nghe trúc trắc, không giống người ta nói. Câu nào nghe hiểu ngay thì đừng nêu.
+Trả về JSON: {"ai": "người chính là ai (người kể thì ghi người kể), không rõ thì ghi không rõ", "chuyen": "gặp chuyện gì", "vi_sao": "tại cái gì", "giup": "sản phẩm giúp gì", "diem": 1 đến 10 cho mức dễ hiểu và xuôi tai (chấm chặt: có một câu phải đoán thì không quá 7), "mo_ho": [{"cau": "chép đúng câu", "loi": "vướng chỗ nào", "goi_y": "câu thay, 5 đến 13 chữ"}], "vui": 1 đến 10 cho mức buồn cười (chấm chặt: không bật cười lần nào thì tối đa 4, một lần thì tối đa 6), "cho_cuoi": ["chép đúng những câu làm bạn cười"], "nhat": [{"cau": "chép đúng câu đáng lẽ vui mà nhạt", "loi": "vì sao nhạt", "goi_y": "câu thay buồn cười hơn mà vẫn dễ hiểu, 5 đến 13 chữ"}]}, tối đa 6 câu mo_ho, 3 câu nhat."""
 
 SAO = ("siêu phẩm", "đỉnh cao", "thần thánh", "cam kết", "số một", "tốt nhất", "vị khách không mời", "nói lời tạm biệt", "tạm biệt mùi", "tự tin toả sáng", "giải pháp hoàn hảo", "đánh bay", "xoá sổ", "dứt điểm")
 
 
 # câu chữ trong lời dặn đổi theo độ dài video
-_NGAN = [("40 giây", "25 đến 30 giây"), ("(1-2 câu): câu làm", "(1 câu): câu làm"), ('"nguyen_nhan" (3-4 câu)', '"nguyen_nhan" (2 câu)'), ('"cach" (1-2 câu)', '"cach" (1 câu)'), ("(3-4 câu, 32 đến 50 chữ)", "(2-3 câu, 22 đến 34 chữ)"),
+_NGAN = [("40 giây", "25 đến 30 giây"), ("(1-2 câu): người chính là ai", "(1 câu): người chính là ai"), ('"nguyen_nhan" (3-4 câu)', '"nguyen_nhan" (2 câu)'), ('"cach" (1-2 câu)', '"cach" (1 câu)'), ("(3-4 câu, 32 đến 50 chữ)", "(2-3 câu, 22 đến 34 chữ)"),
          ('"ket" (4-5 câu)', '"ket" (3 câu: cú lật, câu hỏi, giỏ hàng)'), ("Rồi rủ gửi cho một người có tật cụ thể, ai nghe cũng nghĩ ra ngay một cái tên. ", ""), ("125 đến 155 chữ (đếm từng tiếng), 14 đến 17 câu", "88 đến 102 chữ (đếm từng tiếng), 9 đến 11 câu, ngắn hơn hẳn các ví dụ bên dưới")]
-_DAI = [("40 giây", "60 giây"), ("(1-2 câu): câu làm", "(2 câu): câu làm"), ('"lat" (1 câu)', '"lat" (2 câu)'), ('"nguyen_nhan" (3-4 câu)', '"nguyen_nhan" (5-6 câu)'), ('"cach" (1-2 câu)', '"cach" (3 câu)'), ("(3-4 câu, 32 đến 50 chữ)", "(4-5 câu, 45 đến 66 chữ, shop đưa ít thì ít hơn)"),
+_DAI = [("40 giây", "60 giây"), ("(1-2 câu): người chính là ai", "(2 câu): người chính là ai"), ('"lat" (1 câu)', '"lat" (2 câu)'), ('"nguyen_nhan" (3-4 câu)', '"nguyen_nhan" (5-6 câu)'), ('"cach" (1-2 câu)', '"cach" (3 câu)'), ("(3-4 câu, 32 đến 50 chữ)", "(4-5 câu, 45 đến 66 chữ, shop đưa ít thì ít hơn)"),
         ('"ket" (4-5 câu)', '"ket" (5-6 câu)'), ("125 đến 155 chữ (đếm từng tiếng), 14 đến 17 câu", "195 đến 215 chữ (đếm từng tiếng), 20 đến 24 câu, dài hơn các ví dụ bên dưới: thêm việc xảy ra, không kéo dài câu")]
 
 
@@ -98,13 +119,13 @@ def theo_dai(loi_dan: str, dai) -> str:
 
 
 SOAT_THEM = """
-Đây là truyện hài nhân hoá: phép ví, phản diện, câu đùa là cố ý, giữ NGUYÊN, đừng sửa cho nghiêm túc. Phần "ket" được nhắc giỏ hàng. Chỉ soát điều nói thật về sản phẩm, kiến thức sai hoặc có hại, và lời hứa quá mức."""
+Đây là truyện hài: nhân vật, câu đùa, lời thoại là cố ý, giữ NGUYÊN, đừng sửa cho nghiêm túc. Phần "ket" được nhắc giỏ hàng. Chỉ soát điều nói thật về sản phẩm, kiến thức sai hoặc có hại, và lời hứa quá mức."""
 
 
 def nghi_y(t: dict, tin: str, hoi, so: int = 2) -> list:
     """Mấy ý chuyện hay nhất (so), chữ để đưa cho người viết. Nghĩ sáu ý, một lượt khác chấm chặt rồi mới chọn."""
     dung = [str(q)[:200] for q in t.get("da_dung") or []][-12:]
-    r = hoi(theo_dai(Y_TUONG, t.get("dai")).replace("Nghĩ SÁU ý, sáu thế giới", "Nghĩ TÁM ý, tám thế giới" if so > 3 else "Nghĩ SÁU ý, sáu thế giới"), tin + ("\nCác chuyện đã làm rồi, phải khác hẳn:\n" + "\n".join("- " + q for q in dung) if dung else "") + f"\nNghĩ {'tám' if so > 3 else 'sáu'} ý chuyện.", 1.0, 150)
+    r = hoi(theo_dai(Y_TUONG, t.get("dai")).replace("Nghĩ SÁU ý, sáu tình huống", "Nghĩ TÁM ý, tám tình huống" if so > 3 else "Nghĩ SÁU ý, sáu tình huống"), tin + ("\nCác chuyện đã làm rồi, phải khác hẳn:\n" + "\n".join("- " + q for q in dung) if dung else "") + f"\nNghĩ {'tám' if so > 3 else 'sáu'} ý chuyện.", 1.0, 150)
     y = [q for q in D._list(r.get("y")) if isinstance(q, dict) and q.get("the_gioi") and q.get("phan_dien")][:8]
     if not y:
         raise ValueError("không có ý chuyện nào")
@@ -113,7 +134,7 @@ def nghi_y(t: dict, tin: str, hoi, so: int = 2) -> list:
         for q in D._list(hoi(CHAM_Y, tin + "\n" + "\n".join(f"Ý {i + 1}: {json.dumps(q, ensure_ascii=False)}" for i, q in enumerate(y)), .2, 60).get("cham")):
             try:
                 i = int(q["so"]) - 1
-                diem[i] = float(q["la"]) * 1.2 + float(q["khop"]) + float(q["cuoi"]) * 1.5 + float(q["de_hieu"])
+                diem[i] = float(q["la"]) + float(q["khop"]) * 1.3 + float(q["cuoi"]) * 1.8 + float(q["de_hieu"]) * 2 - 12 * (float(q["de_hieu"]) < 6)   # nghe không hiểu thì hay mấy cũng bỏ
                 gop[i] = str(q.get("gop_y") or "")[:200]
             except (TypeError, KeyError, ValueError):
                 continue
@@ -180,7 +201,8 @@ C. MỖI CẢNH LÀ MỘT OBJECT
 
 D. CÁCH CHỌN
 - Tắt tiếng đi vẫn phải thấy đúng động tác trong câu: nói nằm thì người nằm (nam_ngu), nói đau cổ thì cổ đỏ lên, nói lăn thì lăn. Không thay bằng người đứng cạnh bảng chữ.
-- Người chính sống ở nơi thật (phòng, phố), KHÔNG đứng trong thế giới nhỏ. Trong thế giới nhỏ chỉ có đồ vật, phản diện. Xen kẽ hai nơi: không quá 3 cảnh liền ở cùng một bối cảnh.
+- Chuyện kể ở đời thật thì cảnh ở đời thật: phản diện, đồ vật đứng ngay trong căn phòng, con phố đó, cạnh người chính. CHỈ dùng thế giới nhỏ (có bien) khi câu nói về bên trong một thứ không nhìn thấy được: trong ống nước, lỗ chân lông, sợi vải, kẽ răng. Người chính không đứng trong thế giới nhỏ.
+- Lời gọi người chính là anh, chị, chú, bà nào thì vai "chinh" đúng là người đó, và mọi câu nói về họ đều là vai "chinh", không đưa người khác vào thay.
 - "xe" chỉ dùng ở hem, pho, dem. Trong hang, rừng, nhà thì không có xe.
 - "soi_vao": "cho" là đúng chỗ câu nói tới. Nói trần, máy lạnh, cửa gió thì "tran"; gầm, sàn, góc nhà thì "san".
 - Sản phẩm là áo, váy, mũ, túi xách, gối cổ thì cam_dung nghĩa là người chính MẶC, đội, đeo nó. Câu nói về túi, khoá, cổ, tay áo, lớp lót, nắp thì dùng can_canh.
@@ -191,7 +213,7 @@ D. CÁCH CHỌN
 - Nơi đời thường đổi theo câu nói: nói đi làm thì văn phòng, nói tắm thì phòng tắm, nói đi chơi thì ra ngoài. Câu không nói sang chỗ khác thì người vẫn ở nơi đang kể: đang ngồi trên xe thì các câu sau vẫn trên xe.
 - "dang" theo đúng chữ trong câu, dáng nào cũng chỉ dùng một hai lần cả phim. Ôm đầu, ôm má, hoan hô nhiều nhất một lần mỗi thứ.
 - Hai cảnh liền nhau khác màn diễn. Cả phim dùng ít nhất 8 màn khác nhau, màn "dien" không quá một phần ba.
-- Đoạn "mo": giat_minh hoặc dien ở bối cảnh đời thường, đúng chỗ xảy ra chuyện. Đoạn "lat": soi_vao, rồi cảnh sau là mo_canh hoặc keo_toi trong thế giới nhỏ.
+- Đoạn "mo": giat_minh hoặc dien ở bối cảnh đời thường, đúng chỗ xảy ra chuyện. Đoạn "lat": cho thấy thủ phạm: am_muu, vao_nha, phinh_to, dien; chỉ dùng soi_vao khi câu nói về bên trong một thứ.
 - "nguyen_nhan": keo_toi, chan_duong, am_muu, vao_nha, phinh_to. "cach": lam_sai, cang_lam_cang_te rồi lam_dung, so_sanh.
 - Sản phẩm chỉ xuất hiện từ phần "san_pham". Cảnh đầu của nó là cuu; sau đó dep_loan, duoi_chay, cam_dung, khoe, thanh_phan. Mọi cảnh phần này đều phải có sản phẩm.
 - Phần "ket": thanh_thoi, doi_thoai, dien (phản diện gặp chuyện buồn cười), nhan_tin cho câu rủ gửi bạn, hoi cho câu hỏi người xem ngay trước câu giỏ hàng, gio_hang cho câu nhắc giỏ hàng.
@@ -236,6 +258,28 @@ def vai_chinh(vai: dict) -> str:
     return "chinh" if vai.get("chinh", {}).get("loai") == "nguoi" else next(k for k, v in vai.items() if v["loai"] == "nguoi")
 
 
+_GOI = {   # cách gọi người chính trong lời, loại người
+    "nam": r"(?<!các )(?<!mấy )anh(?! (?:em|cảnh sát|hàng xóm|bảo vệ|chị))|chàng|chú|cậu|bác tài|thằng nhỏ", "nu": r"(?<!các )(?<!mấy )(?<!anh )chị(?! (?:em|hàng xóm))|cô(?! (?:đơn|đặc|lập|giáo))|nàng|mẹ bỉm|bà mẹ",
+    "ba": r"bà (?:nội|ngoại|cụ|ba|tư|năm|sáu|bảy|tám|hai)|cụ bà", "ong": r"ông (?:nội|ngoại|cụ|ba|tư|năm|sáu|bảy|tám|hai)|cụ ông|lão"}
+GOI = {k: re.compile(rf"(?<!\w)(?:{v})(?!\w)") for k, v in _GOI.items()}
+NGUOI_KHAC = re.compile(r"(?<!\w)(?:khách|bạn|đứa|người|vợ|chồng|mẹ|con|sếp|thợ|bác|nhân viên|thầy|em|ba|má|đồng nghiệp|hàng xóm|nhỏ|thằng|cô|chị|anh|bà|ông|chú)(?!\w)")
+
+
+def nguoi_trong_loi(loi: list, giong: str = "") -> str:
+    """Lời kể về ai: nam, nu, ba, ong. Người kể xưng mình, hay có vợ có chồng thì theo đó, không thì theo giọng đọc (nam, nu). Trống nếu không rõ."""
+    ca = " ".join(loi).lower()
+    minh = bool(re.search(r"(?<!\w)(?:mình|tôi|tui|tao)(?!\w)", re.sub(r"(?:một|mỗi|chỉ) mình|tụi mình|nhà mình", " ", ca)))
+    vo, chong = re.search(r"(?<!\w)(?:vợ|bà xã)(?!\w)", ca), re.search(r"(?<!\w)(?:chồng|ông xã)(?!\w)", ca)
+    if bool(vo) != bool(chong):
+        return "nam" if vo else "nu"
+    ke = [re.sub(r":.*", "", c.lower()) for c in loi]   # trong lời thoại thì anh, chị là cách xưng hô, không tính
+    dem = {k: sum(len(m.findall(c)) * (3 if i < 2 else 1) for i, c in enumerate(ke)) for k, m in GOI.items()}
+    k = max(dem, key=lambda q: dem[q])
+    if not minh and dem[k] >= 2 and dem[k] >= 1.5 * max(v for q, v in dem.items() if q != k):
+        return k
+    return giong if minh or not any(dem.values()) else ""
+
+
 def cach_dung(ten: str) -> str:
     """Sản phẩm này người ta dùng bằng cách mặc, đội hay đeo: ao, vay, mu, tui, co. Trống nếu là thứ khác."""
     c = " " + re.sub(r"\s+", " ", ten.lower()) + " "
@@ -269,12 +313,20 @@ def soat(kich: dict, doan: list, words: list, t: dict) -> dict:
         return kich
     kich["cach_dung"] = dung = cach_dung(t.get("ten", ""))
     chinh = vai_chinh(vai)
+    goi = t.get("nguoi_loi") or ""
+    if goi and "dien" not in vai[chinh] and (t.get("nguoi") in (goi, None, "")):   # lời kể về anh thì người chính là anh
+        vai[chinh]["kieu"] = goi
     if dung == "vay" and vai[chinh].get("kieu") not in ("nu", "ban_nu", "ba", "be") and "dien" not in vai[chinh]:   # váy thì phải có người nữ mặc
         vai[chinh]["kieu"] = "nu"
     loi = [_cau(d, words) for d in doan]
     toi = bool(re.search(r"(?<!\w)(đêm|khuya|tối)(?!\w)", " ".join(loi).lower()))
     o_dau, dem_ct, goc = BC.goc_nhin(bo.get("goc") or "", 0, toi), 0, bo.get("goc") or ""
     noi = goc
+    ca = " ".join(loi).lower()
+    di_xe = bool(XS.CO_XE.search(ca)) and goc not in BC.XE
+    kich["la_sac"] = la_sac = bool(XS.LA_SAC.search(t.get("ten", "").lower()))
+    ke_sac = la_sac or "điện thoại" in ca and bool(re.search(r"(?<!\w)(?:sạc|hết pin|pin yếu|tắt nguồn)(?!\w)", ca))
+    trum, so_sac, ct_da = _phan_dien(vai, canh), 0, set()
     for i, (c, d, cau) in enumerate(zip(canh, doan, loi)):
         thap = cau.lower()
         ten = BC.noi_trong(cau)
@@ -282,6 +334,45 @@ def soat(kich: dict, doan: list, words: list, t: dict) -> dict:
             noi = ten
         if i in giu:
             continue
+        # câu nói về người chính thì trong hình phải là người chính, không phải một người khác
+        khac = NGUOI_KHAC.search(GOI[goi].sub("", thap) if goi else thap)
+        if (goi and GOI[goi].search(thap) or not khac and d["phan"] != "ket") and not any(v["vai"] == chinh for v in c["ai"]):
+            la = [k for k, v in enumerate(c["ai"]) if vai.get(v["vai"], {}).get("loai") == "nguoi"]
+            if la and (len(la) > 1 or c["man"] != "nhan_tin") and (len(la) == 1 or not khac):
+                c["ai"][la[0]] = {**c["ai"][la[0]], "vai": chinh}
+        # chạy xe, mở cốp, cắm sạc: có màn riêng
+        if di_xe and c["man"] not in ("gio_hang", "hoi", "nhan_tin") and not (d["phan"] == "san_pham" and c["man"] == "cuu"):
+            if XS.MO_COP.search(thap):
+                do = [v for v in c["ai"] if vai.get(v["vai"], {}).get("loai") not in ("nguoi", None)][:1] or ([{"vai": trum, "mood": "cuoi"}] if vai.get(trum, {}).get("loai") != "nguoi" and d["phan"] != "ket" else [])
+                c.update(man="mo_cop", ai=[{"vai": chinh, "mood": "lo"}, *do])
+            elif XS.CHAY.search(thap):
+                if khac and not any(v["vai"] != chinh and vai.get(v["vai"], {}).get("loai") == "nguoi" for v in c["ai"]):   # câu nói có người khác cùng chạy
+                    c["ai"] = [{"vai": k} for k, v in vai.items() if v["loai"] == "nguoi" and k != chinh][:1] or c["ai"]
+                c.update(man="chay_xe", ai=([{"vai": chinh, "mood": "vui" if d["phan"] in ("san_pham", "ket") else "lo"}] + [v for v in c["ai"] if v["vai"] != chinh])[:3])
+            if c["man"] in ("mo_cop", "chay_xe"):
+                noi = ten if ten in XS.DUONG else "pho" if c["man"] == "chay_xe" or noi not in XS.DUONG else noi
+        if XS.RON_REN.search(thap) and c["man"] not in ("gio_hang", "cuu") and d["phan"] != "san_pham":
+            ng = [v for v in c["ai"] if vai.get(v["vai"], {}).get("loai") == "nguoi"]
+            if khac or "cả nhà" in thap or "ai cũng" in thap:   # cả nhà thì phải đông người
+                co = {v["vai"] for v in ng}
+                ng += [{"vai": k} for k, v in vai.items() if v["loai"] == "nguoi" and k not in co]
+            c.update(man="ron_ren", ai=ng[:3] or [{"vai": chinh}], bien="")
+        elif XS.NGUOI_HET_PIN.search(thap) and c["man"] in ("dien", "doi_thoai", "giat_minh", "thanh_thoi", "cam_sac"):
+            ng = [v for v in c["ai"] if vai.get(v["vai"], {}).get("loai") == "nguoi"][:2]
+            if not any(v["vai"] == chinh for v in ng):
+                ng = [{"vai": chinh}, *ng[:1]]
+            [v.update(het_pin=True, mood="met", dang="dut_tui") for v in ng if v["vai"] == chinh]
+            [v.pop("mood2", None) for v in ng]
+            c.update(man="dien", ai=ng)
+        if la_sac and c["man"] not in ("cuu", "gio_hang", "hoi", "nhan_tin", "chay_xe") and d["phan"] == "san_pham" and (ct := next((n for mau, n in XS.SOI_SAC if mau.search(thap)), "")) and ct not in ct_da:
+            ct_da.add(ct)
+            c.update(man="can_canh", chi_tiet=ct, ai=[])
+            continue
+        if ke_sac and i and so_sac < 4 and d["phan"] != "ket" and c["man"] not in ("cuu", "mo_cop", "chay_xe", "can_canh", "doi_thoai", "vao_nha", "am_muu", "ron_ren") and not any(v.get("het_pin") for v in c["ai"]) and (canh[i - 1]["man"] != "cam_sac" or XS.TAT.search(thap)) and XS.KE_SAC.search(thap) and (d["phan"] != "san_pham" or la_sac):
+            so_sac += 1
+            c.update(man="cam_sac", tot=d["phan"] == "san_pham", tat=bool(XS.TAT.search(thap)) and d["phan"] != "san_pham", ai=[v for v in c["ai"] if vai.get(v["vai"], {}).get("loai") not in (None, "nguoi")][:1])
+        elif c["man"] == "cam_sac":
+            c.update(tot=d["phan"] in ("san_pham", "ket"), tat=bool(XS.TAT.search(thap)) and d["phan"] not in ("san_pham", "ket"))
         # câu nói về túi, khoá, cổ, nắp: soi gần đúng chỗ đó
         if d["phan"] == "san_pham" and c["man"] in ("khoe", "cam_dung", "thanh_phan", "dien", "can_canh", "thanh_thoi", "bang_tin"):
             ct = next((n for mau, n in (CHI_TIET if dung in ("ao", "vay") else CHI_TIET_KHAC) if mau.search(thap)), "")
@@ -301,10 +392,22 @@ def soat(kich: dict, doan: list, words: list, t: dict) -> dict:
                 c["vat_soi"] = "cua_gio" if noi in BC.XE and c["cho"] == "tran" else ""
             elif cho := next((n for mau, n in CHO_NOI if mau.search(thap)), ""):
                 c["cho"] = cho
+            if c.get("cho") in ("tran", "san") and not O_TREN.search(thap) and not O_DUOI.search(thap):   # chỉ vào chỗ trống thì không ai hiểu
+                if XS.MAY.search(thap):
+                    c["cho"] = "dien_thoai"
+                elif i + 1 < len(canh) and canh[i + 1].get("bien"):
+                    c["cho"] = "mat"
+                else:
+                    c["man"] = "giat_minh"
         # nơi chốn: lời gọi tên nơi nào thì ở nơi đó, không gọi thì vẫn ở nơi đang kể
         thuong = c["nen"] in BC.DOI_THUONG | {"pho", "dem", "cho"} and not c.get("bien") and c["man"] not in (*T.FULL, "so_sanh", "gio_hang", "nam_ngu")
         if thuong and noi:
             c["nen"], c["mau"] = noi, ""
+            if noi in ("pho", "nga_tu") and i > 1 and all(canh[i - k]["nen"] == noi for k in (1, 2)):   # ở ngoài đường mãi thì đổi sang góc đường khác
+                c["nen"] = noi = "nga_tu" if noi == "pho" else "pho"
+        if c["man"] in ("chay_xe", "mo_cop") and c["nen"] not in XS.DUONG:
+            c["nen"], c["bien"], c["mau"] = noi if noi in XS.DUONG else "pho", "", ""
+        c["do_xe"] = di_xe and c["nen"] in XS.DUONG and c["man"] in ("dien", "giat_minh", "doi_thoai", "cam_dung", "hoi", "lam_sai", "lam_dung") and any(v["vai"] == chinh for v in c["ai"])
         if noi in BC.XE and c["man"] == "nam_ngu":   # trên xe không có giường: ngồi ghế
             c["man"] = "dien"
             c["nen"], c["ai"] = noi, [{**v, "dang": "ngu" if "ngu" in V.DANG else v.get("dang", "")} for v in c["ai"][:1]]
@@ -339,6 +442,10 @@ def ta_canh(kich: dict, i: int) -> str:
     s = f"man {c['man']}; " + ("nền màu, không có nơi chốn" if c["man"] in T.FULL else f"nơi: {V.NEN[c['nen']][1]}" + (f", bảng tên {c['bien']}" if c.get("bien") else "")) + "; thấy: " + (" | ".join(V_) or "không có vai nào")
     if c["man"] in T.CO_SP:
         s += "; có SẢN PHẨM" + (" đang mặc trên người" if c["man"] == "cam_dung" and kich.get("cach_dung") else f", soi gần {c.get('chi_tiet')}" if c["man"] == "can_canh" else "")
+    if c["man"] == "cam_sac":
+        s += "; điện thoại đang cắm sạc, " + ("pin lên đầy" if c.get("tot") else "rồi tắt nguồn" if c.get("tat") else "pin đứng im một vạch")
+    if c.get("do_xe"):
+        s += "; xe máy của người chính dựng bên cạnh"
     if c.get("nhac"):
         s += "; bong bóng hiện: " + ", ".join(B.VAT[q["vai"]][3] for q in c["nhac"])
     if c.get("bang"):
@@ -434,7 +541,7 @@ def hoan_thien(kich: dict, doan: list, words: list, t: dict) -> dict:
         doi_nha = c["man"] in ("dien", "giat_minh", "lam_sai", "lam_dung", "cam_dung", "bang_tin", "doi_thoai", "thanh_thoi") and any(v["vai"] == chinh for v in c["ai"]) and (c.get("nen") or truoc["nen"]) in the_gioi
         if doi_nha:
             c["nen"], c["bien"], c["mau"] = nha, "", ""
-        if (c.get("nen") or truoc["nen"]) not in ("hem", "pho", "dem", "cho"):   # trong hang, trong nhà không có xe máy, cũng không có đoàn người lái xe
+        if (c.get("nen") or truoc["nen"]) not in ("hem", "pho", "dem", "cho", "nga_tu"):   # trong hang, trong nhà không có xe máy, cũng không có đoàn người lái xe
             c.pop("xe", None)
             dan = {"keo_toi": 0, "chan_duong": 1, "phinh_to": 1, "dep_loan": 1, "cuu": 1, "am_muu": 1, "cang_lam_cang_te": 1}.get(c["man"])
             if dan is not None and len(c["ai"]) > dan and vai.get(c["ai"][dan]["vai"], {}).get("loai") == "nguoi":

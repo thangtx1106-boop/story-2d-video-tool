@@ -218,7 +218,54 @@ def _chon_va_got(t: dict, user: str, ban: list, t0: float) -> tuple:
                 dong = moi
         except Exception as e:   # viết lại không được thì bản đã chọn vẫn dùng được
             print("Không viết lại được câu nhạt:", type(e).__name__, str(e)[:150], flush=True)
-    return data, dong, tom
+    return data, nghe_thu(t, user, dong, tom, t0), tom
+
+
+def _diem_nghe(dong: list) -> dict:
+    """Cho một AI chưa biết gì nghe lời, không thấy hình: diem (dễ hiểu), vuong (câu làm khựng lại), vui (buồn cười), nhat (câu đáng lẽ vui mà nhạt), cuoi (câu làm bật cười)."""
+    r = _ask(K.NGHE, "\n".join(hien(x["cau"]) for x in dong), .2, 60)
+    cau = lambda k, n: [{u: str(q.get(u) or "")[:200] for u in ("cau", "loi", "goi_y")} for q in D._list(r.get(k)) if isinstance(q, dict)][:n]  # noqa: E731
+    vuong, diem = cau("mo_ho", 6), float(r["diem"])
+    for k, loi in (("ai", "không biết chuyện của ai"), ("chuyen", "không hiểu gặp chuyện gì"), ("vi_sao", "không hiểu tại sao"), ("giup", "không hiểu sản phẩm giúp gì")):
+        if "không rõ" in str(r.get(k) or "không rõ").lower():
+            diem = min(diem, 5)
+            vuong.append({"cau": "", "loi": "nghe hết bài mà " + loi, "goi_y": ""})
+    co = D.bot_dau(" ".join(hien(x["cau"]) for x in dong))
+    cuoi = [str(q)[:200] for q in D._list(r.get("cho_cuoi")) if str(q).strip() and D.bot_dau(str(q)).strip(" .!?\"") in co]   # chỉ tính câu có thật trong bài
+    try:
+        vui = min(float(r["vui"]), (4, 6, 10)[min(2, len(cuoi))])
+    except (KeyError, TypeError, ValueError):
+        vui = 7.   # không chấm thì thôi, đừng viết lại vì thiếu điểm
+    return {"diem": diem, "vuong": vuong, "vui": vui, "nhat": cau("nhat", 3), "cuoi": cuoi}
+
+
+def nghe_thu(t: dict, user: str, dong: list, tom: str, t0: float) -> list:
+    """Nghe chưa hiểu hoặc chưa buồn cười thì viết lại, nhiều nhất hai lần. Giữ bản dễ hiểu; cùng dễ hiểu thì giữ bản vui hơn."""
+    ro = lambda q: q["diem"] >= 8 and len(q["vuong"]) < 2  # noqa: E731
+    hang = lambda q: (ro(q), q["vui"] if ro(q) else q["diem"], -len(q["vuong"]), q["diem"])  # noqa: E731
+    try:
+        nay = _diem_nghe(dong)
+        for lan in range(2):
+            print(f"Nghe thử: dễ hiểu {nay['diem']:g}/10, vướng {len(nay['vuong'])} câu, vui {nay['vui']:g}/10", flush=True)
+            if ro(nay) and nay["vui"] >= 7 or time.time() - t0 > 480:
+                break
+            dan, it, nhieu, _ = cach_viet(t, True)
+            viec = []
+            if nay["vuong"]:
+                viec.append(f"Một người chỉ nghe, không nhìn hình, bị vướng ở những chỗ sau:\n{json.dumps(nay['vuong'], ensure_ascii=False)}\nViết lại cho người đó nghe một lần là hiểu: người chính rõ từ câu đầu, câu sau nối câu trước, bỏ hẳn những thứ bóng gió.")
+            if nay["vui"] < 7:
+                viec.append(f"Người đó nghe xong chưa bật cười (vui {nay['vui']:g}/10). Câu nhạt:\n{json.dumps(nay['nhat'], ensure_ascii=False)}\nLàm cho vui hơn mà GIỮ NGUYÊN chuyện, người và thứ tự: gài một câu nói hay một tật của người chính ở đầu, cho cách chữa tạm gây ra một cảnh ngớ ngẩn cụ thể, rồi cuối chuyện trả lại đúng câu đã gài, đổi nghĩa hoặc đổi người nói. Không thêm trò cười thứ hai, không thêm nhân vật mới.")
+            if nay["cuoi"]:
+                viec.append("Những câu này đã làm người đó cười, giữ lại: " + json.dumps(nay["cuoi"][:4], ensure_ascii=False))
+            moi = sach_dong(_ask(dan, user + f"\nÝ chuyện: {tom}\nBản hiện tại:\n{json.dumps(dong, ensure_ascii=False)}\n" + "\n".join(viec) + "\nViết lại CẢ BÀI. Phần nói về sản phẩm vẫn chỉ dùng thông tin shop. Trả về JSON đầy đủ như cũ.", .7, 120))
+            if not (it <= dem(moi) <= nhieu and co_ten(t, moi) and {x["phan"] for x in moi} >= {x["phan"] for x in dong}):
+                continue
+            sau = _diem_nghe(moi)
+            if hang(sau) > hang(nay):
+                dong, nay = moi, sau
+    except Exception as e:   # không nghe thử được thì dùng bản đã có
+        print("Bỏ qua bước nghe thử:", type(e).__name__, str(e)[:150], flush=True)
+    return dong
 
 
 def viet(t: dict) -> dict:
@@ -990,7 +1037,8 @@ def lam(viec: dict, goi: str = "") -> dict:
         so_noi = Path(local_run.ASSETS, "_ban_boi_canh.json")   # những nơi các video gần đây đã dùng
         noi_cu, moi_noi = DV.doc_cu(so_noi), False
         if viec.get("nguoi") not in DV.NHOM:   # để tự chọn: mỗi video một loại người
-            viec["nguoi"] = cu.get("nguoi") if hop and (viec.get("sua") or viec.get("giu_canh")) and cu.get("nguoi") in DV.NHOM else DV.goi_y(gan)
+            viec["nguoi_loi"] = K.nguoi_trong_loi([x["cau"] for x in dong], gioi_giong(viec["giong"]) or "")   # lời kể về anh, về chị thì người chính phải đúng như vậy
+            viec["nguoi"] = cu.get("nguoi") if hop and (viec.get("sua") or viec.get("giu_canh")) and cu.get("nguoi") in DV.NHOM else viec["nguoi_loi"] or DV.goi_y(gan)
         if truyen:
             if hop and (viec.get("sua") or viec.get("giu_canh")):
                 for v in cu["kich"]["vai"].values():   # video làm từ trước khi có dàn diễn viên: sửa hình thì vẫn giữ người cũ
@@ -1036,7 +1084,7 @@ def lam(viec: dict, goi: str = "") -> dict:
         plan = {"tieu_de": viec["tieu_de"], "canh": canh, "words": words, "env": env, "dai": dai, "anh": viec["anh"], "ve": ve, "kieu": viec.get("kieu") or "mem", "nguoi": viec.get("nguoi") if viec.get("nguoi") in B.NGUOI else "nu",
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
         if truyen:
-            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec), bo=kich.get("bo"), giu_dang=kich.get("giu_dang"), cach_dung=kich.get("cach_dung"), gioi_giong=gioi_giong(viec["giong"]))
+            plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec), bo=kich.get("bo"), giu_dang=kich.get("giu_dang"), cach_dung=kich.get("cach_dung"), la_sac=kich.get("la_sac"), gioi_giong=gioi_giong(viec["giong"]))
         nhac = nhac_nen(viec.get("nhac") or "", dai, str(lam_viec))
         if goi:
             dong_goi(plan, str(lam_viec / "giong.wav"), nhac, [hien(x["cau"]) for x in dong], time.time() - t0, goi)

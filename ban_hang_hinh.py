@@ -377,8 +377,13 @@ def dong_ho(mau="#ffffff", mood="", t=0.0, talk=0.0):
     return chan + el(0, 0, 142, 142, "#ff6f61") + el(0, 0, 116, 116, mau, 6) + vach + f'<g transform="rotate({t * 40:.0f})">' + day("M0 0V-50", w=13) + f'</g><g transform="rotate({t * 480:.0f})">' + day("M0 0V-80", "#ff4d6d", 8) + "</g>" + el(0, 0, 11, 11, MUC, 0)
 
 
+PIN = [False, False]   # chuyện về sạc, pin: màn hình điện thoại là cục pin, không phải giỏ hàng; số sau: sản phẩm chưa ra, pin còn yếu
+
+
 def dien_thoai(mau="#3a3550", mood="", t=0.0, talk=0.0):
-    return _co_mat(hop(-142, -266, 284, 532, 44, mau) + hop(-120, -238, 240, 476, 24, "#eaf6ff", 0) + g(gio_hang(), -6, 84, .5) + hop(-86, 160, 172, 46, 23, "#ff4d6d", 0), mood, t, talk, -110, .74, gap=46)
+    yeu, mood = PIN[1], "met" if mood and all(PIN) else mood
+    pin = hop(-72, 76, 136, 76, 16, "#fff", 9) + hop(66, 98, 18, 32, 6, MUC, 0) + hop(-60, 88, 26 if yeu else 112, 52, 9, "#ff4d6d" if yeu else "#3ccf7a", 0)
+    return _co_mat(hop(-142, -266, 284, 532, 44, mau) + hop(-120, -238, 240, 476, 24, "#eaf6ff", 0) + (pin if PIN[0] else g(gio_hang(), -6, 84, .5) + hop(-86, 160, 172, 46, 23, "#ff4d6d", 0)), mood, t, talk, -110, .74, gap=46)
 
 
 def gio_hang(mau="#ff5c7a", mood="", t=0.0, talk=0.0):

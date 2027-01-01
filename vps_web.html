@@ -606,6 +606,7 @@ function saleCard(x){
     h("div",{class:"chs"},x.anh.map((a,k)=>h("div",{style:"flex:none;display:flex;flex-direction:column;align-items:center"},h("button",{type:"button","aria-label":`Ảnh ${k+1}`,onclick:()=>a.ban?toast("Đang tách nền ảnh này."):!a.tach?toast("Ảnh này không tách nền được nên video dùng ảnh gốc trong khung."):lock?toast("Chờ xong việc đang làm rồi đổi nhé."):go("anh",{k})},h("img",{src:a.img,alt:""}),a.ban?"Đang tách nền":a.khung?"Ảnh gốc":"Đã tách nền"),
       !lock&&!a.ban&&h("button",{class:"link",style:"width:auto;margin:0",onclick:async()=>{if(await ask("Bỏ ảnh này?"))go("bo_anh",{k})}},"Bỏ")))));
     if(x.anh.some(a=>a.cut&&!a.khung))c.append(h("p",{class:"hint"},"Ảnh có sẵn bị che mất phần đáy sản phẩm, nên trong video sản phẩm đứng sau một cái kệ. Bạn tự chụp nguyên cả sản phẩm rồi thêm vào thì video đẹp hơn."));
+  if(x.anh.length&&x.anh.every(a=>a.khung&&!a.ban)&&!lock)c.append(h("p",{class:"hint"},"Ảnh này là ảnh gốc hoặc ảnh quảng cáo, chưa tách riêng được sản phẩm, nên trong video sản phẩm là hình vẽ hoặc hộp hàng dán ảnh này. Bạn chụp thêm một tấm chỉ có sản phẩm trên nền trơn thì video dùng đúng hình thật."));
   if(x.anh.some(a=>a.tach)&&!lock)c.append(h("p",{class:"hint"},"Ảnh hiện ở nửa sau video. Tách nền bị mất hình thì chạm vào ảnh để dùng ảnh gốc."));
   if(x.note)c.append(h("p",{class:"warn"},x.note));
   if(x.ban)return c.append(h("div",{class:"busy"},SBUSY[x.ban]||"Đang làm..."),h("p",{class:"hint"},"Bạn có thể đóng app, xong bot sẽ nhắn.")),c;

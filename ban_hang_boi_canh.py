@@ -328,7 +328,7 @@ NOI = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (
     ("lớp học|đi học|tới lớp|đến lớp|cô giáo|thầy giáo|trên lớp|tới trường|đến trường", "lop_hoc"), ("văn phòng|công ty|đi họp|cuộc họp|phòng họp|sếp|đồng nghiệp|công sở|đi làm", "van_phong"),
     ("nhà bếp|vào bếp|trong bếp|gian bếp|nấu ăn|nấu cơm|rửa bát|rửa chén|cái chảo|cái nồi|bếp ga|nồi cơm", "bep"), ("phòng tắm|nhà tắm|đi tắm|tắm xong|gội đầu|đánh răng|rửa mặt|soi gương|bồn cầu|nhà vệ sinh|toa lét", "phong_tam"),
     ("sáng ra|thức dậy|tỉnh dậy|ngủ dậy|sáng dậy|tủ đồ|tủ quần áo", "phong_ngu_sang"), ("phòng ngủ|trên giường|đi ngủ|nửa đêm|ba giờ sáng", "phong_ngu"), ("phòng khách|sofa|xem phim|ti vi|tivi", "phong_khach"),
-    ("trạm xe|bến xe|chờ xe|đón xe", "tram_xe"), ("sân thượng|phơi đồ|phơi quần áo|dây phơi", "san_thuong"), ("ngoài đường|ra đường|kẹt xe|vỉa hè|xuống phố|đèn đỏ|ngoài phố", "pho"))]
+    ("trạm xe|bến xe|chờ xe|đón xe", "tram_xe"), ("sân thượng|phơi đồ|phơi quần áo|dây phơi", "san_thuong"), ("ra tiệm|tới tiệm|tiệm sửa|thợ sửa|ngoài tiệm|chủ tiệm|cửa hàng", "cua_hang"), ("về nhà|ở nhà|tới nhà|đầy nhà", "phong_khach"), ("ngoài đường|ra đường|kẹt xe|vỉa hè|xuống phố|ngoài phố", "pho"), ("ngã tư|ngã ba|đèn đỏ|đèn xanh|cột đèn", "nga_tu"))]
 
 
 def noi_trong(cau: str) -> str:
