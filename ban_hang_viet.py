@@ -15,6 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
+import ban_hang_bia as BIA
 import ban_hang_boi_canh as BC
 import ban_hang_dien_vien as DV
 import ban_hang_dung as D
@@ -312,7 +313,7 @@ def viet_nhieu(t: dict) -> dict:
 def _xong(t: dict, data: dict, dong: list, tom: str) -> dict:
     dong, sua_gi = soat(t, dong)
     dong = them_hoi(t, dong)
-    return {"ok": True, "tieu_de": D._chu(data.get("tieu_de"), 90) or t["ten"], "suc_khoe": data.get("suc_khoe") is True, "dong": dong, "da_soat": sua_gi, **({"chuyen": tom} if tom else {})}
+    return {"ok": True, "tieu_de": D._chu(data.get("tieu_de"), 90) or t["ten"], "suc_khoe": data.get("suc_khoe") is True, "dong": dong, "da_soat": sua_gi, **({"chuyen": tom} if tom else {}), **({"bia": BIA.viet(_ask, t, dong, hien)} if t.get("kieu") == K.KIEU else {})}
 
 
 def soat(t: dict, dong: list) -> tuple:
@@ -334,7 +335,7 @@ def sua(t: dict) -> dict:
     if len(dong) < 3:
         raise ValueError("AI sửa lời bị thiếu, bạn thử lại nhé")
     dong, sua_gi = soat(t, dong)
-    return {"ok": True, "tieu_de": D._chu(r.get("tieu_de"), 90) or t.get("tieu_de") or t["ten"], "dong": dong, "da_soat": sua_gi}
+    return {"ok": True, "tieu_de": D._chu(r.get("tieu_de"), 90) or t.get("tieu_de") or t["ten"], "dong": dong, "da_soat": sua_gi, **({"bia": BIA.viet(_ask, t, dong, hien)} if t.get("kieu") == K.KIEU and not t.get("bia_tay") else {})}
 
 
 # --- lên cảnh ---------------------------------------------------------------------
@@ -1086,6 +1087,8 @@ def lam(viec: dict, goi: str = "") -> dict:
                 "ghi_chu": LUU_Y["suc_khoe" if viec.get("suc_khoe") else ""], "assets": local_run.ASSETS, "logo": bool(viec.get("logo"))}
         if truyen:
             plan.update(vai=kich["vai"], vai_sp=kich["vai_sp"], kho_nen=str(lam_viec), bo=kich.get("bo"), giu_dang=kich.get("giu_dang"), cach_dung=kich.get("cach_dung"), la_sac=kich.get("la_sac"), net=kich["net"], gioi_giong=gioi_giong(viec["giong"]))
+            if viec.get("khung", True):
+                plan["bia"] = chu_bia(viec, dong, nha)
         nhac = nhac_nen(viec.get("nhac") or "", dai, str(lam_viec))
         if goi:
             dong_goi(plan, str(lam_viec / "giong.wav"), nhac, [hien(x["cau"]) for x in dong], time.time() - t0, goi)
@@ -1101,6 +1104,22 @@ def lam(viec: dict, goi: str = "") -> dict:
         if do:
             do.close(ok)
         shutil.rmtree(lam_viec, ignore_errors=True)
+
+
+def chu_bia(viec: dict, dong: list, nha: Path) -> dict | None:
+    """Chữ trên khung tiêu đề. Lời viết từ trước khi có khung thì giờ mới nhờ AI viết, rồi cất lại để lần dựng sau khỏi đổi."""
+    if x := BIA.sach(viec.get("bia")):
+        return x
+    f, loi = nha / "bia.json", [hien(q["cau"]) for q in dong]
+    try:
+        cu = json.loads(f.read_text(encoding="utf-8"))
+        if cu["loi"] == loi:
+            return BIA.sach(cu["bia"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if x := BIA.viet(_ask, viec, dong, hien):
+        f.write_text(json.dumps({"loi": loi, "bia": x}, ensure_ascii=False), encoding="utf-8")
+    return x
 
 
 def bao_tien_do(so_canh: int):

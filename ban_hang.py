@@ -150,7 +150,7 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc", "so_chuyen")}, "dai": x.get("dai") or "40", "net": x.get("net") or "xom", "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc", "so_chuyen")}, "dai": x.get("dai") or "40", "net": x.get("net") or "xom", "khung": x.get("khung") is not False, "bia": x.get("bia") or {}, "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
@@ -188,9 +188,17 @@ class BanHang:
         for k, cho in (("giong", self.cac_giong()), ("kieu", KIEU), ("dai", DAI), ("net", NET), ("nguoi", NGUOI), ("nhac", {v for v, _ in b.musics().values()})):
             if isinstance(q.get(k), str) and q[k] in cho:
                 x[k] = q[k]
-        for k in ("ve_ai", "logo"):
+        for k in ("ve_ai", "logo", "khung"):
             if isinstance(q.get(k), bool):
                 x[k] = q[k]
+
+    @staticmethod
+    def nhan_bia(x: dict, q: dict):
+        """Chữ trên khung tiêu đề người dùng tự gõ. Xoá dòng lớn thì để AI viết lại."""
+        if isinstance(q.get("bia"), dict):
+            moi = {k: " ".join(str(q["bia"].get(k) or "").split())[:60] for k in ("nho", "lon", "nhan")}
+            if moi != x.get("bia"):
+                x["bia"], x["bia_tay"] = moi if moi["lon"] else None, bool(moi["lon"])
 
     # - thao tác từ trang
     def lam(self, q: dict):
@@ -389,6 +397,7 @@ class BanHang:
         """Lời người dùng tự sửa: {phần: nhiều dòng, mỗi dòng một câu}."""
         x, loi = self.lay(q.get("id")), q.get("loi")
         self.ranh(q["id"])
+        self.nhan_bia(x, q)
         if not isinstance(loi, dict):
             return
         cu, dong = {hien(d["cau"]): d for d in x["dong"]}, []
@@ -447,6 +456,9 @@ class BanHang:
             x["chuyen"] = [*(x.get("chuyen") or []), r["chuyen"]][-4:]
         if "suc_khoe" in r:    # lời viết mới từ đầu, không phải bản sửa
             x["suc_khoe"], x["hoc"] = r["suc_khoe"], r.get("hoc")
+            x["bia"], x["bia_tay"] = r.get("bia"), False
+        elif "bia" in r:
+            x["bia"] = r["bia"]
 
     def viet_duoc(self, q: dict) -> tuple:
         """(mã, sản phẩm) đã đủ ảnh, tên và thông tin để viết lời."""
@@ -540,7 +552,7 @@ class BanHang:
             k = str(int(k) + 1)
         nhom = x.setdefault("nhom", i)
         x.setdefault("so_chuyen", 1)
-        moi = json.loads(json.dumps({q: v for q, v in x.items() if q not in ("dong", "tieu_de", "da_soat", "note", "ban", "vid", "nghe", "lam_xong", "da_dang", "cat", "chuyen", "hoc", "suc_khoe")}))
+        moi = json.loads(json.dumps({q: v for q, v in x.items() if q not in ("dong", "tieu_de", "da_soat", "note", "ban", "vid", "nghe", "lam_xong", "da_dang", "cat", "chuyen", "hoc", "suc_khoe", "bia", "bia_tay")}))
         moi.update(dong=[], note="", dan=x["dan"], luc=min(v["luc"] for v in self.sp.values() if v.get("nhom") == nhom) - .001, so_chuyen=1 + max(v.get("so_chuyen") or 1 for v in self.sp.values() if v.get("nhom") == nhom))
         (self.nha / k).mkdir(parents=True, exist_ok=True)
         for a in x["anh"]:
@@ -563,7 +575,7 @@ class BanHang:
         if not yc:
             raise LoiBanHang("Bạn ghi điều muốn sửa trước nhé.")
         x = self.lay(i)
-        self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("dai", "ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
+        self.chay(i, "sua", {"task": "ban_hang_sua", "yeu_cau": yc, **{k: x.get(k) for k in ("kieu", "bia_tay", "dai", "ten", "thong_tin", "dan", "dong", "tieu_de")}}, self.nhan_loi, "Đã sửa xong lời cho video bán hàng")
 
     def giong(self, x: dict) -> str:
         return x["giong"] if x.get("giong") in self.cac_giong() and x["giong"] != "auto" else giong_saydi.CHINH if self.b.saydi.key else "adam"
@@ -608,7 +620,7 @@ class BanHang:
         x["note"], x["cat"] = "", False
         vb = sys.modules[type(b).__module__]
         tieu_de = x.get("tieu_de") or x["ten"]
-        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "thong_tin": x["thong_tin"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "net": x.get("net") or "", "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "logo": bool(x.get("logo")), "suc_khoe": bool(x.get("suc_khoe")),
+        viec = {"thu_muc": str(self.nha / i), "ten": x["ten"], "thong_tin": x["thong_tin"], "tieu_de": tieu_de, "dong": x["dong"], "giong": self.giong(x), "kieu": x["kieu"], "net": x.get("net") or "", "khung": x.get("khung") is not False, "bia": x.get("bia"), "nhac": x["nhac"], "nguoi": x["nguoi"], "ve_ai": bool(x["ve_ai"]), "logo": bool(x.get("logo")), "suc_khoe": bool(x.get("suc_khoe")),
                 "anh": [{"file": str(self.nha / i / (a["goc"] if a.get("khung") or not a.get("tach") else a["tach"])), "khung": bool(a.get("khung") or not a.get("tach"))} for a in x["anh"]], **({"sua": sua} if sua else {}), **({"giu_canh": True} if giu else {})}
         with b.cv:
             b.seq += 1
@@ -625,6 +637,7 @@ class BanHang:
         self.ranh(i)
         if x.get("lam_xong") != self.dau(x):
             raise LoiBanHang("Lời hoặc giọng đã đổi so với video cũ, bạn bấm Làm video để dựng bản mới nhé.")
+        self.nhan_bia(x, q)
         self.video({"id": i}, sua=yc, giu=True)
 
     def lay_lai(self, q: dict):
