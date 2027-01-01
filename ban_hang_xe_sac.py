@@ -129,6 +129,30 @@ def m_mo_cop(self, t):
     return s, [(a, 540, 1110, 1.06), (tl, 540, 1120, 1.07), (b, 540, 1130, 1.13)]
 
 
+def m_ron_ren(self, t):
+    """Cả nhóm nín thở, nhón chân đi ngang từng bước một. Chuyện về sạc thì có cái điện thoại đang cắm dây nằm trên ghế phía trước."""
+    a, b, ai, s = self.a, self.b, self.ai[:3], ""
+    nhip = (t - a) * 2.6
+    buoc = int(nhip) + em((nhip % 1) / .45)   # bước một cái rồi khựng lại
+    x0 = 560 if len(ai) > 1 else 420
+    for j, v in reversed(list(enumerate(ai))):
+        x = x0 - j * 330 + buoc * 34 - 60
+        s += g(self.ve(v, t * .25 + j * .2, "lo", "bit_mui", di=.7, nhin=(.9, .5)), x, self.chan - 34 - 26 * sin(pi * min(1, (nhip % 1) / .45)) + (0, -60, 10)[j], .92 if j != 1 else .86, 4)
+    if B.PIN[0]:
+        s += r(700, 1560, 330, 44, G("#d99a5e", "#a86a3a"), 16, 8) + "".join(l(f"M{x},1604 V1790", 24, O) + l(f"M{x},1604 V1786", 12, "#a86a3a") for x in (740, 990))
+        s += l("M865,1560 C865,1640 980,1660 1010,1760 S1060,1900 1200,1880", 34) + l("M865,1560 C865,1640 980,1660 1010,1760 S1060,1900 1200,1880", 20, CU[0])
+        s += g(B.dien_thoai(mood="lo", t=t), 865, 1400 + 3 * sin(t * 40), .6, 7)
+    for i in range(int((b - a) * 2.6) + 1):
+        if i % 2 == 0 and a + i / 2.6 < b - .2:
+            self.keu(a + i / 2.6, "rinh" if not i else "pop")
+    return s, [(a, 540, 1120, 1.0), (b, 540, 1170, 1.1)]
+
+
+def het_pin(t, tt):
+    """Cục pin đỏ nhấp nháy trên đầu người: người cũng hết pin."""
+    return g(r(-92, -48, 176, 96, "#fff", 22, 11) + r(86, -20, 24, 40, O, 8, 0) + r(-74, -30, 34, 60, "#ff3d4f", 10, 0, o=1 if sin(t * 9) > -.2 else .15), 0, 0, nay((t - tt) / .3), 3 * sin(t * 4))
+
+
 def m_cam_sac(self, t):
     """Màn hình điện thoại đang cắm dây. "tot": pin lên đầy; không thì pin đứng im một vạch, hoặc tắt nguồn."""
     a, b = self.a, self.b
@@ -192,6 +216,8 @@ MO_COP = _co("mở cốp|bật cốp|cốp xe|trong cốp|mở yên|dưới yên
 CHAY = _co("vặn ga|rồ ga|lên ga|tăng ga|phóng (?:xe|theo|đi|nhanh|vèo|thẳng|tới)|chạy xe|lái xe|chở khách|chạy cuốc|chạy bon bon|đang chạy|chạy tiếp")
 LA_SAC = _co("cáp sạc|dây sạc|cáp type|cáp usb|cục sạc|củ sạc|cốc sạc|bộ sạc|pin dự phòng|sạc dự phòng|sạc nhanh|cáp nhanh|cáp")
 KE_SAC = _co("pin|sạc|cắm|tắt nguồn|sập nguồn|vạch")
+RON_REN = _co("nhón chân|rón rén|nín thở|đi khẽ|đi nhẹ|không dám thở")
+NGUOI_HET_PIN = _co("(?:em|mình|tôi|anh|chị|người|chủ|tui) (?:cũng |mới |thì |lại )?hết pin")
 TAT = _co("tắt nguồn|sập nguồn|tắt ngúm|hết pin|tối thui")
 SOI_SAC = [(_co("chip|e marker|e-marker|vi mạch"), "chip"), (_co("đèn led|đèn|led"), "led"), (_co("silicone|sợi dây|dây (?:dài|mềm|dẻo|bện|dù|bọc)|dài \\w+ mét|chống rối|không rối"), "day"), (_co("đầu cắm|đầu cáp|cổng sạc|đầu type c|hai đầu"), "dau")]
 MAY = _co("điện thoại|màn hình|máy|pin")

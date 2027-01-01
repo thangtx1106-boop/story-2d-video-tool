@@ -55,6 +55,7 @@ MAN = {   # tên: (cần mấy vai trong "ai", lời giải thích cho AI)
     "nam_ngu": (1, "nhìn từ trên xuống giường: vai 1 (người) nằm, đầu gối lên vai 2 (cái gối, hoặc sản phẩm nếu nó là gối, nệm). mood dau, met, lo thì trằn trọc, chỗ đau (cho) đỏ lên; mood vui, cuoi thì ngủ ngon. BẮT BUỘC dùng khi câu nói về nằm, ngủ, trở mình"),
     "chay_xe": (1, "vai 1 lái xe máy trên đường, chạy về phía người xem; vai 2 (nếu có, người hay đồ vật hay san_pham) lái xe đuổi theo sau. BẮT BUỘC dùng khi câu nói về chạy xe, vặn ga, phóng xe"),
     "mo_cop": (1, "xe máy dựng bên đường, vai 1 (người) mở cốp, vai 2 (đồ vật) bật lên khỏi cốp. Dùng khi câu nói về cốp xe"),
+    "ron_ren": (1, "1 đến 3 người nín thở, nhón chân đi ngang từng bước. Dùng khi câu nói ai đó rón rén, nhón chân, nín thở"),
     "cam_sac": (0, "điện thoại to giữa khung đang cắm dây sạc: phần sản phẩm thì pin lên đầy, các phần khác thì pin đứng im hoặc tắt nguồn. Dùng khi câu nói về pin điện thoại, cắm sạc"),
     "so_sanh": (2, "màn hình chia đôi: vai 1 bên trái (sai, đỏ), vai 2 bên phải (đúng, xanh); chu: hai cụm chữ của hai bên"),
     "bang_tin": (0, "bảng phấn ghi từng dòng trong chu (2 đến 4 dòng, có thật trong lời), vai 1 (nếu có) đứng chỉ"),
@@ -263,6 +264,10 @@ class Canh:
         if not s or lam in ("chay_vao", "roi_xuong") and t < tl:
             return ""
         than = g(self.ve(v, t, mood, di=di, **kw), x + dx, y + dy, k * s, q, ky)
+        if v.get("het_pin"):
+            tt = self.T("hết pin", .5)
+            self.keu(tt, "sai")
+            than += g(XS.het_pin(t, tt), x + dx, y + dy - self.cao(v) * k - 40)
         if v.get("thoai"):
             tt = self.T(v["luc"], .25) if v.get("luc") else self.a + min(.5, (self.b - self.a) * .2)
             self.keu(tt, "pop")
@@ -818,7 +823,7 @@ TIA = {"vang": ("#ffe58a", "#f7a823"), "ngoc": ("#a9ecdf", "#3fb7b0"), "hong": (
 VUT = 0.1    # giây nhoè ngang khi chuyển cảnh
 
 
-for _k in ("chay_xe", "mo_cop", "cam_sac"):
+for _k in ("chay_xe", "mo_cop", "cam_sac", "ron_ren"):
     setattr(Canh, "m_" + _k, getattr(XS, "m_" + _k))
 
 

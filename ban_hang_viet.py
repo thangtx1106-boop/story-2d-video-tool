@@ -221,33 +221,48 @@ def _chon_va_got(t: dict, user: str, ban: list, t0: float) -> tuple:
     return data, nghe_thu(t, user, dong, tom, t0), tom
 
 
-def _diem_nghe(dong: list) -> tuple:
-    """(điểm dễ hiểu, các câu làm người nghe khựng lại) khi chỉ nghe lời, không thấy hình, không biết trước sản phẩm."""
+def _diem_nghe(dong: list) -> dict:
+    """Cho một AI chưa biết gì nghe lời, không thấy hình: diem (dễ hiểu), vuong (câu làm khựng lại), vui (buồn cười), nhat (câu đáng lẽ vui mà nhạt), cuoi (câu làm bật cười)."""
     r = _ask(K.NGHE, "\n".join(hien(x["cau"]) for x in dong), .2, 60)
-    vuong = [{k: str(q.get(k) or "")[:200] for k in ("cau", "loi", "goi_y")} for q in D._list(r.get("mo_ho")) if isinstance(q, dict)][:6]
-    diem = float(r["diem"])
+    cau = lambda k, n: [{u: str(q.get(u) or "")[:200] for u in ("cau", "loi", "goi_y")} for q in D._list(r.get(k)) if isinstance(q, dict)][:n]  # noqa: E731
+    vuong, diem = cau("mo_ho", 6), float(r["diem"])
     for k, loi in (("ai", "không biết chuyện của ai"), ("chuyen", "không hiểu gặp chuyện gì"), ("vi_sao", "không hiểu tại sao"), ("giup", "không hiểu sản phẩm giúp gì")):
         if "không rõ" in str(r.get(k) or "không rõ").lower():
             diem = min(diem, 5)
             vuong.append({"cau": "", "loi": "nghe hết bài mà " + loi, "goi_y": ""})
-    return diem, vuong
+    co = D.bot_dau(" ".join(hien(x["cau"]) for x in dong))
+    cuoi = [str(q)[:200] for q in D._list(r.get("cho_cuoi")) if str(q).strip() and D.bot_dau(str(q)).strip(" .!?\"") in co]   # chỉ tính câu có thật trong bài
+    try:
+        vui = min(float(r["vui"]), (4, 6, 10)[min(2, len(cuoi))])
+    except (KeyError, TypeError, ValueError):
+        vui = 7.   # không chấm thì thôi, đừng viết lại vì thiếu điểm
+    return {"diem": diem, "vuong": vuong, "vui": vui, "nhat": cau("nhat", 3), "cuoi": cuoi}
 
 
 def nghe_thu(t: dict, user: str, dong: list, tom: str, t0: float) -> list:
-    """Cho một AI chưa biết gì nghe lời; nghe chưa hiểu thì viết lại, nhiều nhất hai lần, giữ bản dễ hiểu nhất."""
+    """Nghe chưa hiểu hoặc chưa buồn cười thì viết lại, nhiều nhất hai lần. Giữ bản dễ hiểu; cùng dễ hiểu thì giữ bản vui hơn."""
+    ro = lambda q: q["diem"] >= 8 and len(q["vuong"]) < 2  # noqa: E731
+    hang = lambda q: (ro(q), q["vui"] if ro(q) else q["diem"], -len(q["vuong"]), q["diem"])  # noqa: E731
     try:
-        diem, vuong = _diem_nghe(dong)
+        nay = _diem_nghe(dong)
         for lan in range(2):
-            print(f"Nghe thử: {diem:g}/10, vướng {len(vuong)} câu", flush=True)
-            if diem >= 8 and len(vuong) < 2 or time.time() - t0 > 480:
+            print(f"Nghe thử: dễ hiểu {nay['diem']:g}/10, vướng {len(nay['vuong'])} câu, vui {nay['vui']:g}/10", flush=True)
+            if ro(nay) and nay["vui"] >= 7 or time.time() - t0 > 480:
                 break
             dan, it, nhieu, _ = cach_viet(t, True)
-            moi = sach_dong(_ask(dan, user + f"\nÝ chuyện: {tom}\nBản hiện tại:\n{json.dumps(dong, ensure_ascii=False)}\nMột người chỉ nghe, không nhìn hình, bị vướng ở những chỗ sau:\n{json.dumps(vuong, ensure_ascii=False)}\nViết lại CẢ BÀI cho người đó nghe một lần là hiểu: một người chính gọi tên rõ từ câu đầu, câu sau nối câu trước, bỏ hẳn những thứ bóng gió. Trả về JSON đầy đủ như cũ.", .6, 120))
+            viec = []
+            if nay["vuong"]:
+                viec.append(f"Một người chỉ nghe, không nhìn hình, bị vướng ở những chỗ sau:\n{json.dumps(nay['vuong'], ensure_ascii=False)}\nViết lại cho người đó nghe một lần là hiểu: người chính rõ từ câu đầu, câu sau nối câu trước, bỏ hẳn những thứ bóng gió.")
+            if nay["vui"] < 7:
+                viec.append(f"Người đó nghe xong chưa bật cười (vui {nay['vui']:g}/10). Câu nhạt:\n{json.dumps(nay['nhat'], ensure_ascii=False)}\nLàm cho vui hơn mà GIỮ NGUYÊN chuyện, người và thứ tự: gài một câu nói hay một tật của người chính ở đầu, cho cách chữa tạm gây ra một cảnh ngớ ngẩn cụ thể, rồi cuối chuyện trả lại đúng câu đã gài, đổi nghĩa hoặc đổi người nói. Không thêm trò cười thứ hai, không thêm nhân vật mới.")
+            if nay["cuoi"]:
+                viec.append("Những câu này đã làm người đó cười, giữ lại: " + json.dumps(nay["cuoi"][:4], ensure_ascii=False))
+            moi = sach_dong(_ask(dan, user + f"\nÝ chuyện: {tom}\nBản hiện tại:\n{json.dumps(dong, ensure_ascii=False)}\n" + "\n".join(viec) + "\nViết lại CẢ BÀI. Phần nói về sản phẩm vẫn chỉ dùng thông tin shop. Trả về JSON đầy đủ như cũ.", .7, 120))
             if not (it <= dem(moi) <= nhieu and co_ten(t, moi) and {x["phan"] for x in moi} >= {x["phan"] for x in dong}):
                 continue
-            d2, v2 = _diem_nghe(moi)
-            if (d2, -len(v2)) > (diem, -len(vuong)):
-                dong, diem, vuong = moi, d2, v2
+            sau = _diem_nghe(moi)
+            if hang(sau) > hang(nay):
+                dong, nay = moi, sau
     except Exception as e:   # không nghe thử được thì dùng bản đã có
         print("Bỏ qua bước nghe thử:", type(e).__name__, str(e)[:150], flush=True)
     return dong
