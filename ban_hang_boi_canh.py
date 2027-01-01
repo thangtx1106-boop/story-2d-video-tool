@@ -9,6 +9,7 @@ import re
 from math import cos, pi, sin
 
 import ban_hang_hinh as B
+import ban_hang_net_viet as NV
 import ban_hang_truyen_ve as V
 from ban_hang_truyen_ve import G, R, _go, _tuong, bien_go, cay_chau, chu, e, f_, g, l, may, p, r, tay
 
@@ -247,7 +248,7 @@ V.NEN.update({"xe_khach": (_xe_doc(True), "TRONG xe khách ban đêm, nhìn dọ
               "lau_dai": (nen_lau_dai, "vương quốc có lâu đài, đổi được màu"), "nha_may": (nen_nha_may, "nhà máy, phòng máy có ống và bánh răng, đổi được màu"), "hanh_tinh": (nen_hanh_tinh, "hành tinh lạ ngoài vũ trụ, đổi được màu")})
 XE = {"xe_khach", "ghe_xe", "xe_khach_ngay", "ghe_xe_ngay"}
 V.TRONG_NHA |= {*XE, "phong_ngu_sang", "ca_phe", "sieu_thi", "gym", "lop_hoc", "cua_hang"}
-NGOAI = {"cong_vien", "bien", "san_thuong", "tram_xe"}
+NGOAI = {"cong_vien", "bien", "san_thuong", "tram_xe", *NV.RIENG}
 DOI_THUONG = V.TRONG_NHA | NGOAI                       # nơi người chính sống, không có bảng tên
 THE_GIOI = ("hem", "hang", "rung", "lau_dai", "nha_may", "hanh_tinh", "vuon", "pho", "dem", "san_khau")
 DOI_MAU = {"hem", "hang", "rung", "lau_dai", "nha_may", "hanh_tinh"}
@@ -324,6 +325,7 @@ def _gan(cu: list, khoa: str, n: int) -> list:
 
 NOI = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (
     ("xe khách|xe giường nằm|xe đò|cabin|trên xe|lên xe|trong xe|đi xe đêm|chuyến xe|xe đường dài|bác tài|ghế xe", "xe_khach"), ("bãi biển|đi biển|ra biển|tắm biển|bờ biển", "bien"), ("công viên|chạy bộ|dắt chó", "cong_vien"),
+    ("cây xăng|đổ xăng|trạm xăng", "cay_xang"), ("phòng trọ|nhà trọ|dãy trọ|xóm trọ|khu trọ", "day_tro"), ("chợ nổi|miền tây|trên ghe|đi ghe", "cho_noi"), ("dưới quê|về quê|ở quê|nhà quê|ngoài vườn|trước sân|ngoài sân", "san_que"),
     ("siêu thị|đi chợ", "sieu_thi"), ("quán cà phê|đi cà phê|quán nước|quán trà", "ca_phe"), ("phòng tập|phòng gym|tập gym|đi gym|nâng tạ", "gym"),
     ("lớp học|đi học|tới lớp|đến lớp|cô giáo|thầy giáo|trên lớp|tới trường|đến trường", "lop_hoc"), ("văn phòng|công ty|đi họp|cuộc họp|phòng họp|sếp|đồng nghiệp|công sở|đi làm", "van_phong"),
     ("nhà bếp|vào bếp|trong bếp|gian bếp|nấu ăn|nấu cơm|rửa bát|rửa chén|cái chảo|cái nồi|bếp ga|nồi cơm", "bep"), ("phòng tắm|nhà tắm|đi tắm|tắm xong|gội đầu|đánh răng|rửa mặt|soi gương|bồn cầu|nhà vệ sinh|toa lét", "phong_tam"),

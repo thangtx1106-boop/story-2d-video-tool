@@ -12,6 +12,7 @@ O = "#1e1742"          # màu nét viền
 DEF = {}               # các dải màu đã dùng trong khung đang vẽ
 TRUOC: dict = {}       # bối cảnh -> hình đứng trước nhân vật (hàng ghế che chân), đổi theo giây
 SAU: dict = {}         # bối cảnh -> hình động nằm giữa nền và nhân vật
+NET = [""]            # nét vẽ của video: "" là nét cũ, "xom" là ban_hang_net_viet.py
 BO: dict = {}          # cách bày của video đang vẽ (ban_hang_boi_canh.py), trống là như cũ
 
 
@@ -194,6 +195,9 @@ def _nguoi(kieu, dien=None):
 
 def dau_nguoi(kieu="nu", mood="vui", t=0.0, nhin=(0, 0), them="", mu="", talk=0.0, to=1.06, dien=None):
     """Đầu người. dien: hình dáng riêng (ban_hang_dien_vien.py), không có thì là người gốc. them: hình gắn lên mặt (bọt, mụn, vết đỏ); mu: mũ bảo hiểm khi đi xe."""
+    if NET[0]:
+        import ban_hang_net_viet as NV
+        return NV.dau(kieu, mood, t, nhin, them, mu, talk, dien)
     da, toc, sang, _, _ = _nguoi(kieu, dien)
     kt = (dien or {}).get("toc") or ""
     if kt:
@@ -298,6 +302,9 @@ def mac_len(mac):
 
 
 def _than(kieu, t, di, dien=None, mac=None):
+    if NET[0]:
+        import ban_hang_net_viet as NV
+        return NV.than(kieu, t, di, dien, mac)
     da, _, _, ao, quan = _nguoi(kieu, dien)
     ka = (dien or {}).get("ao") or ""
     ao = mac["mau"] if mac else ao

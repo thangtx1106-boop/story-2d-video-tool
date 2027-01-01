@@ -14,6 +14,7 @@ import ban_hang_boi_canh as BC
 import ban_hang_cu_chi as CC
 import ban_hang_dung as D
 import ban_hang_hinh as B
+import ban_hang_net_viet as NV
 import ban_hang_truyen_ve as V
 import ban_hang_vi as VI
 import ban_hang_xe_sac as XS
@@ -360,7 +361,7 @@ class Canh:
         v, a, b = self.ai[0], self.a, self.b
         ng = self.phim.vai(v["vai"])
         cho = self.c.get("cho") or "mat"
-        x, y = CHO.get(cho, (0, 0))
+        x, y = (V.NET[0] and ng["loai"] == "nguoi" and NV.CHO.get(cho)) or CHO.get(cho, (0, 0))
         k, ngoai = 1.05, cho in ("tran", "san")   # chỗ cần nhìn nằm ngoài người: trần, sàn
         if ng["loai"] == "nguoi":
             be = .74 if ng["kieu"] == "be" and y > 180 else 1
@@ -375,7 +376,8 @@ class Canh:
         else:
             s = g(self.ve(v, t, self.mood(v, t, "lo"), nhin=(.2, .6), **({"dang": "cam", "cam": self.phim.vat({"loai": "dien_thoai"}, "lo", t, None, False)} if cho == "dien_thoai" else {})), 540, self.chan, k)
         ve = cl((t - a) / .5)
-        s += l(f"M{gx + 92:.0f},{gy:.0f} a92,92 0 1 1 -184,0 a92,92 0 1 1 184,0", 12, "#ff3b45", round(ve * cl((b - .5 - t) / .2), 2), f'stroke-dasharray="{ve * 580:.0f} 700"')
+        r = 66 if V.NET[0] and ng["loai"] == "nguoi" and cho in NV.CHO else 92
+        s += l(f"M{gx + r:.0f},{gy:.0f} a{r},{r} 0 1 1 {-2 * r},0 a{r},{r} 0 1 1 {2 * r},0", 12, "#ff3b45", round(ve * cl((b - .5 - t) / .2), 2), f'stroke-dasharray="{ve * 580:.0f} 700"')
         self.keu(a + .1, "pop")
         sau = self.phim.canh[self.i + 1].c if self.i + 1 < len(self.phim.canh) else {}
         if not sau.get("bien"):   # cảnh sau không phải thế giới bên trong: chỉ nhìn gần, không chui vào
@@ -832,9 +834,10 @@ class PhimTruyen:
         self.plan, self.dai, self._nen = plan, plan["dai"], {}
         B.But.vien = B.But.mem = True
         self._do = ()
-        B.But.truyen = lambda mood, t, talk: V.mat_vat(mood, t, talk, self._do)
+        B.But.truyen = lambda mood, t, talk: NV.mat_vat(mood, t, talk, self._do) if V.NET[0] else V.mat_vat(mood, t, talk, self._do)
         self.sp = [self._dan_san_pham(q) for q in sorted(plan["anh"], key=lambda q: bool(q.get("khung")))]   # ảnh đã tách nền đứng trước
         self.anh_that, self._mau_sp = self.sp, {}
+        V.NET[0] = plan.get("net") or ""
         B.PIN[0] = bool(plan.get("la_sac"))
         if plan.get("bo") and not self.sp[0][4]:   # chỉ có ảnh quảng cáo: nhân vật là hình vẽ hoặc hộp hàng, tấm ảnh chỉ đưa ra ở cảnh khoe
             V.DEF.clear()
@@ -1024,7 +1027,7 @@ class PhimTruyen:
     # --- nền và ghép ---
 
     def _nen_khoa(self, c) -> str:
-        return "|".join((c.get("nen") or "", c.get("mau") or "", c.get("bien") or "", str((self.plan.get("bo") or {}).get("so", ""))))
+        return "|".join((c.get("nen") or "", c.get("mau") or "", c.get("bien") or "", str((self.plan.get("bo") or {}).get("so", "")), V.NET[0], "duong" * (c.get("man") == "chay_xe")))
 
     def mang_nen(self, c):
         """Bối cảnh vẽ sẵn, cất ra file để các tiến trình dùng chung một bản trong bộ nhớ."""
@@ -1037,8 +1040,9 @@ class PhimTruyen:
             if not os.path.exists(f):
                 giu = dict(V.DEF)
                 V.DEF.clear()
-                s = BC.ve_nen(c["nen"], MAU.get(c.get("mau")) if c.get("mau") else None, c.get("bien") or "", self.plan.get("bo"))
-                a = cv2.imdecode(np.frombuffer(self._png(s, "-300 -300 1700 2700", int(1700 * NZ)), np.uint8), cv2.IMREAD_COLOR)
+                anh = NV.anh_nen(c["nen"], int((self.plan.get("bo") or {}).get("so", 0)), c.get("man") or "")
+                s = "" if anh else BC.ve_nen(c["nen"], MAU.get(c.get("mau")) if c.get("mau") else None, c.get("bien") or "", self.plan.get("bo"))
+                a = cv2.imread(anh) if anh else cv2.imdecode(np.frombuffer(self._png(s, "-300 -300 1700 2700", int(1700 * NZ)), np.uint8), cv2.IMREAD_COLOR)
                 V.DEF.clear()
                 V.DEF.update(giu)
                 tam = f"{f}.{os.getpid()}.npy"

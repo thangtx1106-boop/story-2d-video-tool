@@ -293,6 +293,11 @@ def cach_dung(ten: str) -> str:
     return ""
 
 
+def net_ve(viec: dict, cu: str | None = None) -> str:
+    """Nét vẽ của video: "xom" (Xóm Việt, mặc định) hay "" (nét cũ). Người dùng chọn thì theo họ; chưa chọn mà chỉ sửa hình thì giữ nét của video đó."""
+    return {"xom": "xom", "cu": ""}.get(viec.get("net") or "", "xom" if cu is None else cu)
+
+
 NOI_SP = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (   # thứ này người ta dùng ở đâu, khi lời không nói
     ("chảo|nồi|dao|thớt|bếp|nước mắm|gia vị|hạt nêm|dầu ăn|rửa chén|rửa bát|máy xay|lò vi sóng|bát|chén|đũa|hộp cơm|mì", "bep"), ("kem đánh răng|bàn chải|sữa tắm|dầu gội|dầu xả|xà phòng|khăn tắm|sữa rửa mặt|tẩy trang|nước súc miệng|bồn cầu", "phong_tam"),
     ("gối|nệm|đệm|chăn|mền|ga giường|đèn ngủ|tinh dầu ngủ", "phong_ngu"), ("nước xả|nước giặt|bột giặt|móc áo|sào phơi|viên giặt", "san_thuong"), ("sofa|thảm|robot|hút bụi|lau nhà|mèo|chó|quạt|loa|đèn", "phong_khach"), ("tạ|yoga|whey|dây kháng lực", "gym"),
