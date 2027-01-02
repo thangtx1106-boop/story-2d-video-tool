@@ -43,6 +43,7 @@ NGHE LÀ HIỂU
 - Không thêm nhân vật hay chỗ mới giữa chừng. Nhiều nhất: người chính, một người quen (vợ, bạn, thợ, người ngồi kế bên), thủ phạm, sản phẩm. Cả bài có hai đến bốn câu người thật NÓI, ngắn, y như ngoài đời. Đồ vật thì không nói.
 - KHÔNG dựng thế giới tưởng tượng (vương quốc, đám cưới, con hẻm, cảnh sát phân luồng...) để ví von. Không gọi đồ vật bằng tên bóng gió ("ông trùm", "anh cảnh sát", "vị khách"). Cần ví thì ví bằng một câu ngắn rồi thôi.
 - Chữ dùng hằng ngày, như kể cho mẹ nghe qua điện thoại. Chữ kỹ thuật thì nói luôn nó giúp gì, bằng đúng điều shop ghi, không thì bỏ.
+- Không dùng chữ thô hoặc hiểu được sang nghĩa tục, nhất là động từ: nói "bỏ tiền vào heo đất", đừng nói "nhét vô lỗ heo".
 - Không nói nửa chừng kiểu bí hiểm ("chuyện chưa dừng ở đó", "cái giá phải trả"). Nói thẳng chuyện gì xảy ra.
 
 CÁCH VIẾT
@@ -153,6 +154,8 @@ def nhat(dong: list, hien) -> list:
         tu = set(D.bot_dau(c).split())
         if len(c.split()) > 15:
             loi.append({"cau": c, "loi": "quá dài, cần dưới 14 chữ"})
+        elif D.tho(c, True):
+            loi.append({"cau": c, "loi": "nghe thô hoặc hiểu được sang nghĩa tục, đổi động từ và cách gọi"})
         elif s := [q for q in SAO if q in c.lower()]:
             loi.append({"cau": c, "loi": f"sáo rỗng hoặc hứa quá: {s[0]}"})
         elif any(len(tu & q) / max(1, min(len(tu), len(q))) > .75 for q in bo if len(q) > 3 and len(tu) > 3):
@@ -197,7 +200,7 @@ C. MỖI CẢNH LÀ MỘT OBJECT
 "chi_tiet": với can_canh: {", ".join(T.CHI_TIET)}
 "xe": true để cả đàn đi xe máy (keo_toi, chan_duong, phinh_to, dep_loan)
 "chu": với so_sanh, bang_tin
-"bang": 0 đến 2 bảng chữ to [{{"chu": "ĐỪNG CHÀ", "mau": {" | ".join(T.MAU_BANG)}, "luc": "cụm chữ"}}], 1 đến 4 chữ, là ý chốt hoặc câu đùa, KHÔNG chép lại phụ đề. Khoảng một nửa số cảnh có bảng. Không bịa số liệu, công dụng.
+"bang": 0 đến 2 bảng chữ to [{{"chu": "ĐỪNG CHÀ", "mau": {" | ".join(T.MAU_BANG)}, "luc": "cụm chữ"}}], 1 đến 4 chữ, là ý chốt hoặc câu đùa, KHÔNG chép lại phụ đề, KHÔNG dùng chữ thô hoặc đọc riêng ra thành nghĩa tục (viết "BỎ HEO ĐẤT", đừng viết "NHÉT LỖ HEO"). Khoảng một nửa số cảnh có bảng. Không bịa số liệu, công dụng.
 
 D. CÁCH CHỌN
 - Tắt tiếng đi vẫn phải thấy đúng động tác trong câu: nói nằm thì người nằm (nam_ngu), nói đau cổ thì cổ đỏ lên, nói lăn thì lăn. Không thay bằng người đứng cạnh bảng chữ.
@@ -296,6 +299,17 @@ def cach_dung(ten: str) -> str:
 def net_ve(viec: dict, cu: str | None = None) -> str:
     """Nét vẽ của video: "xom" (Xóm Việt, mặc định) hay "" (nét cũ). Người dùng chọn thì theo họ; chưa chọn mà chỉ sửa hình thì giữ nét của video đó."""
     return {"xom": "xom", "cu": ""}.get(viec.get("net") or "", "xom" if cu is None else cu)
+
+
+def bo_chu_tho(canh: list):
+    """Bỏ chữ thô tục, hai nghĩa khỏi cảnh đã lưu từ trước, để sửa hoặc dựng lại video cũ cũng sạch."""
+    for c in canh:
+        c["bang"] = [q for q in c.get("bang") or [] if not D.tho(q.get("chu"))]
+        if D.tho(c.get("bien")):
+            c["bien"] = ""
+        for v in c.get("ai") or []:
+            if D.tho(v.get("thoai")):
+                v.pop("thoai")
 
 
 NOI_SP = [(re.compile(rf"(?<!\w)(?:{a})(?!\w)"), n) for a, n in (   # thứ này người ta dùng ở đâu, khi lời không nói

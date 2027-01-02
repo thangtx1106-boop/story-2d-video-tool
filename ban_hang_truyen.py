@@ -95,7 +95,7 @@ def sach_vai(x, ve_ai=False) -> dict:
             q["nguoi_moi"] = True
         if m := D._mau(v.get("mau")):
             q["mau"] = m
-        if t := D._chu(v.get("ten"), 18):
+        if t := D.chu_sach(v.get("ten"), 18):
             q["ten"] = t.upper()
         if q["loai"] in B.VAT and (that := [x for x in VI.nhac_toi(str(v.get("ten") or "")) if x[0] in B.VAT]) and that[0][0] != q["loai"]:   # ghi tên "Chăn" mà chọn hình áo thun: vẽ đúng cái chăn
             q["loai"] = that[0][0]
@@ -111,7 +111,7 @@ def sach_canh(x, vai: dict) -> dict:
     out = {"man": x["man"] if _t(x.get("man")) in MAN else "dien", "nen": x["nen"] if _t(x.get("nen")) in V.NEN else ""}
     if _t(x.get("mau")) in MAU:
         out["mau"] = x["mau"]
-    if t := D._chu(x.get("bien"), 24):
+    if t := D.chu_sach(x.get("bien"), 24):
         out["bien"] = t.upper()
     ai = []
     for q in D._list(x.get("ai"))[:5]:
@@ -123,7 +123,7 @@ def sach_canh(x, vai: dict) -> dict:
         for k, co in (("mood", B.MOODS), ("mood2", B.MOODS), ("dang", {**V.DANG, "gio_tay": 1, "chan": 1, "lam_xau": 1, "xoa_tay": 1, "gio_cao": 1}), ("lam", LAM)):
             if _t(q.get(k)) and q[k] in co:
                 v[k] = q[k]
-        if t := D._chu(q.get("thoai"), 34):
+        if t := D.chu_sach(q.get("thoai"), 34):
             v["thoai"] = t
         for k in ("luc", "doi"):
             if q.get(k):
@@ -131,9 +131,9 @@ def sach_canh(x, vai: dict) -> dict:
         ai.append(v)
     out["ai"] = ai
     if out["man"] == "so_sanh":
-        out["chu"] = [D._chu(q, 22) for q in D._list(x.get("chu"))][:2]
+        out["chu"] = [D.chu_sach(q, 22) for q in D._list(x.get("chu"))][:2]
     elif out["man"] == "bang_tin":
-        out["chu"] = [t for q in D._list(x.get("chu")) if (t := D._chu(q, 30))][:4]
+        out["chu"] = [t for q in D._list(x.get("chu")) if (t := D.chu_sach(q, 30))][:4]
         if len(out["chu"]) < 2:
             out["man"] = "dien"
     if _t(x.get("cho")) in CHO:
@@ -150,7 +150,7 @@ def sach_canh(x, vai: dict) -> dict:
     out["bang"] = []
     for q in D._list(x.get("bang"))[:3]:
         q = {"chu": q} if isinstance(q, str) else q if isinstance(q, dict) else {}
-        if t := D._chu(q.get("chu"), 24):
+        if t := D.chu_sach(q.get("chu"), 24):
             out["bang"].append({"chu": t.upper(), "mau": q["mau"] if _t(q.get("mau")) in MAU_BANG else "vang", **({"luc": str(q["luc"])[:60]} if q.get("luc") else {})})
     if len([v for v in ai if v["vai"] != SP or out["man"] in ("dien", "doi_thoai", "so_sanh", "thanh_thoi")]) < MAN[out["man"]][0]:
         out["man"] = "khoe" if out["man"] in CO_SP else "dien"

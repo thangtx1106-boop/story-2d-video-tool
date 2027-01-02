@@ -44,6 +44,25 @@ def _mau(x):
     return x if re.fullmatch(r"#[0-9a-f]{6}", x) else B.MAU[x][0] if x in B.MAU else ""
 
 
+TUC = re.compile(r"(?<!\w)(?:địt|đụ|đéo|lồn|cặc|buồi|đĩ|nứng|dâm|chịch|xoạc|vú|cứt|ỉa)(?!\w)|(?<!\w)(?:nhét|đút|thọc|chọc|cắm|thụt|ngoáy)(?: \w+){0,6} lỗ(?!\w)(?! (?:tai|mũi|khoá|khóa|kim|cắm))", re.I)
+HAI_NGHIA = re.compile(r"(?<!\w)(?:nhét|đút|thọc|thụt|liếm|sờ|sướng|cu|đít|háng|lên đỉnh|ra nước|banh ra|dạng chân|nện|phang|(?<!bình )bú(?! sữa)|lỗ(?! (?:chân lông|tai|mũi|thoát|thông|treo|khoá|khóa|kim|cắm|sạc|vốn|hổng|thủng|hút|rò)))(?!\w)", re.I)
+
+
+def tho(s: str, loi: bool = False) -> bool:
+    """Chữ tục hoặc dễ hiểu sang nghĩa tục. Chữ ngắn nằm một mình trên hình thì chặt tay hơn; loi=True là một câu trọn nghĩa trong lời đọc."""
+    s = unicodedata.normalize("NFC", str(s or ""))
+    return bool(TUC.search(s) or not loi and HAI_NGHIA.search(s))
+
+
+def chu_sach(x, n: int) -> str:
+    """Như _chu, cho chữ AI tự đặt lên hình: thô tục hoặc hai nghĩa thì bỏ hẳn."""
+    s = _chu(x, n)
+    if s and tho(s):
+        print(f"Bỏ chữ dễ hiểu sai trên hình: {s}", flush=True)
+        return ""
+    return s
+
+
 def _chu(x, n: int) -> str:
     """Chữ hiện trên hình: bỏ emoji và ký tự phông không có."""
     s = re.sub(r"\s*[\u2010-\u2015\u2212~]\s*(?=\d)", "-", unicodedata.normalize("NFC", str(x or "")))   # "5–7 cm" mà mất gạch là thành "57 cm"
