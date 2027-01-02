@@ -53,7 +53,7 @@ Các việc:
 {"ten":"xem_anh","sp":[số],"h":["h1"]}: gửi ảnh, giá, số đã bán, hoa hồng của sản phẩm cho chủ kênh xem. tim_hang, them_hang và lam_video đã tự gửi ảnh rồi.
 {"ten":"dung","ma":[số]|"het"}: dừng hoặc bỏ hẹn video trong mục "Đang có".
 {"ten":"xem_loi","ma":số}: đọc toàn bộ lời của một video trong mục "Đang có", để trả lời hoặc góp ý.
-{"ten":"sua","ma":số,"phan":"loi"|"hinh","yeu_cau":"điều cần sửa, ghi rõ"}: sửa lời rồi dựng lại, hoặc chỉ sửa hình và giữ giọng. Chỉ làm được với video đã dựng xong mà chưa đăng.
+{"ten":"sua","ma":số,"phan":"loi"|"hinh","yeu_cau":"điều cần sửa, ghi rõ"}: sửa lời rồi dựng lại, hoặc chỉ sửa hình và giữ giọng. Chỉ làm được với video đã dựng xong mà chưa đăng. Video đã hẹn đăng thì việc này tự bỏ hẹn rồi làm lại. Chủ kênh chê hình sản phẩm hoặc bảo làm lại thì dùng việc này.
 {"ten":"dang","ma":số,"gio":"ngay"|"HH:MM","ngay":"hom_nay"|"mai"}: đăng kèm giỏ ngay, hoặc đổi giờ đăng. Chỉ dùng khi chủ kênh bảo đăng hoặc đổi giờ.
 {"ten":"lich","so":1-5,"gio":["HH:MM"],"tu_lam":true|false,"tu_dang":true|false,"tu_tim":true|false}: chế độ tự chạy MỖI NGÀY, chỉ dùng khi chủ kênh nói mỗi ngày, hằng ngày, tự động luôn. Chỉ ghi phần cần đổi. "tu_tim": mỗi sáng tự tìm và thêm hàng nhiều người mua, mặc định bật.
 {"ten":"danh_sach","them":[số],"bo":[số],"tat_ca":true|false}: sản phẩm dùng cho chế độ mỗi ngày.
@@ -77,10 +77,16 @@ HANG = CHUNG + """
 Chọn sản phẩm để thêm vào trang trưng bày rồi làm video. Ưu tiên nhiều lượt mua và đang tăng, rồi mới tới hoa hồng; phải dễ kể thành chuyện đời thường hài, khác loại nhau, không trái điều đã nhớ. Bỏ: thuốc, thực phẩm chức năng, hàng tuyên bố chữa bệnh hoặc làm đẹp thần kỳ, đồ người lớn, rượu, thuốc lá, hàng có dấu hiệu nhái. Không có cái nào hợp thì để rỗng. Trả về {"h": ["h1"]}."""
 LOC = CHUNG + """
 Chủ kênh cần hàng cho một dịp hoặc một loại. Trong danh sách, chọn những món THẬT SỰ hợp, món hợp nhất đứng đầu. Hàng mua quanh năm mà nhu cầu không tăng vào dịp đó thì bỏ. Không có món nào hợp thì để rỗng. Trả về {"h": ["h1"]}."""
+TEN_GIO = """Bạn đặt tên ngắn hiện trên giỏ hàng TikTok. Người mua đọc là biết ngay món gì, ví dụ "Đèn lồng treo Tết", "Khăn giấy rút thùng lớn".
+Chỉ dùng chữ có sẵn trong tên của shop, từ 2 đến 6 chữ, tối đa 30 ký tự kể cả dấu cách. Nêu đúng loại hàng, thêm một đặc điểm nếu còn chỗ. Bỏ lời rao, quà tặng, số combo, mã, tên shop. Viết thường, chỉ hoa chữ đầu và tên riêng. Cụm phải trọn nghĩa.
+Trả về JSON {"ten": "..."}."""
 PHAN_TICH = CHUNG + """
 Bạn nhận số liệu từng video đã đăng (lượt xem, tim, bình luận, chia sẻ, lưu), câu mở đầu, lời, giờ đăng, và kinh nghiệm cũ. Tìm vì sao có cái ít người xem, và đổi gì ở các video sau.
 Chỉ có những con số này, KHÔNG có thời gian xem hay tỉ lệ giữ chân, nên mọi lý do là phỏng đoán: so video cao với video thấp, nói dựa vào điểm khác nhau cụ thể. Video mới đăng dưới 3 ngày có thể còn tăng. Ít hơn 4 video thì nói rõ là chưa đủ để kết luận.
 Trả về {"vi_sao": "lý do có khả năng nhất, một câu", "bai_hoc": ["tối đa 6 điều NGẮN, cụ thể, áp dụng được ngay khi viết lời, chọn sản phẩm hoặc chọn giờ; thay cho danh sách cũ, giữ điều cũ còn đúng, bỏ điều số liệu đã bác bỏ"], "thu": "MỘT thay đổi sẽ thử ở các video tới để kiểm chứng", "gio_tot": ["HH:MM" nếu số liệu cho thấy rõ, không thì để rỗng]}."""
+
+
+DUYET = re.compile(r"đăng|\bdang\b|\bok\b|\boke\b|\bừ\b|\bưng\b|duyệt|được|chốt|gửi|\bđc\b|hẹn|lên|\bgiờ\b", re.I)
 
 
 def _hoi(he: str, nguoi: str, nhiet: float = .6) -> dict:
@@ -354,7 +360,7 @@ class TroLy:
 
     def boi_canh(self, text: str, ket: list) -> str:
         ck, l, nay = self.b.creatok, self.b.lich, datetime.now(VN)
-        khe = [f"{m}. {datetime.fromtimestamp(k['at'], VN):%H:%M %d/%m} | {k.get('ten') or 'chưa chọn sản phẩm'} | {k['buoc']}" + (f" ({k['loi']})" if k.get("loi") else "") for m, k in self.so_khe()]
+        khe = [f"{m}. {datetime.fromtimestamp(k['at'], VN):%H:%M %d/%m} | {k.get('ten') or 'chưa chọn sản phẩm'} | {k['buoc']}" + (" (làm xong thì chờ chủ kênh xem, KHÔNG tự đăng)" if k["buoc"] in ("sua", "lam", "viet", "video") and not (ck.conf["thu"] and k.get("dang", l.d["dang"])) else "") + (f" ({k['loi']})" if k.get("loi") else "") for m, k in self.so_khe()]
         return "\n\n".join([
             "Sản phẩm trong gian hàng:\n" + self.dong_sp(),       # phần dài và ít đổi để đầu, nơi bán key nhớ sẵn nên trả lời nhanh hơn
             f"Bây giờ: {nay:%H:%M} {THU[nay.weekday()]}, ngày {nay:%d/%m/%Y}, giờ Việt Nam. Thứ này máy tính ra nên luôn đúng, trước đó lỡ nói khác thì nhận sai. {con_tet(nay)}",
@@ -418,6 +424,9 @@ class TroLy:
             return ds
         so = [int(m[1]) for x in r["h"] if (m := re.fullmatch(r"h?(\d+)", str(x).strip().lower()))]
         return [ds[n - 1] for n in dict.fromkeys(so) if 1 <= n <= len(ds)]
+
+    def ten_gio(self, ten: str) -> str:
+        return str(hoi_nhanh(TEN_GIO, f"Tên của shop: {ten[:300]}", self.khoa_ai(), .2).get("ten") or "")
 
     def khoa_ai(self) -> dict:
         return {**os.environ, **{k: v for k, v in self.b.keys.items() if v}, **self.b.gemini.env()}
@@ -513,6 +522,8 @@ class TroLy:
 
     def v_dang(self, v: dict, lenh: str):
         k = self.khe(v.get("ma"))
+        if not self.b.creatok.conf["thu"] and not DUYET.search(self.goc):      # bài kèm giỏ đầu tiên: phải chính chủ kênh bảo đăng
+            return "CHƯA đăng: bài kèm giỏ đầu tiên cần chủ kênh xem video rồi tự bảo đăng", ""
         d = self.b.lich.dang(k, str(v.get("gio") or ""), v.get("ngay") == "mai")
         return d, d
 

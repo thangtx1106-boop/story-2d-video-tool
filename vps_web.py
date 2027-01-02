@@ -169,11 +169,11 @@ class Web:
         return out
 
     def videos(self) -> list:
-        out = []
+        out, bi_bo = [], self.b.lich.bi_bo()
         for f in sorted(self.vb.VIDEOS.glob("*.mp4"), reverse=True):
             info = self.video_info(f.with_suffix(".json"))
             if info:  # chưa có file thông tin là chưa làm xong
-                out.append({**info, "id": f.stem, "mb": round(f.stat().st_size / 1048576, 1),
+                out.append({**info, "id": f.stem, "bo": f.stem in bi_bo, "mb": round(f.stat().st_size / 1048576, 1),
                             "sid": info["sid"] if info["sid"] in self.b.stories else "",
                             "yt": self.b.youtube.status(f.stem), "cover": self.cover(f.stem),
                             "fb": self.b.facebook.status(f.stem),
@@ -471,14 +471,25 @@ class Web:
 
     def on_video(self, q: dict):
         vid = str(q.get("id"))
-        if q.get("action") not in ("delete", "cover") or not re.fullmatch(r"\d{1,20}", vid):
+        if q.get("action") not in ("delete", "cover", "bo", "lay_lai") or not re.fullmatch(r"\d{1,20}", vid):
             raise Bad("Thao tác không đúng.")
         if q["action"] == "cover":
             threading.Thread(target=self.b.make_cover, args=(vid,), daemon=True).start()
             time.sleep(.3)  # để trang nhận về đã thấy "đang vẽ"
             return
+        if q["action"] in ("bo", "lay_lai"):
+            if not (self.vb.VIDEOS / (vid + ".mp4")).exists():
+                raise Bad("Video này không còn trong máy.", 409)
+            if q["action"] == "bo" and any(p.status(vid).get("state") in ("wait", "up", "sched", "check") for p in (self.b.youtube, self.b.facebook, self.b.tiktok, self.b.tiktok_ban)):
+                raise Bad("Video này đang hẹn đăng. Bạn bỏ hẹn trước rồi chuyển nhé.", 409)
+            try:
+                self.b.lich.xep(vid, q["action"] == "bo")
+            except tiktok_post.TikTokError as e:
+                raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+            return
         for ext in (".mp4", ".json", ".jpg"):
             (self.vb.VIDEOS / (vid + ext)).unlink(missing_ok=True)
+        self.b.lich.quen(vid)
 
     def on_youtube(self, q: dict):
         """Kết nối kênh YouTube, chọn cách đăng, đăng một video."""
