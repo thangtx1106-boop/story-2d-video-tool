@@ -18,6 +18,7 @@ import subprocess
 import tarfile
 import threading
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -55,6 +56,27 @@ def ten_gio(ten: str) -> str:
     return ten.strip()[:30] or "Xem sản phẩm"
 
 
+KHONG_TEN = "Sản phẩm"        # CreatOK không đưa tên
+
+
+def ten_trong(x: dict) -> str:
+    return str(next((v for k in ("product_name", "title", "name", "product_title") if (v := x.get(k))), KHONG_TEN))
+
+
+
+# Đồ uống bổ sung, thuốc: luật bắt quảng cáo phải có lời khuyến cáo và giấy xác nhận của hãng, nên máy không tự chọn.
+SK_CHAC = re.compile(r"thực phẩm (chức năng|bảo vệ sức kh|bổ sung)|\b(tpcn|tpbvsk)\b|viên (uống|nhai|sủi|nang|ngậm|bổ)|si ?rô|siro|men vi sinh|lợi khuẩn|probiotic|giảm cân|tăng (cân|chiều cao)|sinh lý|giải rượu|đông trùng|glucosamine|melatonin|bổ (não|gan|thận|máu|khớp)|hỗ trợ (điều trị|tiêu h|giấc ngủ|xương|sinh)", re.I)
+SK_NGO = re.compile(r"vitamin|canxi|calcium|\bkẽm\b|omega|\bdha\b|collagen|thuốc|nhân sâm", re.I)
+SK_KHONG = re.compile(r"serum|\bkem\b|sữa (rửa|tắm|dưỡng)|mặt nạ|toner|dầu gội|nhuộm|hộp|\btủ\b|\btúi\b|\bson\b|xịt|nước hoa hồng|dưỡng (da|tóc|ẩm)|lăn khử", re.I)
+KHUYEN_CAO = "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."
+
+
+def do_uong_bo(ten: str) -> bool:
+    """Tên cho thấy đây là thực phẩm chức năng, vitamin uống hoặc thuốc. Mỹ phẩm có vitamin thì không tính."""
+    ten = unicodedata.normalize("NFC", ten)
+    return bool(SK_CHAC.search(ten) or SK_NGO.search(ten) and not SK_KHONG.search(ten) or re.search(r"vitamin.{0,40}\b\d+ viên|\b\d+ viên", ten, re.I) and SK_NGO.search(ten))
+
+
 def doc_sp(x: dict):
     """Một sản phẩm CreatOK trả về, rút gọn. None nếu thiếu mã."""
     i = str(x.get("product_id") or "")
@@ -63,7 +85,7 @@ def doc_sp(x: dict):
     lo, hi = (str(x.get(k) or "") for k in ("price_min", "price_max"))
     anh = next((u for u in (x.get("image_url"), *(x.get("image_options") or [])) if isinstance(u, str) and u.startswith("https://")), "")
     ban = x.get("sales_count")
-    return {"id": i, "ten": " ".join(str(x.get("product_name") or "Sản phẩm").split())[:300], "anh": anh,
+    return {"id": i, "ten": " ".join(html.unescape(ten_trong(x)).split())[:300], "anh": anh,
             "gia": " - ".join(dict.fromkeys(v for v in (lo, hi) if v))[:40], "tien": str(x.get("currency") or "")[:5], "ban": ban if isinstance(ban, int) else 0}
 
 
@@ -80,7 +102,7 @@ def doc_hang(x: dict) -> dict:
     ty = ty if 0 < ty <= 9000 else 0
     tien = so(hh.get("amount"))
     cac = next((c for k in ("sales_price", "original_price") if (c := [v for m in ("minimum_amount", "maximum_amount") if so(v := (x.get(k) or {}).get(m))])), [])
-    return {"ten": " ".join(html.unescape(str(x.get("title") or "Sản phẩm")).split())[:300], "hh": ty, "tien_hh": int(tien or (so(cac[0]) * ty / 10000 if cac else 0)),
+    return {"ten": " ".join(html.unescape(ten_trong(x)).split())[:300], "hh": ty, "tien_hh": int(tien or (so(cac[0]) * ty / 10000 if cac else 0)),
             "gia": " - ".join(dict.fromkeys(f"{int(so(v)):,}đ".replace(",", ".") for v in cac[:1] + cac[-1:])), "ban": int(so(x.get("units_sold"))), "anh": u if (u := str(x.get("main_image_url") or "")).startswith("https://") else "", "con": x.get("has_inventory") if isinstance(x.get("has_inventory"), bool) else None}
 
 
@@ -124,6 +146,28 @@ class CreatOK:
 
     def san_pham(self, pid: str) -> dict:
         return next((x for x in self.conf["sp"] if x["id"] == str(pid)), {})
+
+    def ten_sp(self, pid: str) -> str:
+        """Tên thật của sản phẩm, danh sách thiếu tên thì hỏi riêng. Rỗng nếu vẫn không biết."""
+        sp = self.san_pham(pid)
+        if not sp or sp["ten"] != KHONG_TEN:
+            return sp.get("ten", "")
+        for hoi in (lambda: self.dat_ten(pid, self.xem_hang(pid).get("ten") or KHONG_TEN), self._sp):     # món vừa thêm thì danh sách có khi chưa kịp có tên, chép lại là có
+            try:
+                hoi()
+            except CreatOKLoi as e:
+                print("Chưa hỏi được tên sản phẩm:", e, flush=True)
+            if (ten := self.san_pham(pid).get("ten") or KHONG_TEN) != KHONG_TEN:
+                return ten
+        return ""
+
+    def dat_ten(self, pid: str, ten: str) -> str:
+        with self.cv:
+            sp = self.san_pham(pid)
+            if sp and sp["ten"] == KHONG_TEN and ten != KHONG_TEN:
+                sp["ten"] = ten
+                self.luu()
+        return ten
 
     def status(self, vid: str) -> dict:
         p = self.posts.get(vid)
@@ -357,6 +401,9 @@ class CreatOK:
                 break
         with self.cv:
             if (self.conf["kenh"] or {}).get("uid") == uid:
+                ten = {x["id"]: x["ten"] for x in self.conf["sp"] if x["ten"] != KHONG_TEN}      # tên đã hỏi được thì giữ, kẻo lần chép sau lại mất
+                for x in sp:
+                    x["ten"] = ten.get(x["id"], KHONG_TEN) if x["ten"] == KHONG_TEN else x["ten"]
                 cu = {x["id"]: n for n, x in enumerate(self.conf["sp"])}      # giữ thứ tự cũ, vì AI và người dùng gọi sản phẩm theo số
                 self.conf.update(sp=sorted({x["id"]: x for x in sp}.values(), key=lambda x: cu.get(x["id"], len(cu))), sp_luc=time.time())
                 self.luu()
@@ -465,6 +512,7 @@ class CreatOK:
 
     def add(self, vid: str, info: dict, pid: str, pick: str = "now", at: int = 0, im: bool = False):
         """Xếp video vào hàng chờ đăng kèm giỏ. pick: "now" hoặc giờ người dùng chọn. at: giờ do lịch tự động đặt. im: không nhắn lúc hẹn xong, vì nơi gọi tự tổng kết."""
+        self.ten_sp(pid)
         with self.cv:
             if not self.connected:
                 raise CreatOKLoi("Chưa kết nối CreatOK. Bạn mở app, vào mục Bán hàng để kết nối.")
@@ -486,9 +534,18 @@ class CreatOK:
             os.link(src, g)
             title = info.get("title") or "Video"
             self.posts[vid] = {"state": "wait", "title": title, "at": at, "pid": str(pid), "sp": sp["ten"][:120], "gio": ten_gio(sp["ten"]), "kenh": self.conf["kenh"]["uid"],
-                               "text": caption_of(title, info.get("post") or {}), "im": im, "luc": time.time(), "key": cu["key"] if cu.get("giu_ma") else f"xom-{vid}-{uuid.uuid4().hex[:12]}"}
+                               "text": self.mo_ta_bai(title, info.get("post") or {}, sp["ten"]), "im": im, "luc": time.time(), "key": cu["key"] if cu.get("giu_ma") else f"xom-{vid}-{uuid.uuid4().hex[:12]}"}
             self.luu_bai()
             self.cv.notify_all()
+
+    @staticmethod
+    def mo_ta_bai(title: str, post: dict, ten: str) -> str:
+        """Mô tả bài bán hàng. Chưa có mô tả thì dùng tiêu đề với hashtag mua sắm, không dùng hashtag kể chuyện."""
+        post = post if post.get("caption") else {"caption": f"{title}\n\n#meohay #hoathinh #review #muasam #xuhuong"}
+        if do_uong_bo(ten) and KHUYEN_CAO not in post["caption"]:
+            than, _, the = post["caption"].rpartition("\n\n")
+            post = {"caption": f"{than or the}\n{KHUYEN_CAO}" + (f"\n\n{the}" if than else "")}
+        return caption_of(title, post)
 
     def cancel(self, vid: str):
         with self.cv:

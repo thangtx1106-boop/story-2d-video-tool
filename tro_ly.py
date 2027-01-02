@@ -17,9 +17,11 @@ import requests
 
 import gemini
 from ban_hang import LoiBanHang
+from creatok import do_uong_bo
 from tim_hang import TimHang, tang
 from tiktok_post import VN, TikTokError
 
+THU = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
 BUOC = 7                     # số vòng AI được làm việc rồi xem kết quả cho một tin nhắn
 GIU_TIN, GIU_SO = 80, 60
 NHO_TIN, NHO_CHU = 40, 9000   # cuộc trò chuyện đưa cho AI: số tin và số chữ nhiều nhất
@@ -272,7 +274,7 @@ class TroLy:
             s = ck.conf.get("so_sp", {}).get(x["id"]) or {}
             lam, tg = cu.get(x["id"], 0), tang(s.get("moc") or [], s.get("ban", 0), gio)
             ra.append(f"{n}. {x['ten'][:90]}" + "".join(f" | {v}" for v in (
-                x["gia"] and f"giá {x['gia']} {x['tien']}", s.get("hh") and f"hoa hồng {s['hh'] / 100:g}%", s.get("ban") and f"đã bán {s['ban']}", tg and f"mỗi ngày {tg} đơn", "HẾT HÀNG" if s.get("con") is False else "",
+                x["gia"] and f"giá {x['gia']} {x['tien']}", s.get("hh") and f"hoa hồng {s['hh'] / 100:g}%", s.get("ban") and f"đã bán {s['ban']}", tg and f"mỗi ngày {tg} đơn", "THỰC PHẨM CHỨC NĂNG HOẶC THUỐC, chỉ làm khi chủ kênh nêu đích danh" if do_uong_bo(x["ten"]) else "", "HẾT HÀNG" if s.get("con") is False else "",
                 f"đã làm {int((gio - lam) / 86400)} ngày trước" if lam else "chưa làm", "có mô tả" if ll.get(x["id"], {}).get("tin") else "", "trong danh sách mỗi ngày" if x["id"] in ll else "") if v))
         return "\n".join(ra) or "(trống)"
 
@@ -295,7 +297,7 @@ class TroLy:
         khe = [f"{m}. {datetime.fromtimestamp(k['at'], VN):%H:%M %d/%m} | {k.get('ten') or 'chưa chọn sản phẩm'} | {k['buoc']}" + (f" ({k['loi']})" if k.get("loi") else "") for m, k in self.so_khe()]
         return "\n\n".join([
             "Sản phẩm trong gian hàng:\n" + self.dong_sp(),       # phần dài và ít đổi để đầu, nơi bán key nhớ sẵn nên trả lời nhanh hơn
-            f"Bây giờ: {nay:%H:%M} ngày {nay:%d/%m/%Y}, giờ Việt Nam.",
+            f"Bây giờ: {nay:%H:%M} {THU[nay.weekday()]}, ngày {nay:%d/%m/%Y}, giờ Việt Nam. Thứ này máy tính ra nên luôn đúng, trước đó lỡ nói khác thì nhận sai.",
             f"Kênh: {ck.conf['kenh']['ten']}, đăng kèm giỏ được." if ck.connected else "CHƯA NỐI CREATOK: chưa làm video bán hàng, chưa tìm hàng, chưa xem số được. Khi họ muốn làm thì mời mở app, mục Bán hàng, bấm Kết nối CreatOK.",
             f"Chế độ mỗi ngày: tự làm {'BẬT' if l.d['lam'] else 'TẮT'}, tự đăng {'BẬT' if l.d['dang'] else 'TẮT'}, giờ {', '.join(l.d['gio'])}.",
             "Đang có (lam, viet, video: đang làm; gui: đã hẹn đăng; xem: chờ chủ kênh xem):\n" + ("\n".join(khe) or "(không có)"),
@@ -376,6 +378,8 @@ class TroLy:
         ds = [x for x in v.get("video") or [] if isinstance(x, dict)][:5]
         if not ds:
             raise ValueError
+        if bo := [x for x in ds if x.get("chi_dinh") is not True and do_uong_bo(self.sp(x.get("sp"))["ten"])]:
+            raise TikTokError(f"{self.sp(bo[0]['sp'])['ten'][:45]} là thực phẩm chức năng hoặc thuốc, chỉ làm khi chủ kênh nêu đích danh. Chọn món khác")
         ra = self.b.lich.them(lenh, [(self.sp(x.get("sp"))["id"], " ".join(str(x.get("y") or "").split())[:200], str(x.get("gio") or ""), x.get("chi_dinh") is True) for x in ds],
                               dang=v.get("dang") is not False, mai=v.get("ngay") == "mai")
         nay = f"{datetime.now(VN):%d/%m}"
@@ -384,9 +388,12 @@ class TroLy:
         for k in ra["khe"]:
             t = datetime.fromtimestamp(k["at"], VN)
             dong.append(f"{t:%H:%M}" + ("" if f"{t:%d/%m}" == nay else f" {t:%d/%m}") + f"  {k['ten'][:45]}")
+        xem = ra["khe"] and v.get("dang") is not False and not self.b.creatok.conf["thu"]
+        if xem:
+            dong.append("Kênh chưa đăng giỏ bằng tool lần nào, nên làm xong mình gửi bạn xem, bạn bảo đăng mình mới đăng")
         if ra["bo"]:
             dong.append(f"Còn {ra['bo']} video chưa xếp được, vì mỗi ngày tối đa 5 video và phải cách nhau 1 tiếng")
-        return json.dumps({"da_xep": dong, "chua_xep": ra["bo"]}, ensure_ascii=False), "\n".join(dong)
+        return json.dumps({"da_xep": dong, "chua_xep": ra["bo"], **({"chu_y": "sẽ KHÔNG tự đăng, chờ chủ kênh xem và bảo đăng"} if xem else {})}, ensure_ascii=False), "\n".join(dong)
 
     def v_dung(self, v: dict, lenh: str):
         ma = v.get("ma")

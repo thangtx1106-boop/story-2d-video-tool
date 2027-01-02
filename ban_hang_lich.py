@@ -158,7 +158,7 @@ class Lich:
         if k["buoc"] in LAM:
             k.update(dang=True, **({"at": at, "ngay": False} if at else {"ngay": True}))
             self.luu()
-            return f"Video làm xong sẽ đăng {luc_nao}: {k.get('ten', 'Video')[:45]}"
+            return (f"Video làm xong sẽ đăng {luc_nao}" if ck.conf["thu"] else "Video kèm giỏ đầu tiên, làm xong bạn xem rồi bảo đăng nhé") + f": {k.get('ten', 'Video')[:45]}"
         info = self.b.doc_video(k.get("vid"))
         if not info:
             raise creatok.CreatOKLoi("video này không còn trong máy")
@@ -313,7 +313,7 @@ class Lich:
         ck, cu = self.b.creatok, self.da_lam()
         so, dang = ck.conf.get("so_sp", {}), {q.get("pid") for q in self.d["khe"].values() if q["buoc"] not in XONG} | {k.get("tranh")}
         kho = [x["id"] for x in ck.conf["sp"]] if k.get("lenh") else list(self.d["sp"])
-        ds = [(cu.get(i, 0), -(so.get(i, {}).get("ban") or 0), i) for i in kho if i not in dang and ck.san_pham(i) and gio - cu.get(i, 0) > NGHI and so.get(i, {}).get("con") is not False]
+        ds = [(cu.get(i, 0), -(so.get(i, {}).get("ban") or 0), i) for i in kho if i not in dang and ck.san_pham(i) and not creatok.do_uong_bo(ck.san_pham(i)["ten"]) and gio - cu.get(i, 0) > NGHI and so.get(i, {}).get("con") is not False]
         if not ds:
             return "", ""
         pid, y = self.b.tro_ly.chon_sp([i for _, _, i in ds])
@@ -340,7 +340,10 @@ class Lich:
             return
         if not ck.san_pham(pid):
             raise creatok.CreatOKLoi("sản phẩm không còn trong gian hàng")
-        k.update(pid=pid, y=y, ten=ck.san_pham(pid)["ten"][:80])
+        ten = ck.ten_sp(pid)
+        if not ten:
+            raise creatok.CreatOKLoi("CreatOK không cho biết tên sản phẩm này, nên máy không dám viết lời")
+        k.update(pid=pid, y=y, ten=ten[:80])
         the = self.the(pid)
         with bh.khoa:
             bh.lay(the)["dan"] = self.b.tro_ly.dan(y)
@@ -417,15 +420,20 @@ class Lich:
         if not info:                                     # file thông tin ghi sau thẻ vài giây tới vài phút
             k["cho"] = k.get("cho", 0) + 1
             return self.hong(k, "video làm xong nhưng không còn trong máy") if k["cho"] > 45 else None
+        if "post" not in info and k.get("cho_bai", 0) < 15:      # video vừa xong, AI còn đang viết mô tả và hashtag
+            k["cho_bai"] = k.get("cho_bai", 0) + 1
+            return
+        k.pop("cho_bai", None)
         k["vid"] = x["vid"]
         k.pop("vid_cu", None)
         dang, tre = k["dang"] if "dang" in k else self.d["dang"], LENH_TRE if k.get("lenh") else creatok.TRE
-        if not dang or gio > k["at"] + tre or not ck.connected or ck.conf.get("chan"):
+        giu = "" if not dang else "đây là video kèm giỏ đầu tiên nên cần bạn xem trước" if not ck.conf["thu"] else "chưa biết tên sản phẩm" if not (ten := ck.ten_sp(k["pid"])) else "đây là thực phẩm chức năng hoặc thuốc, luật quảng cáo chặt hơn" if creatok.do_uong_bo(ten) else ""
+        if not dang or giu or gio > k["at"] + tre or not ck.connected or ck.conf.get("chan"):
             k["buoc"] = "xem"
             if k.get("lenh"):
-                k["loi"] = "" if not dang else ck.conf.get("chan") or ("xong trễ quá" if ck.connected else "CreatOK mất kết nối")
+                k["loi"] = "" if not dang else giu or ck.conf.get("chan") or ("xong trễ quá" if ck.connected else "CreatOK mất kết nối")
                 return
-            vi = "" if not dang else " " + ck.conf["chan"] + "." if ck.conf.get("chan") else " Video xong trễ quá giờ nên máy không tự đăng." if ck.connected else " CreatOK đang mất kết nối nên máy không tự đăng."
+            vi = "" if not dang else f" Máy không tự đăng vì {giu}." if giu else " " + ck.conf["chan"] + "." if ck.conf.get("chan") else " Video xong trễ quá giờ nên máy không tự đăng." if ck.connected else " CreatOK đang mất kết nối nên máy không tự đăng."
             self.b.say(f"Video \"{info.get('title') or x['ten']}\" đã xong, chờ bạn xem.{vi} Ưng thì mở app, mục Video, bấm đăng kèm giỏ.")
             return
         at = k["at"]
@@ -459,10 +467,10 @@ class Lich:
                 continue
             ten, duoc = lambda k: k.get("ten", "Video")[:45], [k for k in ds if k.get("vid")]  # noqa: E731
             dong = [f"Làm xong {len(duoc)}/{len(ds)} video."]
-            dong += [f"{when(k['at']).split()[0]}  {ten(k)}" for k in duoc if k["buoc"] in ("gui", "xong")]
+            dong += [(f"Tự đăng lúc {when(k['at'])}: " if k["buoc"] == "gui" else "Đã đăng: ") + ten(k) for k in duoc if k["buoc"] in ("gui", "xong")]
             if xem := [k for k in duoc if k["buoc"] == "xem"]:
                 vi = next((k["loi"] for k in xem if k.get("loi")), "")
-                dong.append(f"Chưa đăng {len(xem)} video" + (f" vì {vi}" if vi else "") + ". Bạn xem trong app, mục Video.")
+                dong.append(f"Chưa đăng {len(xem)} video" + (f" vì {vi}" if vi else "") + ". Bạn xem trong app, mục Video, ưng thì bảo mình đăng.")
             dong += [f"Hỏng: {ten(k)} ({k.get('loi')})" for k in ds if k["buoc"] == "loi"]
             self.b.tro_ly.noi("\n".join(dong))
 
