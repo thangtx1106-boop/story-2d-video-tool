@@ -20,6 +20,27 @@ THEM_NGAY = 10               # số sản phẩm nhiều nhất thêm vào trang
 TU_THEM = 2                  # chế độ mỗi ngày tự thêm nhiều nhất chừng này
 
 
+# Mã ngành hàng cấp 1 của TikTok Shop. CreatOK không tìm theo chữ được, chỉ lọc theo ngành.
+NGANH = {"thực phẩm và đồ uống": "700437", "đồ gia dụng": "600001", "đồ bếp": "600024", "chăn ga, đồ vải trong nhà": "600154", "điện gia dụng": "600942", "thời trang nữ": "601152", "thời trang nam": "824328",
+         "thời trang trẻ em": "802184", "giày dép": "601352", "túi xách, vali": "824584", "phụ kiện thời trang": "605248", "làm đẹp": "601450", "điện thoại, điện tử": "601739", "mẹ và bé": "602284", "đồ chơi": "604206",
+         "thể thao, dã ngoại": "603014", "thú cưng": "602118", "sửa nhà, dụng cụ": "604968", "ô tô, xe máy": "605196"}
+TET = {2027: (2, 6), 2028: (1, 26), 2029: (2, 13), 2030: (2, 3)}      # mùng 1 Tết Nguyên đán
+
+
+def con_tet(nay: datetime) -> str:
+    """"Tết Nguyên đán 06/02, còn 34 ngày", rỗng khi còn xa."""
+    ngay = TET.get(nay.year)
+    con = (datetime(nay.year, *ngay).date() - nay.date()).days if ngay else -1
+    return f"Mùng 1 Tết Nguyên đán là {ngay[1]:02d}/{ngay[0]:02d}, còn {con} ngày." if 0 <= con <= 75 else ""
+
+
+def ten_gon(ten: str, dai: int = 48) -> str:
+    """Tên ngắn để nói chuyện: bỏ phần trong ngoặc ở đầu, cắt ở chỗ hết chữ."""
+    ten = " ".join(re.sub(r"^\s*(?:[\[【(][^\]】)]*[\]】)]\s*)+", "", ten).split()) or ten
+    ten = re.split(r"\s+[-|–]\s+|,", ten)[0] if len(ten) > dai else ten
+    return ten if len(ten) <= dai else ten[:dai + 1].rsplit(" ", 1)[0]
+
+
 def cac_video(d) -> list:
     """Mọi mục có sản phẩm gắn kèm, nằm ở đâu trong câu trả lời cũng được."""
     if isinstance(d, list):
@@ -78,21 +99,22 @@ class TimHang:
         gio = time.time()
         self.d["hot"][pid] = {**cu, **x, **them, "moc": ghi_moc(cu.get("moc") or [], gio, x["ban"]), "luc": gio}
 
-    def tim(self, moi: bool = False) -> list:
-        """Danh sách mã sản phẩm, nhiều lượt mua đứng trước. Mới tìm xong thì dùng lại để đỡ tốn lượt."""
+    def tim(self, moi: bool = False, nganh=(), chu_de: str = "", loc=None) -> list:
+        """Danh sách mã sản phẩm, nhiều lượt mua đứng trước. Mới tìm xong thì dùng lại để đỡ tốn lượt.
+        nganh: mã các ngành cần tìm. loc(ds): giữ lại món hợp dịp chủ kênh nói (chu_de)."""
         ck, gio, d = self.b.creatok, time.time(), self.d
         if not ck.connected:
             raise CreatOKLoi("chưa nối CreatOK. Bạn mở app, mục Bán hàng, bấm Kết nối CreatOK nhé")
-        if not moi and d["hot_ds"] and gio - d["hot_luc"] < MOI:
+        if not moi and d["hot_ds"] and gio - d["hot_luc"] < MOI and [chu_de.lower(), sorted(nganh)] == d.get("hot_de", ["", []]):
             return d["hot_ds"]
         gom, tu = {}, (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%dT00:00:00Z")
-        for trang in (1, 2):
+        for lan, (trang, ma) in enumerate([(1, m) for m in nganh] or [(1, ""), (2, "")]):
             if not self.tl.xin_luot():
-                if trang == 1:
+                if not lan:
                     raise CreatOKLoi("hôm nay đã dùng hết lượt tra cứu miễn phí của CreatOK, 7 giờ sáng có lượt mới")
                 break
             try:
-                r = ck.goi("research", "video", "list", "--region", "VN", "--published-after", tu, "--timezone", "Asia/Ho_Chi_Minh", "--page-size", "10", "--page", str(trang), timeout=90)
+                r = ck.goi("research", "video", "list", "--region", "VN", "--published-after", tu, "--timezone", "Asia/Ho_Chi_Minh", "--page-size", "10", "--page", str(trang), *(["--product-category-id", ma] if ma else []), timeout=90)
             except CreatOKLoi as e:
                 self.tl.het_luot(e)
                 if gom:
@@ -104,9 +126,9 @@ class TimHang:
                     g = gom.setdefault(pid, {"don": 0, "xem": 0})
                     g["don"] = max(g["don"], so(v.get("total_video_sale_cnt")))
                     g["xem"] = max(g["xem"], so(v.get("total_views_cnt")))
-            if len(gom) >= 8:
+            if len(gom) >= 8 and not nganh:
                 break
-        for pid, g in sorted(gom.items(), key=lambda x: (-x[1]["don"], -x[1]["xem"]))[:XEM]:
+        for pid, g in sorted(gom.items(), key=lambda x: (-x[1]["don"], -x[1]["xem"]))[:XEM + 8 * (len(nganh) > 1)]:
             try:
                 x = ck.xem_hang(pid)
             except CreatOKLoi as e:
@@ -122,8 +144,11 @@ class TimHang:
             for p in cu:
                 if gio - d["hot"][p]["luc"] > GIU_NGAY or p in cu[GIU:]:
                     del d["hot"][p]
-            d["hot_ds"] = sorted((p for p in d["hot"] if self.dung_duoc(d["hot"][p])), key=lambda p: -self.diem(d["hot"][p]))[:12]
-            d["hot_luc"] = gio
+            d["hot_ds"] = sorted((p for p in d["hot"] if self.dung_duoc(d["hot"][p]) and (p in gom or not nganh)), key=lambda p: -self.diem(d["hot"][p]))[:20 if loc else 12]
+        if loc and d["hot_ds"]:                # hỏi AI ngoài lúc giữ khoá
+            d["hot_ds"] = loc(list(d["hot_ds"]))[:12]
+        with self.tl.khoa:
+            d["hot_luc"], d["hot_de"] = gio, [chu_de.lower(), sorted(nganh)]
             self.tl.luu()
         return d["hot_ds"]
 
