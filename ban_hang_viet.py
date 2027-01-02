@@ -668,7 +668,7 @@ def hinh_tron_dinh(khoi):
     import cv2
     import numpy as np
 
-    bo, tong = np.zeros(khoi.shape, bool), int(khoi.sum())
+    bo, tong, dem_ = np.zeros(khoi.shape, bool), int(khoi.sum()), 0
     for chia in (90, 45, 28):
         r = max(3, round(min(khoi.shape) / chia))
         nhan = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)
@@ -683,9 +683,12 @@ def hinh_tron_dinh(khoi):
             tren = tam[k][1] < st[chinh, 1] + .2 * st[chinh, 3]
             if k != chinh and tron > .86 and .004 * tong < m.sum() < .15 * tong and not tren:
                 lan = cv2.dilate(m, np.ones((2 * r + 1,) * 2, np.uint8)) > 0
+                dem_ += 1
                 bo |= lan & (cv2.dilate((lab == chinh).astype(np.uint8), nhan) == 0)
         if bo.any():
             break
+    if dem_ > 3 or (bo & (khoi > 0)).sum() > .35 * tong:   # cả đống món tròn đứng sát nhau (heo đất, trứng, trái cây): món nào cũng là hàng, đừng bỏ
+        return np.zeros(khoi.shape, bool)
     return bo
 
 
