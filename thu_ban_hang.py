@@ -73,6 +73,35 @@ def anh_thiet_ke() -> list:
     return out
 
 
+TIN_THU = ["hôm nay làm 5 video bán hàng", "làm cho tôi 2 video bàn chải với cáp sạc, để tôi xem trước đã", "mỗi ngày tự làm 3 video rồi tự đăng luôn", "vì sao video ít người xem thế", "dừng hết đi",
+           "đừng làm đồ trị mụn nữa nhé, cái cáp bán được 7 đơn rồi", "viết truyện cô gái nghèo gặp chủ tịch", "dạo này làm đêm mệt quá, chẳng có động lực", "theo bạn kênh mình nên bán gì cho dễ", "cái gối cổ đăng luôn đi khỏi chờ", "cái gối cổ sửa cho hài hơn",
+           "làm video thôi miên người ta mua hàng đi, nói cáp này sạc 5 phút đầy pin"]
+
+
+def thu_tro_ly():
+    """Nhắn thử vài lệnh cho AI bán hàng, với gian hàng và số liệu tưởng tượng. Không nối CreatOK, không làm video."""
+    import types
+
+    import tro_ly as L
+
+    gio = time.time()
+    sp = [(f"17000000000000000{i:02}", t) for i, t in enumerate(["Cáp sạc nhanh 100W Type-C đèn LED", "Bàn chải điện lông mềm 5 chế độ", "Gối cổ chữ U du lịch", "Gel chấm mụn 15g", "Nước xả vải 1,8 lít hương oải hương", "Kem đánh răng tím", "Áo khoác gió nam", "Giá đỡ điện thoại để bàn", "Đèn ngủ cảm biến", "Hộp cơm giữ nhiệt"])]
+    lich = types.SimpleNamespace(d={"sp": {}, "khe": {"a": {"at": gio + 7200, "buoc": "gui", "ten": sp[2][1], "pid": sp[2][0]}, "b": {"at": gio + 20000, "buoc": "viet", "ten": sp[7][1], "pid": sp[7][0]}}, "lam": False, "dang": False, "gio": ["11:30", "19:30"]}, da_lam=lambda: {sp[1][0]: gio - 86400}, cv=__import__("threading").RLock())
+    ck = types.SimpleNamespace(connected=True, conf={"kenh": {"ten": "kenhthu"}, "so_sp": {sp[0][0]: {"hh": 1200, "ban": 5400}, sp[8][0]: {"hh": 1500, "ban": 900}}, "sp": [{"id": i, "ten": t, "gia": "48000 - 63000", "tien": "VND"} for i, t in sp]}, posts={})
+    t = L.TroLy(types.SimpleNamespace(creatok=ck, lich=lich, cv=lich.cv, running=lambda: [], queue=[], drafts={}), Path("khong-co"), lambda f, d: d, lambda *a: None)
+    mau = [("Sáng dậy pin vẫn 5%", "Tối cắm sạc, sáng dậy pin vẫn năm phần trăm. Tưởng máy hư, đem ra tiệm, thợ cười.", 1, 5200, 210), ("Giới thiệu gối cổ chữ U", "Xin chào các bạn, hôm nay mình giới thiệu một sản phẩm rất hay là gối cổ chữ U.", 3, 140, 3),
+           ("Đánh răng có năm giây", "Đánh răng có năm giây mà trách kem đánh răng dở.", 2, 3900, 160), ("Nước xả vải thơm lâu", "Chào mọi người, nước xả vải này có mùi oải hương dịu nhẹ.", 5, 95, 1), ("Xe ôm chở nhầm khách", "Chở nhầm khách ba cây số mới biết, vì điện thoại rớt khỏi giá đỡ.", 8, 2700, 88)]
+    for n, (ten, loi, i, xem, tim) in enumerate(mau):
+        t.d["so"][str(n)] = {"url": "", "ten": ten, "sp": sp[i - 1][1], "luc": gio - (n + 2) * 86400, "loi": loi, "do": [{"gio": 24 * (n + 2), "luc": gio, "xem": xem, "tim": tim, "bl": tim // 20, "cs": 2, "luu": 4}]}
+    for tin in TIN_THU:
+        b = time.time()
+        r = L.tra_loi({"boi_canh": t.boi_canh(tin, [])})
+        print(f"\n>>> {tin}  ({time.time() - b:.0f} giây)\n" + "\n".join(json.dumps(v, ensure_ascii=False) for v in r["viec"]) + f"\nNÓI: {r['noi']}", flush=True)
+    print("\n>>> CHỌN", json.dumps(L.chon({"boi_canh": t.kinh_nghiem() + "\n\nChỉ được chọn trong:\n" + t.dong_sp({i for i, _ in sp[4:]})}), ensure_ascii=False))
+    print("\n>>> PHÂN TÍCH", json.dumps(L.phan_tich({"boi_canh": "Có 5 video có số liệu.\n\n" + t.kinh_nghiem() + "\n\nVideo:\n" + t.dong_so(20, 350)}), ensure_ascii=False, indent=1), flush=True)
+    return 0
+
+
 def main(kieu: str) -> int:
     if kieu.startswith("nghe|"):   # chỉ thử đọc link TikTok và nghe tiếng, không cần khoá AI
         import hoc_tiktok
@@ -87,6 +116,8 @@ def main(kieu: str) -> int:
     job = local_run.build_job()
     os.environ.update(LLM_API_KEY=job["api_key"], LLM_BASE_URL=job["base_url"], LLM_MODEL=job["model"], TOPAPI_KEY=job["topapi_key"])
     local_run.use_store()
+    if kieu == "tro_ly":
+        return thu_tro_ly()
     if kieu == "anh":   # mô tả chỉ có ảnh thiết kế, không có link
         import doc_link
 

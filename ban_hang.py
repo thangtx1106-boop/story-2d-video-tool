@@ -120,7 +120,7 @@ class BanHang:
 
     def con_cho(self, them: int = 1):
         """Chặn khi đầy. Sản phẩm đã làm xong không chiếm chỗ của sản phẩm đang làm."""
-        if sum(not x.get("cat") for x in self.sp.values()) + them > MAX_SP:
+        if sum(not x.get("cat") and not x.get("tu_dong") for x in self.sp.values()) + them > MAX_SP:
             raise LoiBanHang(f"Đang giữ {MAX_SP} sản phẩm rồi, bạn xoá bớt cái cũ nhé.")
         if len(self.sp) + them > MAX_CAT:
             raise LoiBanHang("Nhóm Đã làm xong nhiều quá rồi, bạn xoá hẳn vài cái cũ ở đó nhé.")
@@ -150,7 +150,7 @@ class BanHang:
     def xem(self, link) -> list:
         out = []
         for i, x in sorted(self.sp.items(), key=lambda q: -q[1]["luc"]):
-            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc", "so_chuyen")}, "dai": x.get("dai") or "40", "net": x.get("net") or "xom", "khung": x.get("khung") is not False, "bia": x.get("bia") or {}, "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
+            out.append({**{k: x.get(k) for k in ("ten", "thong_tin", "dan", "giong", "kieu", "nhac", "nguoi", "ve_ai", "logo", "tieu_de", "da_soat", "note", "ban", "vid", "link", "hoc", "so_chuyen", "sp_tiktok", "tu_dong")}, "dai": x.get("dai") or "40", "net": x.get("net") or "xom", "khung": x.get("khung") is not False, "bia": x.get("bia") or {}, "id": i, "dong": x.get("dong") or [], "viec": (viec := self.dang_lam(i)), "cat": bool(x.get("cat")) and not viec and not x.get("ban"),
                         "nghe": f"{link(f'/media/bhnghe/{i}')}&v={x['nghe']}" if x.get("nghe") and x["nghe"] == self.dau(x) else "",
                         "sua_duoc": (self.nha / i / "canh.json").exists() and x.get("lam_xong") == self.dau(x),
                         "anh": [{"tach": bool(a.get("tach")), "khung": bool(a.get("khung")), "ban": bool(a.get("ban")), "cut": bool(a.get("cut")), "img": f"{link(f'/media/bhanh/{i}_{k}')}&v={Path(a['goc']).stem}{int(bool(a.get('tach')) and not a.get('khung'))}{a.get('ban_tach', '')}"} for k, a in enumerate(x["anh"])]})
@@ -202,7 +202,7 @@ class BanHang:
 
     # - thao tác từ trang
     def lam(self, q: dict):
-        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "nhieu": self.nhieu, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "lay_lai": self.lay_lai, "bo_note": self.bo_note}.get(q.get("action"))
+        viec = {"tao": self.tao, "chon": self.chon, "tin": self.tin, "anh": self.doi_anh, "loi": self.luu_loi, "link": self.link, "chup": self.chup, "them_anh": self.them_anh, "bo_anh": self.bo_anh, "viet": self.viet, "nhieu": self.nhieu, "hoc": self.hoc, "sua": self.sua, "nghe": self.nghe, "video": self.video, "hinh": self.hinh, "xoa": self.xoa, "gan_sp": self.gan_sp, "lay_lai": self.lay_lai, "bo_note": self.bo_note}.get(q.get("action"))
         if q.get("action") == "khoa":    # hỏi thử khoá qua mạng, không giữ khoá dữ liệu trong lúc chờ
             return self.khoa_saydi(q)
         if not viec:
@@ -268,6 +268,37 @@ class BanHang:
             if not x["anh"]:
                 self.nhan_anh(i, r.get("anh") or [], bo_loi=True)
         self.chay(i, "link", {"task": "ban_hang_link", "link": link, "mo_ta": mo_ta, "anh_mo_ta": chup}, xong, "Đã đọc xong thông tin sản phẩm")
+
+    def tu_gian_hang(self, pid: str, ten: str, tin: str, anh: bytes, link: str = "") -> str:
+        """Thẻ máy tự lập từ một sản phẩm trong gian hàng TikTok. Có link thì đọc thêm mô tả, đọc không được cũng không sao."""
+        with self.khoa:
+            i = str(int(time.time() * 1000))
+            while i in self.sp:
+                i = str(int(i) + 1)
+            (self.nha / i).mkdir(parents=True, exist_ok=True)
+            self.sp[i] = {"luc": time.time(), "ten": ten[:TEN_MAX], "thong_tin": tin[:TIN_MAX], "dan": "", "giong": "auto", "kieu": "truyen", "kieu_moi": True, "truyen_moi": True, "nhac": "off", "nhac_moi": True, "giong_moi": True, "cat_moi": True, "nguoi": "auto", "nguoi_moi": True, "ve_ai": False, "anh": [], "dong": [], "note": "", "sp_tiktok": pid, "tu_dong": True}
+            try:
+                self.nhan_anh(i, [base64.b64encode(anh).decode()])
+            except LoiBanHang:
+                del self.sp[i]
+                shutil.rmtree(self.nha / i, ignore_errors=True)
+                raise
+            if link:
+                self.chay(i, "link", {"task": "ban_hang_link", "link": link, "mo_ta": "", "anh_mo_ta": []}, lambda x, r: x.update(thong_tin=(r["thong_tin"] or "")[:TIN_MAX] or x["thong_tin"]), "")
+            return i
+
+    def gan_sp(self, q: dict):
+        """Nối thẻ với một sản phẩm trong gian hàng TikTok, hoặc bỏ nối (sp rỗng)."""
+        x, pid = self.lay(q.get("id")), str(q.get("sp") or "")
+        if pid and not self.b.creatok.san_pham(pid):
+            raise LoiBanHang("Sản phẩm này không còn trong gian hàng, bạn chọn lại nhé.")
+        x["sp_tiktok"] = pid
+        self.luu(str(q["id"]))
+
+    def sp_cua(self, vid: str, info: dict) -> str:
+        """Mã sản phẩm TikTok của một video: theo thẻ đã làm ra nó, thẻ đã xoá thì theo lúc làm."""
+        x = next((x for x in self.sp.values() if x.get("vid") == vid), None)
+        return str((x or {}).get("sp_tiktok") or (((info.get("script") or {}).get("ban_hang") or {}).get("sp_tiktok") or ""))
 
     def chup(self, q: dict):
         """Ảnh chụp màn hình phần mô tả: máy đọc chữ rồi điền vào thông tin sản phẩm."""
@@ -446,7 +477,7 @@ class BanHang:
                 else:
                     x["note"] = f"Chưa làm được: {str(res.get('error') or 'không rõ lý do')[:200]}." + ("" if ten == "hoc" and res.get("error") else " Bạn bấm lại nhé.")
                 self.luu(i)
-            if not self.b.web.watching():
+            if not self.b.web.watching() and not x.get("tu_dong"):   # thẻ máy tự làm thì lịch tự báo
                 self.b.say(f"{nhan} \"{x['ten']}\". Mở app, mục Bán hàng để xem." if res.get("ok") else f"Bán hàng \"{x['ten']}\": {x['note']}")
         threading.Thread(target=viec, daemon=True).start()
 
@@ -552,7 +583,7 @@ class BanHang:
             k = str(int(k) + 1)
         nhom = x.setdefault("nhom", i)
         x.setdefault("so_chuyen", 1)
-        moi = json.loads(json.dumps({q: v for q, v in x.items() if q not in ("dong", "tieu_de", "da_soat", "note", "ban", "vid", "nghe", "lam_xong", "da_dang", "cat", "chuyen", "hoc", "suc_khoe", "bia", "bia_tay")}))
+        moi = json.loads(json.dumps({q: v for q, v in x.items() if q not in ("dong", "tieu_de", "da_soat", "note", "ban", "vid", "nghe", "lam_xong", "da_dang", "cat", "chuyen", "hoc", "suc_khoe", "bia", "bia_tay", "tu_dong")}))
         moi.update(dong=[], note="", dan=x["dan"], luc=min(v["luc"] for v in self.sp.values() if v.get("nhom") == nhom) - .001, so_chuyen=1 + max(v.get("so_chuyen") or 1 for v in self.sp.values() if v.get("nhom") == nhom))
         (self.nha / k).mkdir(parents=True, exist_ok=True)
         for a in x["anh"]:
@@ -625,7 +656,7 @@ class BanHang:
         with b.cv:
             b.seq += 1
             b.queue.append({"id": f"b{b.seq}", "at": time.time(), "ban_hang": i, "viec": viec, "text": x["ten"], "opts": {**vb.DEFAULT_OPTS, "music": x["nhac"]}, "new_images": 0, "new_chars": [],
-                            "script": {"title": tieu_de, "ban_hang": {"ten": x["ten"], "thong_tin": x["thong_tin"][:1500]}, "shots": [{"text": hien(d["cau"]), "speaker": "narrator"} for d in x["dong"]]}})
+                            "script": {"title": tieu_de, "ban_hang": {"ten": x["ten"], "thong_tin": x["thong_tin"][:1500], **({"sp_tiktok": x["sp_tiktok"]} if x.get("sp_tiktok") else {})}, "shots": [{"text": hien(d["cau"]), "speaker": "narrator"} for d in x["dong"]]}})
             b.save()
             b.cv.notify_all()
         self.luu(i)
@@ -670,6 +701,8 @@ class BanHang:
         import tiktok_post
 
         t, x = self.b.tiktok_ban, self.sp.get(i)
+        if (x or {}).get("sp_tiktok") and self.b.creatok.connected:   # đăng kèm giỏ qua CreatOK, không đăng thêm một bản không có giỏ
+            return
         if not (t.connected and t.conf["auto"]):
             return
         cu = (x or {}).get("da_dang")

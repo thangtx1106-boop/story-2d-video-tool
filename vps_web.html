@@ -25,7 +25,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;width:100%;min-height:52px}
 .sec{background:#2b303b;border-color:#2b303b}
 .link{background:none;border:0;color:var(--mut);min-height:44px;padding:8px}
-.g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}.g5{grid-template-columns:repeat(5,1fr)}
 .seg button{font-size:14px}.seg small{display:block;color:var(--mut);font-weight:400;font-size:12px}
 .vos>:first-child{grid-column:1/3}.vo{display:grid;grid-template-columns:1fr 46px;gap:4px}.vo button{padding-inline:4px}
 .act{margin-top:14px}
@@ -174,6 +174,8 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
       <button class="pri act" id="h-go">Viết lời thoại</button>
       <p class="hint">Bạn duyệt lời xong máy mới làm video.</p>
     </details>
+    <div id="ck"></div>
+    <div id="lich"></div>
     <div id="sales"></div>
     <details class="card" id="sales-cat" hidden><summary style="padding:14px;margin:-14px;color:var(--txt);font-size:16px;font-weight:600"></summary>
       <p class="hint">Các sản phẩm đã có video. Muốn sửa hình hoặc làm video khác thì bấm Lấy lại.</p><div id="sales-xong"></div></details>
@@ -251,7 +253,7 @@ async function refresh(){
   if(document.hidden)return;
   try{if(!OPS.length){const g=gen,st=await api("api/state",{v:V},20);if(g===gen)take(st)}fails=0}  // vừa bấm gì trong lúc chờ thì bản này đã cũ
   catch(e){if(++fails===3)toast(e.message)}
-  const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.own.busy||S.find.busy||S.videos.some(v=>v.cover.busy||v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.drafts.some(d=>d.busy)||S.ban.some(x=>x.ban||x.viec||x.anh.some(a=>a.ban)));
+  const active=S&&(S.jobs.length||S.queue.length||S.lib.some(x=>!x.error)||S.kitchen.busy||S.own.busy||S.find.busy||S.videos.some(v=>v.cover.busy||v.yt.state==="up"||v.yt.state==="wait"||["wait","up","check"].includes(v.fb.state)||v.tk.state==="up"||v.tk.state==="wait")||S.creatok.ban||S.videos.some(v=>v.gio&&["wait","up"].includes(v.gio.state))||S.drafts.some(d=>d.busy)||S.ban.some(x=>x.ban||x.viec||x.anh.some(a=>a.ban)));
   clearTimeout(timer);timer=setTimeout(refresh,active?3000:8000);
 }
 document.addEventListener("visibilitychange",refresh);
@@ -835,7 +837,86 @@ function ttCard(t){  // t.ban: kênh riêng của mục Bán hàng
     step(2,"Dán khoá API",p("Mở trang này, tạo khoá mới rồi chép. Khoá chỉ lưu trên máy của bạn."),open("Mở trang khoá API",t.keys),h("span",{class:"lb"},"Khoá API"),key,
       h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>TT.key?link(TT.key):toast("Bạn dán khoá API vào ô trước nhé.")},"Kết nối")))));
 }
+// --- đăng kèm giỏ hàng qua CreatOK
+const CK={url:"",tim:"",tich:null,moi:""},CGO=(action,more,done)=>act("api/creatok",{action,...more},done),LGO=(action,more,done,patch)=>act("api/lich",{action,id:action,...more},done,patch);
+const spById=i=>S.creatok.sp.find(p=>p.id===i);
+const spGia=p=>[p.gia&&p.gia.split(" - ").map(x=>/^\d+(\.0+)?$/.test(x)?money(Math.round(+x)):x+" "+p.tien).join(" đến "),p.ban>0&&"đã bán "+vn(p.ban)].filter(Boolean).join(", ");
+function spRow(p,on,pick,multi){
+  return h("button",{type:"button",class:on&&"on","aria-pressed":String(on),style:"display:flex;gap:12px;align-items:center;text-align:left;width:100%;padding:8px",onclick:pick},
+    h("img",{src:p.img,alt:"",loading:"lazy",style:"width:48px;height:48px;object-fit:contain;background:#fff;border-radius:8px;flex:none"}),
+    h("span",{style:"flex:1;min-width:0"},h("span",{style:"display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere"},p.ten),h("small",{style:"display:block;opacity:.75"},spGia(p))),multi&&h("b",{style:"flex:none;width:24px;text-align:center"},on?"✓":""))}
+// ô tìm và danh sách sản phẩm. has(id): đang chọn không. pick(id): chạm vào
+function spList(t,has,pick,multi){
+  const box=h("div",{class:"g",style:"max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:8px"}),inp=h("input",{type:"search","aria-label":"Tìm sản phẩm",placeholder:"Gõ tên sản phẩm để tìm",oninput:e=>{t.tim=e.target.value;draw()}});inp.value=t.tim||"";
+  const flat=x=>x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d");
+  const draw=()=>{const q=flat(t.tim||"").trim(),ds=S.creatok.sp.filter(p=>!q||flat(p.ten).includes(q));box.replaceChildren(...(ds.length?ds.map(p=>spRow(p,has(p.id),()=>{pick(p.id);draw()},multi)):[h("p",{class:"hint"},"Không thấy sản phẩm nào.")]))};
+  draw();return h("div",{},inp,box)}
+function ckCard(c){
+  const p=t=>h("p",{class:"hint"},t),step=(n,t,...kids)=>h("div",{style:"border-top:1px solid var(--line);margin-top:16px;padding-top:12px"},h("b",{},`Bước ${n}. ${t}`),kids.flat());
+  const loi=c.loi&&h("p",{class:"warn"},c.loi[0].toUpperCase()+c.loi.slice(1)+".");
+  if(c.on)return h("div",{class:"card"},fold("ck",`Kênh ${c.kenh}: đăng kèm giỏ được, ${c.so} sản phẩm`,h("div",{},loi,
+    c.ban==="sp"?h("div",{class:"busy"},"Đang lấy danh sách sản phẩm, khoảng 1-2 phút..."):h("button",{class:"sec act",style:"width:100%",onclick:()=>CGO("sp")},"Cập nhật danh sách sản phẩm"),
+    p("Vừa thêm sản phẩm vào gian hàng trên TikTok thì bấm nút này để máy thấy."),
+    h("button",{class:"link",style:"padding-left:0",onclick:async()=>{if(await ask("Ngắt CreatOK? Máy sẽ không đăng kèm giỏ được nữa cho tới khi nối lại."))CGO("ngat")}},"Ngắt kết nối"))),!c.on||c.ban!=="sp"?loi:null);
+  if(c.ds.length)return h("div",{class:"card"},h("b",{},"Chọn kênh TikTok để đăng kèm giỏ"),loi,h("div",{class:"g act"},c.ds.map(k=>h("button",{class:"sec",onclick:()=>CGO("chon",{uid:k.uid})},k.ten))));
+  const url=h("input",{"aria-label":"Địa chỉ vừa chép",placeholder:"http://127.0.0.1...",autocomplete:"off",autocapitalize:"off",spellcheck:"false",oninput:e=>CK.url=e.target.value});url.value=CK.url;
+  return h("div",{class:"card"},fold("ck","Đăng TikTok kèm giỏ hàng (chưa kết nối)",h("div",{},
+    p("Máy chủ gửi video thẳng sang CreatOK, gắn sẵn sản phẩm rồi đăng. Làm một lần, khoảng 2 phút."),loi,
+    !c.url&&(c.ban?h("div",{class:"busy"},c.ban==="noi"?"Đang chuẩn bị trang đăng nhập, chờ khoảng nửa phút...":"Đang làm..."):h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>{CK.url="";CGO("noi")}},"Kết nối CreatOK")),
+    c.url&&[step(1,"Đồng ý cho máy chủ kết nối",p("Mở trang, đăng nhập đúng tài khoản CreatOK đã nối kênh, rồi bấm đồng ý."),
+      h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{class:"sec",onclick:()=>outside(c.url)},"Mở trang đồng ý"),h("button",{onclick:()=>copy(c.url)},"Chép link"))),
+    step(2,"Chép địa chỉ rồi dán vào đây",p("Đồng ý xong, trình duyệt báo không mở được trang. Như vậy là đúng. Chạm vào thanh địa chỉ, chép cả dòng bắt đầu bằng http://127.0.0.1 rồi dán vào ô này trong vòng 15 phút."),url,
+      h("button",{class:"pri act",style:"margin-top:10px",onclick:()=>CK.url.trim()?CGO("dan",{url:CK.url.trim()},()=>{CK.url="";toast("Đã nhận, máy đang kết nối.")}):toast("Bạn dán địa chỉ vào ô trước nhé.")},"Kết nối"),
+      h("button",{class:"link",style:"padding-left:0",onclick:()=>CGO("thoi")},"Bỏ lần này"))])));
+}
+const KHE={lam:"Đang chuẩn bị",viet:"Đang viết lời",video:"Đang làm video",gui:"Chờ tới giờ đăng",xong:"Đã đăng",xem:"Chờ bạn xem",loi:"Không đăng"};
+function lichCard(x){
+  const {c,l}=x,n=l.so,ids=Object.keys(l.sp),kt=n*l.saydi;
+  if(!c)return h("div",{hidden:true});
+  const sw=(k,label,sub,hoi)=>h("div",{class:"top",style:"align-items:center;margin-top:12px"},h("div",{style:"flex:1;min-width:0"},h("b",{},label),h("p",{class:"hint",style:"margin:2px 0 0"},sub)),
+    h("button",{type:"button",role:"switch","aria-checked":String(l[k]),"aria-label":label,class:l[k]?"on":"",style:"flex:none;width:auto;min-width:72px",onclick:async()=>{const bat=!l[k];if(!bat||await ask(hoi))LGO("bat",{k,bat},()=>toast(bat?"Đã bật.":"Đã tắt."))}},l[k]?"Bật":"Tắt"));
+  const gio=h("div",{class:"g g2",style:"margin-top:8px"},l.gio.map((g,i)=>{const e=h("input",{type:"time","aria-label":`Giờ đăng ${i+1}`,onchange:e=>{if(e.target.value)LGO("gio",{gio:l.gio.map((v,j)=>j===i?e.target.value:v)})}});e.value=g;return e}));
+  const dem=ids.filter(i=>!l.sp[i].luc||Date.now()/1000-l.sp[i].luc>3*86400).length,tich=CK.tich||new Set(ids),doi=CK.tich&&(CK.tich.size!==ids.length||ids.some(i=>!CK.tich.has(i)));
+  const luu=h("button",{class:"pri act",style:"width:100%",hidden:!doi,onclick:()=>{const ds=[...CK.tich];LGO("chon",{ds},()=>{CK.tich=null;toast(`Danh sách chờ có ${ds.length} sản phẩm.`)})}},`Lưu ${tich.size} sản phẩm`);
+  const all=h("button",{class:"link",style:"padding-left:0",onclick:()=>{CK.tich=new Set(tich.size===S.creatok.sp.length?[]:S.creatok.sp.map(p=>p.id));$("lich")._k=null;draw()}},tich.size===x.n?"Bỏ tích hết":`Tích cả ${x.n} sản phẩm`);
+  return h("div",{class:"card"},h("h2",{},"AI bán hàng"),h("p",{class:"hint"},"Nhắn bot bằng lời thường: \"hôm nay làm 5 video bán hàng\", \"vì sao ít người xem\", \"dừng hết\". AI tự chọn sản phẩm, tự làm, tự đăng kèm giỏ rồi báo lại."),h("b",{},"Chế độ tự chạy mỗi ngày"),
+    sw("lam","Tự làm video",`Mỗi ngày ${n} video, mỗi video một sản phẩm trong danh sách chờ.`,`Bật tự làm ${n} video mỗi ngày? Tốn khoảng ${vn(kt)} ký tự Saydi một ngày, khoảng ${vn(kt*30)} một tháng.`),
+    sw("dang","Tự đăng kèm giỏ",l.dang?"Video xong là hẹn đăng luôn. Trước giờ đăng bạn vẫn bỏ hẹn được.":"Đang tắt: video xong thì chờ bạn xem rồi tự bấm đăng.","Bật tự đăng? Video sẽ lên kênh công khai đúng giờ mà không chờ bạn xem trước. AI viết lời nên có thể có câu chưa ưng, bạn vẫn bỏ hẹn được trước giờ đăng."),
+    h("span",{class:"lb"},"Số video mỗi ngày"),seg([1,2,3,4,5].map(v=>[v,String(v)]),n,v=>LGO("gio",{gio:l.mac_dinh[v]}),"g5"),
+    n>2&&h("p",{class:"hint"},"TikTok Shop phạt kênh có 5 video kém hoặc lặp lại trong 7 ngày: tuần sau chỉ được 7 video có giỏ. Nên bắt đầu 1 đến 2 video, ổn rồi tăng dần."),
+    h("span",{class:"lb"},"Giờ đăng (giờ Việt Nam)"),gio,
+    h("p",{class:"hint"},`Khoảng ${vn(kt)} ký tự Saydi mỗi ngày, ${vn(kt*30)} mỗi tháng. Máy bắt đầu làm trước giờ đăng 2 tiếng rưỡi. 22:45 bot gửi báo cáo trong ngày.`),
+    fold("lsp",`Danh sách chờ: ${ids.length} sản phẩm`+(ids.length?`, ${dem} cái làm được ngay`:""),h("div",{},h("p",{class:"hint"},"Tích những sản phẩm máy được phép làm video. Một sản phẩm nghỉ ít nhất 3 ngày mới làm lại, lần sau kể chuyện khác."),all,
+      spList(CK,i=>tich.has(i),i=>{CK.tich=CK.tich||new Set(tich);tich.has(i)?(CK.tich.delete(i),tich.delete(i)):(CK.tich.add(i),tich.add(i));luu.hidden=false;luu.textContent=`Lưu ${tich.size} sản phẩm`},true),luu)),
+    ids.length>0&&fold("ltin","Mô tả sản phẩm cho AI (nên có)",lichTin(l,ids)),
+    l.khe.length>0&&h("div",{},h("span",{class:"lb"},"Lịch gần đây"),l.khe.map(k=>h("div",{style:"border-top:1px solid var(--line);padding:10px 0"},h("div",{class:"top"},h("b",{},vnTime(k.at)),h("span",{},KHE[k.buoc])),
+      k.ten&&h("p",{class:"hint",style:"margin:2px 0 0;overflow-wrap:anywhere"},k.ten),k.loi&&h("p",{class:"hint",style:"margin:2px 0 0"},"Lý do: "+k.loi),
+      ["lam","viet","video"].includes(k.buoc)&&h("button",{class:"link",style:"padding-left:0",onclick:async()=>{if(await ask("Bỏ video này? Máy vẫn làm các video sau."))LGO("bo_khe",{at:k.at})}},"Bỏ video này")))));
+}
+function lichTin(l,ids){
+  const i=ids.includes(CK.moi)?CK.moi:"",co=ids.filter(i=>l.sp[i].tin).length,sel=h("select",{"aria-label":"Sản phẩm",onchange:e=>{CK.moi=e.target.value;delete CK.tin;$("lich")._k=null;draw()}},h("option",{value:""},"Chọn sản phẩm"),ids.map(i=>h("option",{value:i},(l.sp[i].tin?"✓ ":"")+((spById(i)||{}).ten||i).slice(0,60))));sel.value=i;
+  const ta=h("textarea",{class:"s","aria-label":"Mô tả sản phẩm",maxlength:8000,placeholder:"Dán nguyên phần mô tả của shop vào đây",oninput:e=>CK.tin=e.target.value});ta.value=CK.tin??((l.sp[i]||{}).tin||"");
+  return h("div",{},h("p",{class:"hint"},`Đã có mô tả: ${co} trên ${ids.length}. Cái nào chưa có thì máy thử đọc trang sản phẩm, không đọc được thì AI chỉ nói những gì có trong tên.`),sel,
+    i&&[ta,h("button",{class:"sec act",style:"width:100%",onclick:()=>LGO("tin",{id:i,tin:ta.value},()=>{delete CK.tin;toast("Đã lưu mô tả.")})},"Lưu mô tả")]);
+}
+// nút đăng kèm giỏ dưới một video bán hàng
+function gioButton(v){
+  const s=v.gio||{},k="g"+v.id,t=CK[k]=CK[k]||{when:evening()};
+  if(s.state==="done")return h("div",{},s.url?h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>outside(s.url)},"Xem trên TikTok"):h("p",{class:"hint"},s.unsure?"Đã gửi đăng kèm giỏ, chưa rõ kết quả. Bạn mở TikTok xem nhé.":"Đã đăng kèm giỏ lên TikTok."));
+  if(s.state==="up"||s.state==="wait")return h("div",{class:"busy"},"Đang gửi video để đăng kèm giỏ");
+  if(s.state==="check"||s.state==="sched"&&s.at<=Date.now()/1000)return h("div",{class:"busy"},"TikTok đang xử lý video kèm giỏ");
+  if(s.state==="sched")return h("div",{class:"top"},h("p",{class:"hint"},`Đã hẹn đăng kèm giỏ "${s.sp}" lúc ${vnTime(s.at)}.`),h("button",{class:"link",onclick:async()=>{if(await ask("Bỏ hẹn đăng video này?"))CGO("bo",{id:v.id})}},"Bỏ hẹn"));
+  const sp=spById(t.sp||v.sp||s.pid),dang=async(when,how)=>{if(await ask(`Đăng video này lên kênh ${S.creatok.kenh}, công khai ${how}, giỏ hàng là "${sp.ten.slice(0,80)}"?`))CGO("dang",{id:v.id,sp:sp.id,when},()=>{delete CK[k]})};
+  const redo=()=>{for(const b of ["sales","videos"])if($(b))$(b)._k=null;draw()};
+  return h("div",{style:"margin-top:12px"},s.error&&h("p",{class:"warn"},`Chưa đăng được kèm giỏ: ${s.error}.`),h("span",{class:"lb"},"Đăng TikTok kèm giỏ hàng"),
+    sp&&!t.doi?[spRow(sp,false,()=>{t.doi=true;redo()}),h("p",{class:"hint",style:"margin-top:4px"},"Chạm vào sản phẩm để đổi."),
+      h("input",{type:"datetime-local","aria-label":"Giờ đăng kèm giỏ",value:t.when,oninput:e=>t.when=e.target.value}),
+      h("div",{class:"g g2",style:"margin-top:8px"},h("button",{class:"sec",onclick:()=>{const w=t.when;if(!w)return toast("Bạn chọn ngày và giờ trước nhé.");dang(w,"lúc "+w.slice(11,16)+" ngày "+w.slice(8,10)+"/"+w.slice(5,7)+" (giờ Việt Nam)")}},"Hẹn giờ này"),
+        h("button",{class:"sec",onclick:()=>dang("now","ngay bây giờ")},"Đăng ngay"))]
+      :[h("p",{class:"hint"},"Chọn đúng sản phẩm có trong video."),spList(t,i=>i===(sp||{}).id,i=>{t.sp=i;t.doi=false;redo()})]);
+}
 function ttButton(v){
+  if(v.ban&&S.creatok.on&&!["done","up","wait","sched"].includes(v.tk.state))return gioButton(v);
   const s=v.tk,t=v.ban?S.tiktok_ban:S.tiktok,css="width:100%;margin-top:8px",k="w"+v.id;
   if(s.state==="done")return s.url?h("button",{class:"sec",style:css,onclick:()=>outside(s.url)},"Xem trên TikTok"):h("p",{class:"hint"},s.unsure?"Đã gửi đăng TikTok, chưa rõ kết quả. Bạn xem trong TikTok hoặc Buffer.":"Đã đăng lên TikTok.");
   if(s.state==="up"||s.state==="wait")return h("div",{class:"busy"},"Đang gửi video để đăng TikTok");
@@ -921,7 +1002,7 @@ function videoCard(v){
     player(v),
     h("button",{class:"pri",onclick:()=>download(v)},"Tải video"),
     p.title&&h("div",{class:"g g2",style:"margin-top:8px"},!v.ban&&h("button",{class:"sec",onclick:()=>copy(p.youtube)},"Chép tiêu đề YouTube"),h("button",{class:"sec",onclick:()=>copy(p.caption)},"Chép mô tả, hashtag")),!v.ban&&coverBox(v),longHint(v),!v.ban&&ytButton(v),!v.ban&&fbButton(v),!v.audio&&ttButton(v),
-    v.ban?h("p",{class:"hint"},"Cần giỏ hàng thì tải video về rồi đăng trong TikTok, bấm Thêm liên kết để gắn sản phẩm."):h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
+    v.ban?!S.creatok.on&&h("p",{class:"hint"},"Cần giỏ hàng thì tải video về rồi đăng trong TikTok, bấm Thêm liên kết để gắn sản phẩm."):h("button",{class:"sec",style:"width:100%;margin-top:8px",onclick:()=>continueVideo(v)},"Làm tập tiếp theo"),
     h("button",{class:"link",onclick:async()=>{if(await ask("Xoá video này khỏi máy? Bản đã gửi trong chat vẫn còn."))act("api/video",{action:"delete",id:v.id})}},"Xoá"));
 }
 // Thanh %: chữ và độ dài đổi tại chỗ, không dựng lại thẻ. get(): số liệu mới nhất, null nếu việc đã xong.
@@ -955,10 +1036,11 @@ function draw(){
 }
 const TABS={sale(){
   if(!saleSeen){saleSeen=true;$("h-new").open=!S.ban.some(x=>!x.cat)}
+  const {sp:_,...ck}=S.creatok;list($("ck"),[["ck",{...ck,so:S.creatok.sp.length}]],ckCard);list($("lich"),[["lich",{c:ck.on,l:S.lich,n:S.creatok.sp.length}]],lichCard);
   const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);list($("saydi"),[["saydi",S.saydi]],saydiCard);
   const xong=S.ban.filter(x=>x.cat);$("sales-cat").hidden=!xong.length;$("sales-cat").firstElementChild.textContent=`Đã làm xong (${xong.length})`;
   list($("sales-xong"),xong.map(x=>[x.id,{id:x.id,ten:x.ten,anh:x.anh}]),saleDone);
-  list($("sales"),S.ban.filter(x=>!x.cat).map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),sd:S.saydi.on,tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,tb:[tb.on,tb.channel]}]),saleCard);
+  list($("sales"),S.ban.filter(x=>!x.cat).map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),sd:S.saydi.on,tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,gio:(S.videos.find(v=>v.id===x.vid)||{}).gio,ck:[S.creatok.on,S.creatok.sp_luc],tb:[tb.on,tb.channel]}]),saleCard);
 },new(){
   $("c-hint").textContent=`Vẽ 1 ảnh dáng gốc (khoảng ${money(S.price)}). Các tư thế khác được vẽ khi có video cần tới.`;
   list($("lib"),S.lib.map(x=>[x.id,x]),x=>x.error?h("p",{class:"warn"},`Chưa thêm được ${x.name}: ${x.error} `,h("button",{class:"link",onclick:()=>act("api/library",{action:"dismiss",id:x.id})},"Ẩn")):h("div",{class:"busy"},x.kind==="char"?`Đang vẽ nhân vật ${x.name}...`:`Đang lưu ảnh nền ${x.name}...`));
@@ -971,7 +1053,7 @@ const TABS={sale(){
   list($("fb"),[["fb",S.facebook]],fbCard);
   list($("tt"),[["tt",S.tiktok]],ttCard);
   const y=S.youtube,f=S.facebook,t=S.tiktok;  // chỉ những gì thẻ video dùng tới
-  list($("videos"),S.videos.map(v=>[v.id,{...v,in:[y.on,y.channel,y.auto,y.privacy,y.next,f.on,f.name,t.on,t.channel,S.tiktok_ban.on,S.tiktok_ban.channel]}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
+  list($("videos"),S.videos.map(v=>[v.id,{...v,in:[y.on,y.channel,y.auto,y.privacy,y.next,f.on,f.name,t.on,t.channel,S.tiktok_ban.on,S.tiktok_ban.channel,S.creatok.on,S.creatok.sp_luc]}]),videoCard,"Chưa có video nào ở đây. Video làm từ giờ sẽ hiện ở mục này và vẫn gửi về chat.");
 },audio(){
   list($("kitchen"),[["k",S.kitchen]],kitchenCard);
   drawFind(S.find);
