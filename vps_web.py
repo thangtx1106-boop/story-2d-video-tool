@@ -39,6 +39,7 @@ import tien_do
 import tim_video
 import vps_tunnel
 import facebook_post
+import gemini
 import giong_saydi
 import giong_that
 import tiktok_post
@@ -283,7 +284,7 @@ class Web:
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
                 "facebook": self.facebook(), "tiktok": self.tiktok(), "tiktok_ban": self.tiktok(self.b.tiktok_ban), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link), "creatok": self.creatok(), "lich": self.b.lich.xem(),
-                "ban_giong": b.ban_hang.cac_giong(), "saydi": {"on": bool(b.saydi.key), "ds": ["auto", *giong_saydi.VOICES], "keys": giong_saydi.KEY_URL},
+                "gemini": b.gemini.xem(), "ban_giong": b.ban_hang.cac_giong(), "saydi": {"on": bool(b.saydi.key), "ds": ["auto", *giong_saydi.VOICES], "keys": giong_saydi.KEY_URL},
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
     # --- thao tác --------------------------------------------------------
@@ -318,7 +319,7 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader, "/api/banhang": self.on_ban, "/api/creatok": self.on_creatok, "/api/lich": self.on_lich}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader, "/api/banhang": self.on_ban, "/api/creatok": self.on_creatok, "/api/lich": self.on_lich, "/api/gemini": self.on_gemini}[path](q)
 
     def on_ban(self, q: dict):
         """Mục Bán hàng, xem ban_hang.py."""
@@ -600,6 +601,21 @@ class Web:
             self.b.resume_waiting()
         else:
             raise Bad("Thao tác không đúng.")
+
+    def on_gemini(self, q: dict):
+        """Khoá Gemini và chọn AI viết chính."""
+        g, what = self.b.gemini, q.get("action")
+        try:
+            if what == "connect":
+                g.connect(str(q.get("key") or "")[:400])
+            elif what == "disconnect":
+                g.disconnect()
+            elif what == "chon":
+                g.chon(str(q.get("ai")))
+            else:
+                raise Bad("Thao tác không đúng.")
+        except gemini.GeminiError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:] + ".", 409)
 
     def on_tiktok(self, q: dict):
         """Kết nối TikTok qua Buffer, chọn cách đăng, đăng hoặc bỏ hẹn một video."""
@@ -1081,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader", "/api/banhang", "/api/creatok", "/api/lich"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader", "/api/banhang", "/api/creatok", "/api/lich", "/api/gemini"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)

@@ -134,6 +134,34 @@ class TimHang:
         return " | ".join(v for v in (x["ten"][:100], f"đã bán {x['ban']}", f"mỗi ngày thêm {tg} đơn" if tg is not None else "", f"một video hot ra {x['don']} đơn" if x.get("don") else "",
                                       f"hoa hồng {x['hh'] / 100:g}%" + (f", {x['tien_hh']}đ mỗi đơn" if x["tien_hh"] else ""), f"giá {x['gia']}" if x["gia"] else "", "đã có trong gian hàng" if self.b.creatok.san_pham(pid) else "") if v)
 
+    def the(self, pid: str) -> str:
+        """Chữ dưới ảnh sản phẩm."""
+        x, sp = self.d["hot"].get(pid) or {}, self.b.creatok.san_pham(pid)
+        s = self.b.creatok.conf.get("so_sp", {}).get(pid) or {}
+        ban, hh, tien = x.get("ban") or s.get("ban"), x.get("hh") or s.get("hh"), x.get("tien_hh")
+        tg = tang(x.get("moc") or s.get("moc") or [], ban or 0, time.time())
+        gia = "Giá: " + " - ".join(gon(so(g)) + "đ" for g in sp["gia"].split(" - ")) if sp.get("gia") and sp.get("tien") == "VND" else f"Giá niêm yết: {x['gia']}" if x.get("gia") else ""
+        return "\n".join(v for v in ((sp.get("ten") or x.get("ten") or "Sản phẩm")[:120], gia, f"Đã bán: {gon(ban)}" + (f", mỗi ngày {gon(tg)} đơn" if tg else f", riêng 1 video ra {gon(x['don'])} đơn" if x.get("don") else "") if ban else "",
+                                     f"Hoa hồng: {hh / 100:g}%" + (f", khoảng {gon(tien)}đ mỗi đơn" if tien else "") if hh else "") if v)
+
+    def gui_anh(self, ds: list, nut: bool = False):
+        """Gửi ảnh từng sản phẩm cho chủ kênh xem. Không lấy được ảnh thì vẫn gửi chữ."""
+        ck = self.b.creatok
+        for n, pid in enumerate(ds[:5], 1):
+            if pid in self.d["hot"] and not self.d["hot"][pid].get("anh") and not ck.san_pham(pid):    # tìm từ bản cũ, chưa nhớ ảnh
+                try:
+                    self.ghi(pid, ck.xem_hang(pid) or self.d["hot"][pid])
+                except CreatOKLoi:
+                    pass
+            chu = (f"{n}. " if nut else "") + self.the(pid)
+            kem = {"reply_markup": {"inline_keyboard": [[{"text": "Làm video này", "callback_data": f"lh:{pid}"}]]}} if nut else {}
+            try:
+                anh = ck.anh_sp(pid)
+            except (FileNotFoundError, OSError):
+                anh = b""
+            if not anh or not self.b.gui_anh(anh, chu, **kem):
+                self.b.say(chu, **kem)
+
     def bang(self) -> str:
         return "\n".join(f"h{n}. {self.dong(p)}" for n, p in enumerate(self.d["hot_ds"], 1) if p in self.d["hot"]) or "(không có)"
 
@@ -203,3 +231,4 @@ class TimHang:
         if co:
             self.b.lich.lam({"action": "chon", "ds": [*self.b.lich.d["sp"], *co]})
             self.tl.noi("Mình vừa tìm được hàng nhiều người mua, đã thêm vào trang trưng bày và sẽ làm video:\n" + "\n".join(self.dong(p, True) for p in co))
+            self.gui_anh(co)

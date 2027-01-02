@@ -81,7 +81,7 @@ def doc_hang(x: dict) -> dict:
     tien = so(hh.get("amount"))
     cac = next((c for k in ("sales_price", "original_price") if (c := [v for m in ("minimum_amount", "maximum_amount") if so(v := (x.get(k) or {}).get(m))])), [])
     return {"ten": " ".join(html.unescape(str(x.get("title") or "Sản phẩm")).split())[:300], "hh": ty, "tien_hh": int(tien or (so(cac[0]) * ty / 10000 if cac else 0)),
-            "gia": " - ".join(dict.fromkeys(f"{int(so(v)):,}đ".replace(",", ".") for v in cac[:1] + cac[-1:])), "ban": int(so(x.get("units_sold"))), "con": x.get("has_inventory") if isinstance(x.get("has_inventory"), bool) else None}
+            "gia": " - ".join(dict.fromkeys(f"{int(so(v)):,}đ".replace(",", ".") for v in cac[:1] + cac[-1:])), "ban": int(so(x.get("units_sold"))), "anh": u if (u := str(x.get("main_image_url") or "")).startswith("https://") else "", "con": x.get("has_inventory") if isinstance(x.get("has_inventory"), bool) else None}
 
 
 def ly_do(e: dict) -> CreatOKLoi:
@@ -417,7 +417,7 @@ class CreatOK:
 
     def anh_sp(self, pid: str) -> bytes:
         """Ảnh sản phẩm, tải một lần rồi giữ lại."""
-        f, url = self.nha / "anh" / f"{pid}.jpg", self.san_pham(pid).get("anh")
+        f, url = self.nha / "anh" / f"{pid}.jpg", self.san_pham(pid).get("anh") or self.b.tro_ly.d["hot"].get(pid, {}).get("anh")
         if f.exists():
             return f.read_bytes()
         if not url:

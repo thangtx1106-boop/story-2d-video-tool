@@ -45,6 +45,7 @@ import ban_hang_lich
 import sao_luu
 import vps_web
 import facebook_post
+import gemini
 import giong_saydi
 import giong_that
 import giong_toi
@@ -324,6 +325,7 @@ class Bot:
         self.tiktok_ban = tiktok_post.TikTok(self, DATA, VIDEOS, read_json, write_json, "tiktok_ban", "mục Bán hàng", self.tiktok, auto=True)   # kênh riêng cho video bán hàng
         self.facebook = facebook_post.Facebook(self, DATA, VIDEOS, read_json, write_json)
         self.reader = doi_thu.Reader(DATA, read_json, write_json)
+        self.gemini = gemini.Khoa(DATA, read_json, write_json)   # AI viết chính, DeepSeek dự phòng
         self.saydi = giong_saydi.Khoa(DATA, read_json, write_json)   # giọng của mục Bán hàng
         self.clips = {}                     # video vừa gửi vào chat, chờ bấm nút: {số: file_id}
         self.kitchen = nen_nau_an.Kitchen(DATA, ASSETS, read_json, write_json, lambda: self.nen_sample("nau_an"))
@@ -689,6 +691,11 @@ class Bot:
             except youtube_post.YouTubeError as e:
                 self.say(str(e))
             return
+        if act == "lh":
+            if mid:
+                self.strip(mid)
+            threading.Thread(target=self.tro_ly.nut_lam, args=(n,), daemon=True).start()
+            return
         if act == "tl":
             if mid:
                 self.strip(mid)
@@ -967,6 +974,16 @@ class Bot:
         else:
             self.say(f"Chưa làm được ảnh bìa cho \"{info['title']}\": {why}. Mở app, mục Video để thử lại.")
 
+    def gui_anh(self, anh: bytes, chu: str, reply_markup: dict | None = None) -> bool:
+        """Ảnh sản phẩm kèm chữ và nút, không kêu chuông vì đi sau một tin đã kêu."""
+        try:
+            r = requests.post(f"{TG_API}/bot{self.token}/sendPhoto", files={"photo": ("san-pham.jpg", anh, "image/jpeg")}, timeout=60,
+                              data={"chat_id": self.chat, "caption": chu[:1000], "disable_notification": "true", **({"reply_markup": json.dumps(reply_markup)} if reply_markup else {})}).json()
+        except (requests.RequestException, ValueError) as e:  # không in nội dung lỗi: địa chỉ có chứa token
+            print("Không gửi được ảnh sản phẩm:", type(e).__name__, flush=True)
+            return False
+        return bool(r.get("ok"))
+
     def send_photo(self, path: Path, caption: str):
         try:
             with open(path, "rb") as f:
@@ -1235,7 +1252,7 @@ class Bot:
         return tien_do.last(tien_do.tail(LOG_FILE))
 
     def child_env(self) -> dict:
-        return {**os.environ, **{k: v for k, v in self.keys.items() if v}, **({giong_saydi.BIEN: self.saydi.key} if self.saydi.key else {}), "ASSETS": str(ASSETS),
+        return {**os.environ, **{k: v for k, v in self.keys.items() if v}, **({giong_saydi.BIEN: self.saydi.key} if self.saydi.key else {}), **self.gemini.env(), "ASSETS": str(ASSETS),
                 "PYTHONUNBUFFERED": "1"}
 
     def run_task(self, task: dict, current=None, n: str = "") -> dict:
