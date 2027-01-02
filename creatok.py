@@ -50,10 +50,19 @@ class CreatOKLoi(TikTokError):
 
 def ten_gio(ten: str) -> str:
     """Tên hiện trên giỏ hàng: tối đa 30 ký tự, chỉ chữ, số và dấu cách."""
+    ten = re.sub(r"^\s*(?:[\[【(][^\]】)]*[\]】)]\s*)+", "", ten) or ten      # lời rao trong ngoặc ở đầu
     ten = " ".join(re.sub(r"[^\w\s]|_", " ", ten).split())
     if len(ten) > 30:
         ten = ten[:31].rsplit(" ", 1)[0] if " " in ten[:31] else ten[:30]
     return ten.strip()[:30] or "Xem sản phẩm"
+
+
+def hop_ten_gio(ngan: str, ten: str) -> str:
+    """Tên giỏ AI rút gọn, rỗng nếu không dùng được: quá dài, quá ngắn, hoặc có chữ mà shop không ghi."""
+    chu = lambda t: re.findall(r"\w+", unicodedata.normalize("NFC", t).lower())  # noqa: E731
+    co, moi = set(chu(ten)), chu(ngan)
+    ngan = " ".join(re.sub(r"[^\w\s]|_", " ", unicodedata.normalize("NFC", ngan)).split())
+    return ngan if 2 <= len(moi) and len(ngan) <= 30 and all(c in co for c in moi) else ""
 
 
 KHONG_TEN = "Sản phẩm"        # CreatOK không đưa tên
@@ -160,6 +169,22 @@ class CreatOK:
             if (ten := self.san_pham(pid).get("ten") or KHONG_TEN) != KHONG_TEN:
                 return ten
         return ""
+
+    def ten_ngan(self, pid: str) -> str:
+        """Tên trên giỏ hàng, người mua đọc là biết món gì. AI rút gọn một lần rồi nhớ; AI bận thì cắt tên shop."""
+        ten, nho = self.ten_sp(pid) or KHONG_TEN, self.conf.setdefault("gio_ngan", {})
+        if cu := nho.get(str(pid)):
+            return cu
+        try:
+            ngan = hop_ten_gio(self.b.tro_ly.ten_gio(ten), ten) if ten != KHONG_TEN else ""
+        except Exception as e:
+            print("Lỗi rút tên giỏ:", type(e).__name__, flush=True)
+            ngan = ""
+        if ngan:
+            with self.cv:
+                nho[str(pid)] = ngan
+                self.luu()
+        return ngan or ten_gio(ten)
 
     def dat_ten(self, pid: str, ten: str) -> str:
         with self.cv:
@@ -663,6 +688,7 @@ class CreatOK:
         m = m.get("media") or m
         if not m.get("file_id"):
             raise CreatOKLoi("CreatOK chưa chuyển được video sang TikTok Shop")
+        p["gio"] = self.ten_ngan(p["pid"])
         gio = time.time()
         if p["at"] and p["at"] < gio - TRE:
             raise CreatOKLoi(f"gửi xong thì đã quá giờ hẹn {when(p['at'])} lâu rồi nên máy không tự đăng. Bạn chọn giờ khác nhé")

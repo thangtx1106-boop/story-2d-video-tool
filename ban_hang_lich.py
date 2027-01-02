@@ -37,7 +37,7 @@ def luc(ngay: datetime, gio: str) -> int:
 class Lich:
     def __init__(self, bot, data: Path, read, write):
         self.b, self.file, self.write = bot, data / "ban_hang_lich.json", write
-        self.d = {"lam": False, "dang": False, "gio": list(GIO[2]), "sp": {}, "khe": {}, "nhac": "", "bao": "", "cu": {}, "lenh": {}, **read(self.file, {})}
+        self.d = {"lam": False, "dang": False, "gio": list(GIO[2]), "sp": {}, "khe": {}, "nhac": "", "bao": "", "cu": {}, "lenh": {}, "vid_bo": {}, **read(self.file, {})}
         self.cv = threading.Condition(threading.RLock())
         for k in self.d["khe"].values():     # bot tắt giữa lúc đang nhận lệnh sửa
             if k["buoc"] == "sua":
@@ -51,11 +51,47 @@ class Lich:
     def xem(self) -> dict:
         d, gio = self.d, time.time()
         with self.cv:
-            tat = list(d["khe"].values())
-        khe = [{"at": k["at"], "buoc": k["buoc"], "ten": k.get("ten", ""), "the": k.get("the", ""), "vid": k.get("vid", ""), "loi": k.get("loi", "")}
-               for k in sorted(tat, key=lambda k: -k["at"]) if k["at"] > gio - 2 * 86400][:16]
+            tat, bi_bo = list(d["khe"].values()), self.bi_bo()
+        khe = [{"at": k["at"], "buoc": k["buoc"], "ten": k.get("ten", ""), "the": k.get("the", ""), "vid": k.get("vid", ""), "loi": k.get("loi", ""),
+                "bo": k.get("vid") in bi_bo or k["buoc"] == "loi" and bool(k.get("bo") or not k.get("vid"))}
+               for k in sorted(tat, key=lambda k: -k["at"]) if k["at"] > gio - 7 * 86400][:60]
         return {"lam": d["lam"], "dang": d["dang"], "gio": d["gio"], "so": len(d["gio"]), "sp": {i: {"luc": int(x.get("luc", 0)), "tin": x.get("tin", "")} for i, x in d["sp"].items()},
                 "khe": khe, "saydi": SAYDI["40"], "mac_dinh": {str(k): v for k, v in GIO.items()}}
+
+    def bi_bo(self) -> set:
+        """Mã các video đã làm xong mà chủ kênh bỏ."""
+        with self.cv:
+            return {*self.d["vid_bo"], *(k["vid"] for k in self.d["khe"].values() if k.get("vid") and k.get("bo") and k["buoc"] == "loi")}
+
+    def xep(self, vid: str, bo: bool):
+        """Chuyển một video đã làm xong sang thư mục Video bỏ, hoặc lấy lại. Bỏ thì bỏ luôn hẹn đăng kèm giỏ. Không xoá file."""
+        with self.cv:
+            ds = [k for k in self.d["khe"].values() if vid in (k.get("vid"), k.get("vid_cu"))]
+            if any(k["buoc"] in LAM for k in ds):
+                raise creatok.CreatOKLoi("Video này đang được làm lại, chờ xong rồi chuyển nhé.")
+        if bo:
+            state = self.b.creatok.status(vid).get("state")
+            if state == "done":
+                raise creatok.CreatOKLoi("Video này đã đăng lên TikTok rồi.")
+            if state in creatok.CHO_DANG:
+                self.b.creatok.cancel(vid)
+        with self.cv:
+            self.d["vid_bo"].pop(vid, None)
+            if bo:
+                self.d["vid_bo"][vid] = int(time.time())
+            for k in ds:
+                if bo:
+                    k.update(buoc="xem", loi="bạn đã bỏ", bo=True)
+                elif k["buoc"] in ("xem", "loi"):
+                    k.update(buoc="xem", loi="")
+                    k.pop("bo", None)
+            self.luu()
+
+    def quen(self, vid: str):
+        """File video vừa bị xoá khỏi máy."""
+        with self.cv:
+            if self.d["vid_bo"].pop(vid, None):
+                self.luu()
 
     def da_lam(self) -> dict:
         """{mã sản phẩm: lần làm gần nhất}."""
@@ -121,6 +157,8 @@ class Lich:
         if not yc:
             raise creatok.CreatOKLoi("bạn nói rõ muốn sửa gì nhé")
         hen = k["buoc"] == "gui"
+        if k.get("the"):
+            bh.ranh(k["the"])                # máy đang bận với thẻ này thì báo ngay, khoan bỏ hẹn đăng
         self.rut(k)
         try:
             with bh.khoa:
@@ -170,7 +208,8 @@ class Lich:
             self.luu()
             raise
         k.pop("bo", None)
-        k.update(at=at or int(nay), loi="", buoc="gui")
+        self.d["vid_bo"].pop(k["vid"], None)
+        k.update(at=at or int(nay), loi="", buoc="gui", dang=True)     # sửa lại thì giữ ý muốn đăng
         self.luu()
         return f"Đăng {luc_nao}: {k.get('ten', 'Video')[:45]}"
 
