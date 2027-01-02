@@ -64,23 +64,13 @@ def doc(path: Path, default):
     return pickle.loads(raw) if path.suffix == ".pkl" else json.loads(raw)
 
 
-def thuong(x):
-    """Đổi kiểu dữ liệu JSON không có (số của numpy, tập hợp, đường dẫn) về kiểu thường."""
-    return x.item() if hasattr(x, "item") else sorted(x) if isinstance(x, (set, frozenset)) else str(x)
-
-
 def du_lieu(data: Path, hong: list) -> dict:
     """{tên: bytes} của mọi dữ liệu chữ. File lẻ của một sản phẩm không đọc được thì bỏ qua và ghi tên vào hong."""
     out = {"stories.json": doc(data / "stories.json", {})}
     for name, keys in CAI_DAT.items():
         out[name] = {k: v for k, v in doc(data / name, {}).items() if k in keys}
     for k in SO:
-        try:
-            out[f"assets/_{k}.json"] = dict(doc(data / "assets" / f"_{k}.pkl", {}))
-        except Exception as e:     # file hỏng thì pickle ném đủ loại lỗi; kho.py cũng coi file hỏng là kho trống
-            print("Sao lưu: danh sách hình không đọc được:", k, type(e).__name__, flush=True)
-            out[f"assets/_{k}.json"] = {}
-            hong.append(f"assets/_{k}.pkl")
+        out[f"assets/_{k}.json"] = dict(doc(data / "assets" / f"_{k}.pkl", {}))
     for name, f in cac_file(data):
         if f.suffix == ".json":
             try:
@@ -89,7 +79,7 @@ def du_lieu(data: Path, hong: list) -> dict:
                 continue
             except (OSError, ValueError):
                 hong.append(name)
-    return {k: json.dumps(v, ensure_ascii=False, default=thuong).encode() for k, v in out.items()}
+    return {k: json.dumps(v, ensure_ascii=False).encode() for k, v in out.items()}
 
 
 def cac_file(data: Path):
@@ -102,7 +92,7 @@ def cac_file(data: Path):
 
 def dem(chu: dict, files) -> dict:
     return {"truyen": len(json.loads(chu["stories.json"])), "sp": sum(bool(re.fullmatch(r"ban_hang/[^/]+/tin\.json", n)) for n in chu),
-            "nv": sum(isinstance(m, dict) and m.get("status") == "ready" for m in json.loads(chu["assets/_chars.json"]).values()), "hinh": len(files)}
+            "nv": sum(m.get("status") == "ready" for m in json.loads(chu["assets/_chars.json"]).values()), "hinh": len(files)}
 
 
 def ke(d: dict) -> str:
@@ -302,8 +292,7 @@ class SaoLuu:
                             self.lam()
                             if dau_tien:
                                 self.b.say(f"Đã sao lưu lần đầu: {ke(self.st['lich_su'][-1]['dem'])}. Từ giờ mỗi ngày khoảng 3 giờ 30 sáng mình tự sao lưu "
-                                           "vào chat này, không kêu chuông. Xem hoặc lấy lại dữ liệu bằng lệnh /saoluu."
-                                           + (f" Có {self.st['hong']} file bị hỏng từ trước nên bỏ qua." if self.st.get("hong") else ""))
+                                           "vào chat này, không kêu chuông. Xem hoặc lấy lại dữ liệu bằng lệnh /saoluu.")
                     self.hong = 0
             except Exception as e:
                 self.hong, nghi = self.hong + 1, 1800
@@ -315,7 +304,7 @@ class SaoLuu:
 
     @staticmethod
     def vi_sao(e: Exception) -> str:
-        return f" ({e})" if isinstance(e, (LoiSaoLuu, ConnectionError)) else " (không đọc được dữ liệu trên ổ đĩa)" if isinstance(e, (OSError, ValueError, pickle.UnpicklingError)) else f" (lỗi {type(e).__name__})"
+        return f" ({e})" if isinstance(e, (LoiSaoLuu, ConnectionError)) else " (không đọc được dữ liệu trên ổ đĩa)" if isinstance(e, (OSError, ValueError, pickle.UnpicklingError)) else ""
 
     # --- trong chat ------------------------------------------------------
 
