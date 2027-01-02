@@ -188,6 +188,7 @@ class TimHang:
             for p in moi:
                 if p in self.d["hot"] and ck.san_pham(p):
                     x = self.d["hot"][p]
+                    ck.dat_ten(p, x["ten"])
                     ck.conf.setdefault("so_sp", {})[p] = {"luc": x["luc"], "hh": x["hh"], "ban": x["ban"], "con": x.get("con"), "moc": x.get("moc") or []}
             ck.luu()
         return [p for p in ds if ck.san_pham(p)], [p for p in ds if not ck.san_pham(p)]

@@ -55,6 +55,9 @@ def ten_gio(ten: str) -> str:
     return ten.strip()[:30] or "Xem sản phẩm"
 
 
+KHONG_TEN = "Sản phẩm"        # CreatOK không đưa tên
+
+
 def doc_sp(x: dict):
     """Một sản phẩm CreatOK trả về, rút gọn. None nếu thiếu mã."""
     i = str(x.get("product_id") or "")
@@ -63,7 +66,7 @@ def doc_sp(x: dict):
     lo, hi = (str(x.get(k) or "") for k in ("price_min", "price_max"))
     anh = next((u for u in (x.get("image_url"), *(x.get("image_options") or [])) if isinstance(u, str) and u.startswith("https://")), "")
     ban = x.get("sales_count")
-    return {"id": i, "ten": " ".join(str(x.get("product_name") or "Sản phẩm").split())[:300], "anh": anh,
+    return {"id": i, "ten": " ".join(str(next((v for k in ("product_name", "title", "name", "product_title") if (v := x.get(k))), KHONG_TEN)).split())[:300], "anh": anh,
             "gia": " - ".join(dict.fromkeys(v for v in (lo, hi) if v))[:40], "tien": str(x.get("currency") or "")[:5], "ban": ban if isinstance(ban, int) else 0}
 
 
@@ -80,7 +83,7 @@ def doc_hang(x: dict) -> dict:
     ty = ty if 0 < ty <= 9000 else 0
     tien = so(hh.get("amount"))
     cac = next((c for k in ("sales_price", "original_price") if (c := [v for m in ("minimum_amount", "maximum_amount") if so(v := (x.get(k) or {}).get(m))])), [])
-    return {"ten": " ".join(html.unescape(str(x.get("title") or "Sản phẩm")).split())[:300], "hh": ty, "tien_hh": int(tien or (so(cac[0]) * ty / 10000 if cac else 0)),
+    return {"ten": " ".join(html.unescape(str(x.get("title") or KHONG_TEN)).split())[:300], "hh": ty, "tien_hh": int(tien or (so(cac[0]) * ty / 10000 if cac else 0)),
             "gia": " - ".join(dict.fromkeys(f"{int(so(v)):,}đ".replace(",", ".") for v in cac[:1] + cac[-1:])), "ban": int(so(x.get("units_sold"))), "anh": u if (u := str(x.get("main_image_url") or "")).startswith("https://") else "", "con": x.get("has_inventory") if isinstance(x.get("has_inventory"), bool) else None}
 
 
@@ -124,6 +127,26 @@ class CreatOK:
 
     def san_pham(self, pid: str) -> dict:
         return next((x for x in self.conf["sp"] if x["id"] == str(pid)), {})
+
+    def ten_sp(self, pid: str) -> str:
+        """Tên thật của sản phẩm, danh sách thiếu tên thì hỏi riêng. Rỗng nếu vẫn không biết."""
+        sp = self.san_pham(pid)
+        if not sp or sp["ten"] != KHONG_TEN:
+            return sp.get("ten", "")
+        try:
+            ten = self.xem_hang(pid).get("ten") or KHONG_TEN
+        except CreatOKLoi as e:
+            print("Chưa hỏi được tên sản phẩm:", e, flush=True)
+            return ""
+        return "" if ten == KHONG_TEN else self.dat_ten(pid, ten)
+
+    def dat_ten(self, pid: str, ten: str) -> str:
+        with self.cv:
+            sp = self.san_pham(pid)
+            if sp and sp["ten"] == KHONG_TEN and ten != KHONG_TEN:
+                sp["ten"] = ten
+                self.luu()
+        return ten
 
     def status(self, vid: str) -> dict:
         p = self.posts.get(vid)
@@ -357,6 +380,9 @@ class CreatOK:
                 break
         with self.cv:
             if (self.conf["kenh"] or {}).get("uid") == uid:
+                ten = {x["id"]: x["ten"] for x in self.conf["sp"] if x["ten"] != KHONG_TEN}      # tên đã hỏi được thì giữ, kẻo lần chép sau lại mất
+                for x in sp:
+                    x["ten"] = ten.get(x["id"], KHONG_TEN) if x["ten"] == KHONG_TEN else x["ten"]
                 cu = {x["id"]: n for n, x in enumerate(self.conf["sp"])}      # giữ thứ tự cũ, vì AI và người dùng gọi sản phẩm theo số
                 self.conf.update(sp=sorted({x["id"]: x for x in sp}.values(), key=lambda x: cu.get(x["id"], len(cu))), sp_luc=time.time())
                 self.luu()
@@ -465,6 +491,7 @@ class CreatOK:
 
     def add(self, vid: str, info: dict, pid: str, pick: str = "now", at: int = 0, im: bool = False):
         """Xếp video vào hàng chờ đăng kèm giỏ. pick: "now" hoặc giờ người dùng chọn. at: giờ do lịch tự động đặt. im: không nhắn lúc hẹn xong, vì nơi gọi tự tổng kết."""
+        self.ten_sp(pid)
         with self.cv:
             if not self.connected:
                 raise CreatOKLoi("Chưa kết nối CreatOK. Bạn mở app, vào mục Bán hàng để kết nối.")
