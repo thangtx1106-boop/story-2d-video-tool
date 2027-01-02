@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 import requests
 
 import ban_hang
+import creatok
 import doi_thu
 import hen_gio
 import loi_chao
@@ -161,7 +162,7 @@ class Web:
         if post.get("title") and not post.get("youtube"):  # video làm trước khi có dòng dán YouTube
             post["youtube"] = youtube_line(post["title"], re.findall(r"#\w+", post.get("caption") or ""))
         out = {"title": info.get("title") or "Video", "created": info.get("created", 0), "post": post, "sid": info.get("sid"),
-               "script": bool(script), "ban": bool(script.get("ban_hang")), "audio": bool(script.get("audio")), "plan": bool(info.get("plan")),
+               "script": bool(script), "ban": bool(script.get("ban_hang")), "ban_hang": {k: v for k, v in (script.get("ban_hang") or {}).items() if k == "sp_tiktok"}, "audio": bool(script.get("audio")), "plan": bool(info.get("plan")),
                "times": self.spent(info.get("times"))}
         self.infos[f.stem] = mark, out
         return out
@@ -176,6 +177,7 @@ class Web:
                             "yt": self.b.youtube.status(f.stem), "cover": self.cover(f.stem),
                             "fb": self.b.facebook.status(f.stem),
                             "tk": (self.b.tiktok_ban if info["ban"] else self.b.tiktok).status(f.stem),
+                            **({"gio": self.b.creatok.status(f.stem), "sp": self.b.ban_hang.sp_cua(f.stem, {"script": {"ban_hang": info["ban_hang"]}})} if info["ban"] else {}),
                             "src": self.link(f"/media/video/{f.stem}")})
         return out
 
@@ -280,7 +282,7 @@ class Web:
                   "queue": [{"id": str(j.get("id", "")), "title": j["script"]["title"], "note": b.yielding(j), "plan": self.plan(j), "length": j["opts"]["length"]} for j in b.queue]}
             text = json.dumps(st, ensure_ascii=False)  # chép ra trong lúc còn giữ khoá
         return {**json.loads(text), **self.options(), "videos": self.videos(), "youtube": self.youtube(),
-                "facebook": self.facebook(), "tiktok": self.tiktok(), "tiktok_ban": self.tiktok(self.b.tiktok_ban), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link),
+                "facebook": self.facebook(), "tiktok": self.tiktok(), "tiktok_ban": self.tiktok(self.b.tiktok_ban), "kitchen": self.b.kitchen.status(), "own": self.own(), "chao": loi_chao.settings(self.vb.ASSETS), "find": self.b.finder.status(), "ban": self.b.ban_hang.xem(self.link), "creatok": self.creatok(), "lich": self.b.lich.xem(),
                 "ban_giong": b.ban_hang.cac_giong(), "saydi": {"on": bool(b.saydi.key), "ds": ["auto", *giong_saydi.VOICES], "keys": giong_saydi.KEY_URL},
                 "reader": {"on": self.b.reader.connected, "keys": doi_thu.READER_KEY_URL}}  # không gửi khoá ra trang
 
@@ -316,7 +318,7 @@ class Web:
             {"/api/new": self.new, "/api/draft": self.on_draft, "/api/job": self.on_job,
              "/api/video": self.on_video, "/api/story": self.on_story, "/api/library": self.on_library,
              "/api/youtube": self.on_youtube, "/api/facebook": self.on_facebook,
-             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader, "/api/banhang": self.on_ban}[path](q)
+             "/api/tiktok": self.on_tiktok, "/api/kitchen": self.on_kitchen, "/api/own": self.on_own, "/api/find": self.on_find, "/api/reader": self.on_reader, "/api/banhang": self.on_ban, "/api/creatok": self.on_creatok, "/api/lich": self.on_lich}[path](q)
 
     def on_ban(self, q: dict):
         """Mục Bán hàng, xem ban_hang.py."""
@@ -324,6 +326,44 @@ class Web:
             self.b.ban_hang.lam(q)
         except ban_hang.LoiBanHang as e:
             raise Bad(str(e), 409)
+
+    def creatok(self) -> dict:
+        d = self.b.creatok.xem()
+        for x in d["sp"]:
+            x["img"] = self.link(f"/media/spanh/{x['id']}")
+        return d
+
+    def on_creatok(self, q: dict):
+        """Kết nối CreatOK, lấy danh sách sản phẩm, đăng hoặc bỏ hẹn một video kèm giỏ."""
+        c, what = self.b.creatok, q.get("action")
+        try:
+            if what == "noi":
+                c.noi()
+            elif what == "dan":
+                c.dan(str(q.get("url") or ""))
+            elif what == "thoi":
+                c.thoi()
+            elif what == "chon":
+                c.chon(str(q.get("uid") or ""))
+            elif what == "sp":
+                c.lay_sp()
+            elif what == "ngat":
+                c.ngat()
+            elif what == "dang":
+                self.b.post_gio(str(q.get("id")), str(q.get("sp") or ""), str(q.get("when") or "now"))
+            elif what == "bo":
+                c.cancel(str(q.get("id")))
+            else:
+                raise Bad("Thao tác không đúng.")
+        except tiktok_post.TikTokError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
+
+    def on_lich(self, q: dict):
+        """Lịch tự động của mục Bán hàng."""
+        try:
+            self.b.lich.lam(q)
+        except tiktok_post.TikTokError as e:
+            raise Bad(str(e)[:1].upper() + str(e)[1:], 409)
 
     def new(self, q: dict):
         b, what = self.b, q.get("action")
@@ -898,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
     def media(self, path: str, q: dict):
         if not self.web.valid(path, q.get("k", [""])[0]):
             raise Bad("Link đã hết hạn, bạn mở lại app nhé.", 403)
-        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung|giong|bhanh|bhnghe)/(\w{1,40})", path)
+        m = re.fullmatch(r"/media/(char|bg|video|cover|nen|khung|giong|bhanh|bhnghe|spanh)/(\w{1,40})", path)
         if not m:
             raise Bad("Không có file này", 404)
         if m[1] == "cover":
@@ -910,6 +950,12 @@ class Handler(BaseHTTPRequestHandler):
         if m[1] == "bhanh":
             try:
                 self.reply(200, self.web.b.ban_hang.anh_file(m[2]).read_bytes(), "image/png", Cache_Control="private, max-age=3600")
+            except (OSError, ValueError):
+                raise Bad("Không có ảnh", 404)
+            return
+        if m[1] == "spanh":
+            try:
+                self.reply(200, self.web.b.creatok.anh_nho(m[2]), "image/jpeg", Cache_Control="private, max-age=86400")
             except (OSError, ValueError):
                 raise Bad("Không có ảnh", 404)
             return
@@ -1035,7 +1081,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Hết phiên", 401)
             w.seen = time.time()
             if self.path in ("/api/new", "/api/draft", "/api/job", "/api/video", "/api/story", "/api/library", "/api/youtube",
-                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader", "/api/banhang"):
+                             "/api/facebook", "/api/tiktok", "/api/kitchen", "/api/own", "/api/find", "/api/reader", "/api/banhang", "/api/creatok", "/api/lich"):
                 w.act(self.path, q)
             elif self.path != "/api/state":
                 raise Bad("Không có", 404)

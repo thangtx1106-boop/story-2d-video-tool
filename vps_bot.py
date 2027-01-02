@@ -27,6 +27,7 @@ from pathlib import Path
 
 import requests
 
+import creatok
 import doi_thu
 import hen_gio
 import loi_chao
@@ -39,6 +40,7 @@ import tien_do
 import tiktok_post
 import tim_video
 import ban_hang
+import ban_hang_lich
 import sao_luu
 import vps_web
 import facebook_post
@@ -327,6 +329,8 @@ class Bot:
                                        lambda name, why: self.say(f"Chưa thêm được video nền \"{name}\": {why}."))
         self.finder = tim_video.Finder(DATA, self.kitchen, self.own, self.run_task, read_json, write_json)
         self.ban_hang = ban_hang.BanHang(self, DATA, ASSETS, read_json, write_json)
+        self.creatok = creatok.CreatOK(self, DATA, VIDEOS, read_json, write_json)   # đăng video bán hàng kèm giỏ
+        self.lich = ban_hang_lich.Lich(self, DATA, read_json, write_json)
         giong_toi.nap(ASSETS)
         voices_changed()
         self.sao_luu = sao_luu.SaoLuu(self, DATA, read_json, write_json, TG_API)
@@ -965,10 +969,29 @@ class Bot:
         """Kết nối TikTok dùng cho video này: video bán hàng chỉ lên kênh bán hàng, video khác không bao giờ lên kênh đó."""
         return self.tiktok_ban if (info.get("script") or {}).get("ban_hang") else self.tiktok
 
+    @staticmethod
+    def doc_video(vid: str):
+        """Thông tin một video đã làm, None nếu không còn."""
+        return read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
+
+    def post_gio(self, vid: str, pid: str = "", pick: str = "now"):
+        """Đăng một video bán hàng kèm giỏ hàng, qua CreatOK."""
+        info = self.doc_video(vid)
+        if not info or not (info.get("script") or {}).get("ban_hang"):
+            raise creatok.CreatOKLoi("Video này không còn trong máy hoặc không phải video bán hàng.")
+        if self.tiktok_ban.status(vid).get("state") in ("wait", "up", "sched", "done"):
+            raise creatok.CreatOKLoi("Video này đã đăng hoặc hẹn đăng qua Buffer rồi, đăng nữa là bị trùng.")
+        pid = pid or self.ban_hang.sp_cua(vid, info)
+        if not pid:
+            raise creatok.CreatOKLoi("Bạn chọn sản phẩm để gắn vào giỏ trước nhé.")
+        self.creatok.add(vid, info, pid, pick)
+
     def post_tiktok(self, vid: str, pick: str = ""):
         info = read_json(VIDEOS / f"{vid}.json", None) if re.fullmatch(r"\d{1,20}", vid) else None
         if not info:
             raise tiktok_post.TikTokError("Video này không còn trong máy.")
+        if self.creatok.status(vid).get("state") in (*creatok.CHO_DANG, "done"):
+            raise tiktok_post.TikTokError("Video này đã đăng hoặc hẹn đăng kèm giỏ rồi, đăng nữa là bị trùng.")
         self.tiktok_cua(info).add(vid, info, pick)
 
     # --- Facebook --------------------------------------------------------
@@ -1373,7 +1396,7 @@ class Bot:
         if vid and not ban and self.youtube.connected and "yt" not in to and (plan or not self.youtube.conf["auto"]):
             copy.append([{"text": "Đăng YouTube ngay", "callback_data": f"yt:{vid}"},
                          *([{"text": "Chọn giờ đăng", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
-        if vid and tk.connected and "tk" not in to and (plan or not tk.conf["auto"]) and not script.get("audio"):
+        if vid and tk.connected and not (ban and self.creatok.connected) and "tk" not in to and (plan or not tk.conf["auto"]) and not script.get("audio"):
             copy.append([{"text": "Đăng TikTok ngay", "callback_data": f"tk:{vid}"},
                          *([{"text": "Chọn giờ đăng TikTok", "web_app": {"url": self.web.url + "/?p=videos"}}] if self.web.url else [])])
         if vid and not ban and self.facebook.connected and "fb" not in to:
@@ -1738,6 +1761,8 @@ class Bot:
         self.tiktok.start()
         self.tiktok_ban.start()
         self.ban_hang.tach_lai()
+        self.creatok.start()
+        self.lich.start()
         self.facebook.start()
         self.kitchen.start()
         self.own.start()
