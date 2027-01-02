@@ -7,6 +7,7 @@ Nộp bài mà không rõ kết quả thì chỉ hỏi lại theo mã riêng c�
 """
 import base64
 import hashlib
+import html
 import io
 import json
 import os
@@ -64,6 +65,23 @@ def doc_sp(x: dict):
     ban = x.get("sales_count")
     return {"id": i, "ten": " ".join(str(x.get("product_name") or "Sản phẩm").split())[:300], "anh": anh,
             "gia": " - ".join(dict.fromkeys(v for v in (lo, hi) if v))[:40], "tien": str(x.get("currency") or "")[:5], "ban": ban if isinstance(ban, int) else 0}
+
+
+def doc_hang(x: dict) -> dict:
+    """Một sản phẩm tiếp thị liên kết: tên, giá, hoa hồng (phần vạn), tiền mỗi đơn, số đã bán, còn hàng."""
+    def so(v):
+        try:
+            return float(str(v).split(" - ")[0])      # "13582.80 - 13582.80"
+        except ValueError:
+            return 0.0
+    hh = x.get("commission")
+    hh = hh if isinstance(hh, dict) else {"rate": hh}
+    ty = int(next((so(v) for k, v in hh.items() if "rate" in k), 0))
+    ty = ty if 0 < ty <= 9000 else 0
+    tien = so(hh.get("amount"))
+    cac = next((c for k in ("sales_price", "original_price") if (c := [v for m in ("minimum_amount", "maximum_amount") if so(v := (x.get(k) or {}).get(m))])), [])
+    return {"ten": " ".join(html.unescape(str(x.get("title") or "Sản phẩm")).split())[:300], "hh": ty, "tien_hh": int(tien or (so(cac[0]) * ty / 10000 if cac else 0)),
+            "gia": " - ".join(dict.fromkeys(f"{int(so(v)):,}đ".replace(",", ".") for v in cac[:1] + cac[-1:])), "ban": int(so(x.get("units_sold"))), "con": x.get("has_inventory") if isinstance(x.get("has_inventory"), bool) else None}
 
 
 def ly_do(e: dict) -> CreatOKLoi:
@@ -339,7 +357,8 @@ class CreatOK:
                 break
         with self.cv:
             if (self.conf["kenh"] or {}).get("uid") == uid:
-                self.conf.update(sp=list({x["id"]: x for x in sp}.values()), sp_luc=time.time())
+                cu = {x["id"]: n for n, x in enumerate(self.conf["sp"])}      # giữ thứ tự cũ, vì AI và người dùng gọi sản phẩm theo số
+                self.conf.update(sp=sorted({x["id"]: x for x in sp}.values(), key=lambda x: cu.get(x["id"], len(cu))), sp_luc=time.time())
                 self.luu()
         if not sp:
             raise CreatOKLoi("CreatOK chưa thấy sản phẩm nào trong gian hàng của kênh")
@@ -351,17 +370,41 @@ class CreatOK:
         if not pid or not self.connected or self.ban or gio < getattr(self, "nghi", 0):
             return
         try:
-            x = self.goi("publish", "product", "affiliate", "get", pid, "--connection", self.conf["kenh"]["uid"]).get("product") or {}
-        except CreatOKLoi as e:
-            if not re.search("not.?found|404", f"{e.loai} {e.ma} {e}", re.I):
-                self.nghi = gio + 3600
-                return
-            x = {}
-        hh = x.get("commission")
-        hh = next((v for k, v in hh.items() if "rate" in k and isinstance(v, int)), None) if isinstance(hh, dict) else hh
+            from tim_hang import ghi_moc
+
+            x = self.xem_hang(pid)
+        except CreatOKLoi:
+            self.nghi = gio + 3600
+            return
         with self.cv:
-            so[pid] = {"luc": gio, "hh": hh if isinstance(hh, int) and 0 < hh <= 9000 else 0, "ban": x["units_sold"] if isinstance(x.get("units_sold"), int) else 0, "con": x.get("has_inventory")}
+            moc = ghi_moc(so.get(pid, {}).get("moc") or [], gio, x.get("ban", 0))
+            so[pid] = {"luc": gio, "hh": x.get("hh", 0), "ban": x.get("ban", 0), "con": x.get("con"), "moc": moc}
             self.luu()
+
+    def xem_hang(self, pid: str) -> dict:
+        """Thông tin tiếp thị của một sản phẩm bất kỳ trên TikTok Shop. {} nếu sản phẩm không cho tiếp thị."""
+        try:
+            r = self.goi("publish", "product", "affiliate", "get", pid, "--connection", self.conf["kenh"]["uid"])
+        except CreatOKLoi as e:
+            if re.search("not.?found|404", f"{e.loai} {e.ma} {e}", re.I):
+                return {}
+            raise
+        return doc_hang(r.get("product") or {})
+
+    def them_gian(self, ds: list):
+        """Thêm sản phẩm vào trang trưng bày của kênh rồi chép lại danh sách."""
+        uid = self.conf["kenh"]["uid"]
+        r = self.goi("publish", "showcase", "add", "--connection", uid, "--operation-id", uuid.uuid4().hex, *(v for p in ds for v in ("--product-id", p)))
+        ma = list(dict.fromkeys(re.findall(r'"tracking_ids?": \[?"([^"]+)"', json.dumps(r))))
+        for cho in (4, 8, 15, 30) if ma else ():
+            time.sleep(cho)
+            try:
+                x = self.goi("publish", "showcase", "sync-status", *(v for m in ma for v in ("--tracking-id", m)))
+            except CreatOKLoi:
+                continue
+            if not re.search(r'"(queued|syncing|pending|running|processing)"', json.dumps(x), re.I):
+                break
+        self._sp(True)
 
     def link_sp(self, pid: str) -> str:
         """Link trang sản phẩm, để đọc thêm mô tả. Rỗng nếu không có."""
