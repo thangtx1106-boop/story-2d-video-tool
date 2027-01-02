@@ -5,12 +5,15 @@ Phần hỏi AI (tra_loi, chon, phan_tich) chạy trong story_task.py. Lớp Tro
 AI chỉ được chọn trong các việc ở TroLy.VIEC, và mọi giới hạn (tối đa 5 video một ngày, giãn cách, kênh đã nối) do mã kiểm tra.
 """
 import json
+import os
 import re
 import statistics
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+import requests
 
 from ban_hang import LoiBanHang
 from tim_hang import TimHang, tang
@@ -76,8 +79,29 @@ def _hoi(he: str, nguoi: str, nhiet: float = .6) -> dict:
     return ban_hang_viet._ask(he, nguoi, nhiet)
 
 
+def hoi_nhanh(he: str, nguoi: str, khoa: dict, nhiet: float = .6) -> dict:
+    """Hỏi AI ngay trong bot, khỏi mất mấy giây mở tiến trình riêng. Có gì trục trặc thì trả về {} để nơi gọi đi đường cũ, đường đó biết thử lại và đổi model."""
+    key, url = khoa.get("LLM_API_KEY"), str(khoa.get("LLM_BASE_URL") or "").rstrip("/")
+    if not key or not url.startswith("http") or not khoa.get("LLM_MODEL"):
+        return {}
+    t0 = time.time()
+    try:
+        with requests.post(f"{url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=(8, 40), json={
+                "model": khoa["LLM_MODEL"], "temperature": nhiet, "response_format": {"type": "json_object"}, "thinking": {"type": "disabled"},
+                "messages": [{"role": "system", "content": he}, {"role": "user", "content": nguoi}]}) as r:
+            got = json.loads(r.json()["choices"][0]["message"]["content"]) if r.ok else None
+    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
+        print("Trợ lý hỏi nhanh chưa được:", type(e).__name__, flush=True)
+        return {}
+    print(f"Trợ lý trả lời sau {time.time() - t0:.1f}s" if isinstance(got, dict) else f"Trợ lý hỏi nhanh chưa được: mã {r.status_code}", flush=True)
+    return got if isinstance(got, dict) else {}
+
+
 def tra_loi(t: dict) -> dict:
-    r = _hoi(TRA_LOI, t["boi_canh"])
+    return sua_mau(_hoi(TRA_LOI, t["boi_canh"]))
+
+
+def sua_mau(r: dict) -> dict:
     viec = r.get("viec") or []
     viec = [v for v in (viec if isinstance(viec, list) else [viec]) if isinstance(v, dict) and v.get("ten")][:6]
     return {"ok": True, "viec": viec, "noi": str(r.get("noi") or "").strip()[:3000]}
@@ -174,7 +198,9 @@ class TroLy:
         self.goc = "\n".join(t for t, _, _ in tin)
         kem, ket, noi, bang, lenh = [], [], "", "", f"l{int(time.time() * 1000)}"
         for _ in range(BUOC):
-            r = self.b.run_task({"task": "tro_ly", "boi_canh": self.boi_canh(text, ket)})
+            bc = self.boi_canh(text, ket)
+            r = hoi_nhanh(TRA_LOI, bc, {**os.environ, **{k: v for k, v in self.b.keys.items() if v}})
+            r = sua_mau(r) if r.get("noi") or r.get("viec") else self.b.run_task({"task": "tro_ly", "boi_canh": bc})
             if not r.get("ok"):
                 if not ket and all(k for _, _, k in tin):
                     for _, _, k in tin:
@@ -250,11 +276,12 @@ class TroLy:
         ck, l, nay = self.b.creatok, self.b.lich, datetime.now(VN)
         khe = [f"{m}. {datetime.fromtimestamp(k['at'], VN):%H:%M %d/%m} | {k.get('ten') or 'chưa chọn sản phẩm'} | {k['buoc']}" + (f" ({k['loi']})" if k.get("loi") else "") for m, k in self.so_khe()]
         return "\n\n".join([
+            "Sản phẩm trong gian hàng:\n" + self.dong_sp(),       # phần dài và ít đổi để đầu, nơi bán key nhớ sẵn nên trả lời nhanh hơn
             f"Bây giờ: {nay:%H:%M} ngày {nay:%d/%m/%Y}, giờ Việt Nam.",
-            f"Kênh: {ck.conf['kenh']['ten']}, đăng kèm giỏ được." if ck.connected else "CHƯA NỐI CREATOK: chưa làm được video bán hàng. Khi họ muốn làm thì mời mở app, mục Bán hàng, bấm Kết nối CreatOK.",
+            f"Kênh: {ck.conf['kenh']['ten']}, đăng kèm giỏ được." if ck.connected else "CHƯA NỐI CREATOK: chưa làm video bán hàng, chưa tìm hàng, chưa xem số được. Khi họ muốn làm thì mời mở app, mục Bán hàng, bấm Kết nối CreatOK.",
             f"Chế độ mỗi ngày: tự làm {'BẬT' if l.d['lam'] else 'TẮT'}, tự đăng {'BẬT' if l.d['dang'] else 'TẮT'}, giờ {', '.join(l.d['gio'])}.",
             "Đang có (lam, viet, video: đang làm; gui: đã hẹn đăng; xem: chờ chủ kênh xem):\n" + ("\n".join(khe) or "(không có)"),
-            self.kinh_nghiem(), "Video đã đăng:\n" + self.dong_so(), "Sản phẩm trong gian hàng:\n" + self.dong_sp(),
+            self.kinh_nghiem(), "Video đã đăng:\n" + self.dong_so(),
             *([f"Hàng nhiều người mua, tìm lúc {datetime.fromtimestamp(self.d['hot_luc'], VN):%H:%M %d/%m}:\n" + self.hang.bang()] if self.d["hot_ds"] and time.time() - self.d["hot_luc"] < 2 * 86400 else ["Hôm nay chưa tìm hàng nhiều người mua."]),
             "Máy đang làm: " + self.may(),
             "Cuộc trò chuyện tới giờ (\"chủ\" là chủ kênh, \"bạn\" là bạn):\n" + self.tro_chuyen(),
