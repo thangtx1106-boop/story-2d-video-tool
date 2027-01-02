@@ -8,6 +8,7 @@
 - Khôi phục chỉ thêm và thay, không xoá: thứ đang có mà bản sao lưu không có thì giữ, thứ bị thay thì cất ở data/truoc_khoi_phuc.
   Tải đủ và kiểm tra xong mới tắt bot; lúc bật lại, ap_dung() chép vào chỗ trước khi bot đọc dữ liệu.
 """
+import base64
 import hashlib
 import io
 import json
@@ -29,6 +30,7 @@ VN = timezone(timedelta(hours=7))
 GIO = (3, 30)                # giờ Việt Nam
 GOI = 18 * 1024 * 1024       # Telegram chỉ cho bot tải lại file dưới 20 MB
 NHO = 14                     # số bản cũ ghi trong danh sách để chọn
+B64 = "__b64__"
 FILE, TAM, CU = "sao_luu.json", "khoi_phuc_tam", "truoc_khoi_phuc"
 KIEU, TEN = "sao-luu-story-video", re.compile(r"sao-luu-[\d-]+\.zip")
 KHO_HINH = ("ai_chars", "bg_tp", "bg", "shots", "music", "logo", "vien", "ban_hang_vat")
@@ -64,13 +66,42 @@ def doc(path: Path, default):
     return pickle.loads(raw) if path.suffix == ".pkl" else json.loads(raw)
 
 
+def thuong(x):
+    """Đổi kiểu dữ liệu JSON không có (số của numpy, tập hợp, đường dẫn) về kiểu thường."""
+    if isinstance(x, bytes):  # lúc khôi phục thì tra_bytes() đổi ngược lại
+        return {B64: base64.b64encode(x).decode()}
+    return x.item() if hasattr(x, "item") else sorted(x) if isinstance(x, (set, frozenset)) else str(x)
+
+
+def tra_bytes(d: dict):
+    return base64.b64decode(d[B64]) if set(d) == {B64} else d
+
+
+def ghi_duoc(x) -> bool:
+    try:
+        json.dumps(x, default=thuong)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def du_lieu(data: Path, hong: list) -> dict:
     """{tên: bytes} của mọi dữ liệu chữ. File lẻ của một sản phẩm không đọc được thì bỏ qua và ghi tên vào hong."""
-    out = {"stories.json": doc(data / "stories.json", {})}
+    out = {"stories.json": doc(data / "stories.json", {})}  # quan trọng nhất: không đọc được thì báo lỗi chứ không bỏ qua
     for name, keys in CAI_DAT.items():
-        out[name] = {k: v for k, v in doc(data / name, {}).items() if k in keys}
+        try:
+            out[name] = {k: v for k, v in doc(data / name, {}).items() if k in keys}
+        except Exception as e:
+            hong.append(f"{name} ({type(e).__name__})")
     for k in SO:
-        out[f"assets/_{k}.json"] = dict(doc(data / "assets" / f"_{k}.pkl", {}))
+        try:
+            # "sheet" là ảnh ghép xem trước, dạng bytes, ghép lại được từ các ảnh tư thế và VPS không dùng tới
+            tat_ca = {i: {a: b for a, b in m.items() if a != "sheet"} if isinstance(m, dict) else m
+                      for i, m in doc(data / "assets" / f"_{k}.pkl", {}).items()}
+            out[f"assets/_{k}.json"] = tot = {i: m for i, m in tat_ca.items() if isinstance(m, dict) and ghi_duoc(m)}
+            hong += [f"_{k}.pkl: {i}" for i in tat_ca if i not in tot]
+        except Exception as e:  # file rỗng hoặc cụt sau khi ổ đĩa lỗi: vẫn sao lưu phần còn lại
+            hong.append(f"_{k}.pkl ({type(e).__name__})")
     for name, f in cac_file(data):
         if f.suffix == ".json":
             try:
@@ -79,7 +110,7 @@ def du_lieu(data: Path, hong: list) -> dict:
                 continue
             except (OSError, ValueError):
                 hong.append(name)
-    return {k: json.dumps(v, ensure_ascii=False).encode() for k, v in out.items()}
+    return {k: json.dumps(v, ensure_ascii=False, default=thuong).encode() for k, v in out.items()}
 
 
 def cac_file(data: Path):
@@ -92,7 +123,7 @@ def cac_file(data: Path):
 
 def dem(chu: dict, files) -> dict:
     return {"truyen": len(json.loads(chu["stories.json"])), "sp": sum(bool(re.fullmatch(r"ban_hang/[^/]+/tin\.json", n)) for n in chu),
-            "nv": sum(m.get("status") == "ready" for m in json.loads(chu["assets/_chars.json"]).values()), "hinh": len(files)}
+            "nv": sum(m.get("status") == "ready" for m in json.loads(chu.get("assets/_chars.json", "{}")).values()), "hinh": len(files)}
 
 
 def ke(d: dict) -> str:
@@ -292,7 +323,8 @@ class SaoLuu:
                             self.lam()
                             if dau_tien:
                                 self.b.say(f"Đã sao lưu lần đầu: {ke(self.st['lich_su'][-1]['dem'])}. Từ giờ mỗi ngày khoảng 3 giờ 30 sáng mình tự sao lưu "
-                                           "vào chat này, không kêu chuông. Xem hoặc lấy lại dữ liệu bằng lệnh /saoluu.")
+                                           "vào chat này, không kêu chuông. Xem hoặc lấy lại dữ liệu bằng lệnh /saoluu."
+                                           + (f" Có {self.st['hong']} file bị hỏng từ trước nên bỏ qua." if self.st.get("hong") else ""))
                     self.hong = 0
             except Exception as e:
                 self.hong, nghi = self.hong + 1, 1800
@@ -304,7 +336,11 @@ class SaoLuu:
 
     @staticmethod
     def vi_sao(e: Exception) -> str:
-        return f" ({e})" if isinstance(e, (LoiSaoLuu, ConnectionError)) else " (không đọc được dữ liệu trên ổ đĩa)" if isinstance(e, (OSError, ValueError, pickle.UnpicklingError)) else ""
+        if isinstance(e, (LoiSaoLuu, ConnectionError)):
+            return f" ({e})"
+        if isinstance(e, (OSError, ValueError, EOFError, pickle.UnpicklingError)):
+            return " (không đọc được dữ liệu trên ổ đĩa)"
+        return f" (lỗi {type(e).__name__})"
 
     # --- trong chat ------------------------------------------------------
 
@@ -454,7 +490,8 @@ def _gop(data: Path, name: str, x: dict, write):
         with kho.FileDict(f.with_suffix(".pkl")).edit() as d:
             if "chars" in name:  # hình không lấy lại được thì bỏ nhân vật, để không trỏ tới ảnh thiếu
                 x = {k: m for k, m in x.items() if m.get("status") != "ready" or any((data / "assets/ai_chars" / k).glob("stand*.png"))}
-            d.update(x)
+            x = json.loads(json.dumps(x), object_hook=tra_bytes)
+            d.update({i: {**({"sheet": d[i]["sheet"]} if "sheet" in (d.get(i) or {}) else {}), **m} for i, m in x.items()})
         return
     try:
         cu = json.loads(f.read_bytes())

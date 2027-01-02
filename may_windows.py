@@ -27,7 +27,7 @@ import requests
 import doi_thu
 import may_phu
 import tien_do
-from kho import FileDict
+from kho import FileDict, khong_anh
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("MAY_DIR") or HERE.parent)
@@ -174,7 +174,7 @@ class Store:
                     write(BASE, base)
             new = {}
             for k in STORES:
-                have = json.loads(json.dumps(dict(FileDict(ASSETS / f"_{k}.pkl"))))
+                have = json.loads(json.dumps(khong_anh(FileDict(ASSETS / f"_{k}.pkl"))))
                 new[k] = {a: v for a, v in have.items() if base[k].get(a) != v}
             if any(new.values()):
                 self.vps.call("gop", new, keep=600)
