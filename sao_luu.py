@@ -35,9 +35,10 @@ KHO_HINH = ("ai_chars", "bg_tp", "bg", "shots", "music", "logo", "vien", "ban_ha
 BO = re.compile(r"(^|/)(giong/|nghe\.|doi-thu|\.)|\.(tmp|part|lock|wav|mp4|pkl)$")
 # chỉ những lựa chọn này được chép ra khỏi file cài đặt, vì cùng file còn có khoá và mã đăng nhập
 CAI_DAT = {"state.json": ("opts", "drafts", "seq"), "youtube.json": ("auto", "privacy", "schedule", "times"),
-           "tiktok.json": ("auto", "times", "ai"), "tiktok_ban.json": ("auto", "times", "ai")}
+           "tiktok.json": ("auto", "times", "ai"), "tiktok_ban.json": ("auto", "times", "ai"),
+           "tro_ly.json": ("nho", "bai_hoc", "thu", "gio_tot", "so"), "ban_hang_lich.json": ("gio", "sp", "cu")}
 SO = ("chars", "shots")      # assets/_<tên>.pkl; trong bản sao lưu là JSON vì mở pickle lạ không an toàn
-DUOC = re.compile(r"(stories\.json|state\.json|youtube\.json|tiktok\.json|tiktok_ban\.json|assets/_(chars|shots)\.json"
+DUOC = re.compile(r"(stories\.json|state\.json|youtube\.json|tiktok\.json|tiktok_ban\.json|tro_ly\.json|ban_hang_lich\.json|assets/_(chars|shots)\.json"
                   r"|ban_hang/.+|assets/(%s)/.+)" % "|".join(KHO_HINH))
 
 

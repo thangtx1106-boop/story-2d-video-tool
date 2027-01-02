@@ -41,7 +41,10 @@ Các việc:
 {"ten":"phan_tich"}: xem ngay vì sao video ít người xem và rút kinh nghiệm.
 {"ten":"khong_phai"}: tin này không nói về bán hàng, mà là ý tưởng hoặc kịch bản cho kênh kể chuyện.
 Cách chọn sản phẩm khi chủ kênh không nói rõ: dựa vào điều đã nhớ và kinh nghiệm rút ra, hợp để kể chuyện đời thường hài, khác loại nhau, lâu chưa làm, hoa hồng khá, còn hàng. Tránh hàng tuyên bố chữa bệnh.
-"y" là tình huống hài đời thường một câu, dưới 200 ký tự, không nêu công dụng mà shop chưa nói."""
+"y" là tình huống hài đời thường một câu, dưới 200 ký tự, không nêu công dụng mà shop chưa nói.
+Ví dụ, chủ kênh nhắn "tối nay làm 2 video":
+Vòng 1, trả về {"viec":[{"ten":"lam_video","ngay":"hom_nay","dang":true,"video":[{"sp":4,"y":"Anh chồng lén cắm nhờ sạc của vợ, sáng ra cả hai máy đều tắt nguồn","gio":""},{"sp":11,"y":"Chàng trai ngủ gục trên xe buýt, tựa nhầm vai bác tài","gio":""}]}],"noi":""}
+Vòng 2, đã có kết quả nên trả về {"viec":[],"noi":"Mình chọn hai món này vì dễ kể chuyện và lâu chưa làm."}"""
 CHON = CHUNG + """
 Chọn MỘT sản phẩm cho video sắp làm và nghĩ một tình huống hài đời thường cho nó. Dựa vào điều đã nhớ, kinh nghiệm rút ra, khác loại với mấy video gần nhất, hoa hồng khá. Trả về {"sp": số, "y": "một câu dưới 200 ký tự, không nêu công dụng mà shop chưa nói"}."""
 PHAN_TICH = CHUNG + """
@@ -58,7 +61,8 @@ def _hoi(he: str, nguoi: str, nhiet: float = .6) -> dict:
 
 def tra_loi(t: dict) -> dict:
     r = _hoi(TRA_LOI, t["boi_canh"])
-    viec = [v for v in r.get("viec") or [] if isinstance(v, dict) and v.get("ten")][:6]
+    viec = r.get("viec") or []
+    viec = [v for v in (viec if isinstance(viec, list) else [viec]) if isinstance(v, dict) and v.get("ten")][:6]
     return {"ok": True, "viec": viec, "noi": " ".join(str(r.get("noi") or "").split())[:500]}
 
 
@@ -235,7 +239,8 @@ class TroLy:
 
     def v_dung(self, v: dict, lenh: str):
         ma = v.get("ma")
-        chon = [k for m, k in self.so_khe() if ma == "het" or isinstance(ma, list) and m in ma]
+        ma = ma if ma == "het" else {str(m) for m in (ma if isinstance(ma, list) else [ma])}
+        chon = [k for m, k in self.so_khe() if ma == "het" or str(m) in ma]
         n = self.b.lich.dung(lambda k: any(k is c for c in chon))
         return f"đã dừng {n} video", f"Đã dừng {n} video"
 
@@ -243,7 +248,8 @@ class TroLy:
         from ban_hang_lich import GIO
 
         l, so = self.b.lich, v.get("so")
-        gio = v.get("gio") or (GIO.get(so) if isinstance(so, int) else None)
+        so = int(so) if str(so).isdigit() else None
+        gio = v.get("gio") or (GIO.get(so))
         if gio:
             l.lam({"action": "gio", "gio": gio})
         if v.get("tu_lam") is True and not l.d["sp"]:       # chưa chọn gì thì dùng cả gian hàng
