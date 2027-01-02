@@ -64,9 +64,14 @@ def doc(path: Path, default):
     return pickle.loads(raw) if path.suffix == ".pkl" else json.loads(raw)
 
 
+def thuong(x):
+    """Đổi kiểu dữ liệu JSON không có (số của numpy, tập hợp, đường dẫn) về kiểu thường."""
+    return x.item() if hasattr(x, "item") else sorted(x) if isinstance(x, (set, frozenset)) else str(x)
+
+
 def ghi_duoc(x) -> bool:
     try:
-        json.dumps(x)
+        json.dumps(x, default=thuong)
         return True
     except (TypeError, ValueError):
         return False
@@ -82,7 +87,9 @@ def du_lieu(data: Path, hong: list) -> dict:
             hong.append(f"{name} ({type(e).__name__})")
     for k in SO:
         try:
-            out[f"assets/_{k}.json"] = {i: m for i, m in doc(data / "assets" / f"_{k}.pkl", {}).items() if isinstance(m, dict) and ghi_duoc(m)}
+            tat_ca = doc(data / "assets" / f"_{k}.pkl", {})
+            out[f"assets/_{k}.json"] = tot = {i: m for i, m in tat_ca.items() if isinstance(m, dict) and ghi_duoc(m)}
+            hong += [f"_{k}.pkl: {i}" for i in tat_ca if i not in tot]
         except Exception as e:  # file rỗng hoặc cụt sau khi ổ đĩa lỗi: vẫn sao lưu phần còn lại
             hong.append(f"_{k}.pkl ({type(e).__name__})")
     for name, f in cac_file(data):
@@ -93,7 +100,7 @@ def du_lieu(data: Path, hong: list) -> dict:
                 continue
             except (OSError, ValueError):
                 hong.append(name)
-    return {k: json.dumps(v, ensure_ascii=False).encode() for k, v in out.items()}
+    return {k: json.dumps(v, ensure_ascii=False, default=thuong).encode() for k, v in out.items()}
 
 
 def cac_file(data: Path):
@@ -306,7 +313,8 @@ class SaoLuu:
                             self.lam()
                             if dau_tien:
                                 self.b.say(f"Đã sao lưu lần đầu: {ke(self.st['lich_su'][-1]['dem'])}. Từ giờ mỗi ngày khoảng 3 giờ 30 sáng mình tự sao lưu "
-                                           "vào chat này, không kêu chuông. Xem hoặc lấy lại dữ liệu bằng lệnh /saoluu.")
+                                           "vào chat này, không kêu chuông. Xem hoặc lấy lại dữ liệu bằng lệnh /saoluu."
+                                           + (f" Có {self.st['hong']} file bị hỏng từ trước nên bỏ qua." if self.st.get("hong") else ""))
                     self.hong = 0
             except Exception as e:
                 self.hong, nghi = self.hong + 1, 1800
