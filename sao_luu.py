@@ -8,6 +8,7 @@
 - Khôi phục chỉ thêm và thay, không xoá: thứ đang có mà bản sao lưu không có thì giữ, thứ bị thay thì cất ở data/truoc_khoi_phuc.
   Tải đủ và kiểm tra xong mới tắt bot; lúc bật lại, ap_dung() chép vào chỗ trước khi bot đọc dữ liệu.
 """
+import base64
 import hashlib
 import io
 import json
@@ -29,6 +30,7 @@ VN = timezone(timedelta(hours=7))
 GIO = (3, 30)                # giờ Việt Nam
 GOI = 18 * 1024 * 1024       # Telegram chỉ cho bot tải lại file dưới 20 MB
 NHO = 14                     # số bản cũ ghi trong danh sách để chọn
+B64 = "__b64__"
 FILE, TAM, CU = "sao_luu.json", "khoi_phuc_tam", "truoc_khoi_phuc"
 KIEU, TEN = "sao-luu-story-video", re.compile(r"sao-luu-[\d-]+\.zip")
 KHO_HINH = ("ai_chars", "bg_tp", "bg", "shots", "music", "logo", "vien", "ban_hang_vat")
@@ -66,7 +68,13 @@ def doc(path: Path, default):
 
 def thuong(x):
     """Đổi kiểu dữ liệu JSON không có (số của numpy, tập hợp, đường dẫn) về kiểu thường."""
+    if isinstance(x, bytes):  # lúc khôi phục thì tra_bytes() đổi ngược lại
+        return {B64: base64.b64encode(x).decode()}
     return x.item() if hasattr(x, "item") else sorted(x) if isinstance(x, (set, frozenset)) else str(x)
+
+
+def tra_bytes(d: dict):
+    return base64.b64decode(d[B64]) if set(d) == {B64} else d
 
 
 def ghi_duoc(x) -> bool:
@@ -87,7 +95,9 @@ def du_lieu(data: Path, hong: list) -> dict:
             hong.append(f"{name} ({type(e).__name__})")
     for k in SO:
         try:
-            tat_ca = doc(data / "assets" / f"_{k}.pkl", {})
+            # "sheet" là ảnh ghép xem trước, dạng bytes, ghép lại được từ các ảnh tư thế và VPS không dùng tới
+            tat_ca = {i: {a: b for a, b in m.items() if a != "sheet"} if isinstance(m, dict) else m
+                      for i, m in doc(data / "assets" / f"_{k}.pkl", {}).items()}
             out[f"assets/_{k}.json"] = tot = {i: m for i, m in tat_ca.items() if isinstance(m, dict) and ghi_duoc(m)}
             hong += [f"_{k}.pkl: {i}" for i in tat_ca if i not in tot]
         except Exception as e:  # file rỗng hoặc cụt sau khi ổ đĩa lỗi: vẫn sao lưu phần còn lại
@@ -480,7 +490,8 @@ def _gop(data: Path, name: str, x: dict, write):
         with kho.FileDict(f.with_suffix(".pkl")).edit() as d:
             if "chars" in name:  # hình không lấy lại được thì bỏ nhân vật, để không trỏ tới ảnh thiếu
                 x = {k: m for k, m in x.items() if m.get("status") != "ready" or any((data / "assets/ai_chars" / k).glob("stand*.png"))}
-            d.update(x)
+            x = json.loads(json.dumps(x), object_hook=tra_bytes)
+            d.update({i: {**({"sheet": d[i]["sheet"]} if "sheet" in (d.get(i) or {}) else {}), **m} for i, m in x.items()})
         return
     try:
         cu = json.loads(f.read_bytes())
