@@ -15,6 +15,7 @@ from creatok import CreatOKLoi, do_uong_bo
 MUA_IT = 1000                # bán ít hơn thì không coi là hàng nhiều người mua
 MOI = 12 * 3600              # danh sách vừa tìm còn dùng lại chừng này
 GIU, GIU_NGAY = 60, 14 * 86400
+HAN = 80                     # giây cho một lần tìm, hết giờ thì dùng những món đã xem được
 XEM = 14                     # số sản phẩm nhiều nhất hỏi thông tin trong một lần tìm
 THEM_NGAY = 10               # số sản phẩm nhiều nhất thêm vào trang trưng bày một ngày
 TU_THEM = 2                  # chế độ mỗi ngày tự thêm nhiều nhất chừng này
@@ -99,26 +100,34 @@ class TimHang:
         gio = time.time()
         self.d["hot"][pid] = {**cu, **x, **them, "moc": ghi_moc(cu.get("moc") or [], gio, x["ban"]), "luc": gio}
 
+    def con_moi(self, moi: bool, nganh=(), chu_de: str = "") -> bool:
+        """Vừa tìm đúng thứ này rồi, dùng lại được."""
+        d = self.d
+        return not moi and bool(d["hot_ds"]) and time.time() - d["hot_luc"] < MOI and [chu_de.lower(), sorted(nganh)] == d.get("hot_de", ["", []])
+
     def tim(self, moi: bool = False, nganh=(), chu_de: str = "", loc=None) -> list:
         """Danh sách mã sản phẩm, nhiều lượt mua đứng trước. Mới tìm xong thì dùng lại để đỡ tốn lượt.
         nganh: mã các ngành cần tìm. loc(ds): giữ lại món hợp dịp chủ kênh nói (chu_de)."""
         ck, gio, d = self.b.creatok, time.time(), self.d
         if not ck.connected:
             raise CreatOKLoi("chưa nối CreatOK. Bạn mở app, mục Bán hàng, bấm Kết nối CreatOK nhé")
-        if not moi and d["hot_ds"] and gio - d["hot_luc"] < MOI and [chu_de.lower(), sorted(nganh)] == d.get("hot_de", ["", []]):
+        if self.con_moi(moi, nganh, chu_de):
             return d["hot_ds"]
-        gom, tu = {}, (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%dT00:00:00Z")
+        het, gom, tu = gio + HAN, {}, (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%dT00:00:00Z")
         for lan, (trang, ma) in enumerate([(1, m) for m in nganh] or [(1, ""), (2, "")]):
             if not self.tl.xin_luot():
                 if not lan:
                     raise CreatOKLoi("hôm nay đã dùng hết lượt tra cứu miễn phí của CreatOK, 7 giờ sáng có lượt mới")
                 break
             try:
-                r = ck.goi("research", "video", "list", "--region", "VN", "--published-after", tu, "--timezone", "Asia/Ho_Chi_Minh", "--page-size", "10", "--page", str(trang), *(["--product-category-id", ma] if ma else []), timeout=90)
+                r = ck.goi("research", "video", "list", "--region", "VN", "--published-after", tu, "--timezone", "Asia/Ho_Chi_Minh", "--page-size", "10", "--page", str(trang), *(["--product-category-id", ma] if ma else []), timeout=35)
             except CreatOKLoi as e:
                 self.tl.het_luot(e)
+                print("Tìm hàng, CreatOK báo:", str(e)[:200], flush=True)
                 if gom:
                     break
+                if nganh and ma != nganh[-1] and e.loai not in ("goi", "auth", "rate_limit") and time.time() < het - 40:
+                    continue
                 raise
             self.tl.dong_bo_luot(r)
             for v in cac_video(r):
@@ -128,9 +137,13 @@ class TimHang:
                     g["xem"] = max(g["xem"], so(v.get("total_views_cnt")))
             if len(gom) >= 8 and not nganh:
                 break
+        xem = 0
         for pid, g in sorted(gom.items(), key=lambda x: (-x[1]["don"], -x[1]["xem"]))[:XEM + 8 * (len(nganh) > 1)]:
+            if time.time() > het:
+                break
             try:
-                x = ck.xem_hang(pid)
+                x = ck.xem_hang(pid, 15)
+                xem += 1
             except CreatOKLoi as e:
                 if e.loai in ("auth", "goi", "rate_limit"):
                     if any(d["hot"].get(p, {}).get("luc", 0) >= gio for p in gom):
@@ -139,6 +152,9 @@ class TimHang:
                 continue
             if x:
                 self.ghi(pid, x, **g)
+        print(f"Tìm hàng: {len(gom)} món trong video hot, xem được {xem}, {time.time() - gio:.0f}s", flush=True)
+        if gom and not xem:
+            raise CreatOKLoi("CreatOK đang trả lời chậm quá nên chưa xem được món nào, bạn thử lại sau ít phút nhé")
         with self.tl.khoa:
             cu = sorted(d["hot"], key=lambda p: -d["hot"][p]["luc"])
             for p in cu:

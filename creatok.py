@@ -214,13 +214,17 @@ class CreatOK:
 
     def goi(self, *lenh, timeout: int = 120) -> dict:
         cli = self.cli()
-        with self.mot:
+        if not self.mot.acquire(timeout=timeout):      # đang tải một video lên chẳng hạn
+            raise CreatOKLoi("CreatOK đang bận việc khác, bạn chờ vài phút nhé", tam=True)
+        try:
             try:
                 r = subprocess.run([cli, *lenh], env=self.env(), cwd=self.nha, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 raise CreatOKLoi("CreatOK trả lời quá lâu", tam=True, ro=False) from None
             except OSError as e:
                 raise CreatOKLoi(f"không chạy được chương trình của CreatOK ({type(e).__name__})") from None
+        finally:
+            self.mot.release()
         for dong in reversed(r.stdout.strip().splitlines()):
             try:
                 got = json.loads(dong)
@@ -428,10 +432,10 @@ class CreatOK:
             so[pid] = {"luc": gio, "hh": x.get("hh", 0), "ban": x.get("ban", 0), "con": x.get("con"), "moc": moc}
             self.luu()
 
-    def xem_hang(self, pid: str) -> dict:
+    def xem_hang(self, pid: str, timeout: int = 25) -> dict:
         """Thông tin tiếp thị của một sản phẩm bất kỳ trên TikTok Shop. {} nếu sản phẩm không cho tiếp thị."""
         try:
-            r = self.goi("publish", "product", "affiliate", "get", pid, "--connection", self.conf["kenh"]["uid"])
+            r = self.goi("publish", "product", "affiliate", "get", pid, "--connection", self.conf["kenh"]["uid"], timeout=timeout)
         except CreatOKLoi as e:
             if re.search("not.?found|404", f"{e.loai} {e.ma} {e}", re.I):
                 return {}
