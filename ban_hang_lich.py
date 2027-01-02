@@ -157,6 +157,8 @@ class Lich:
         if not yc:
             raise creatok.CreatOKLoi("bạn nói rõ muốn sửa gì nhé")
         hen = k["buoc"] == "gui"
+        if k.get("the"):
+            bh.ranh(k["the"])                # máy đang bận với thẻ này thì báo ngay, khoan bỏ hẹn đăng
         self.rut(k)
         try:
             with bh.khoa:
