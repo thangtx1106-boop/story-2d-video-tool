@@ -64,13 +64,27 @@ def doc(path: Path, default):
     return pickle.loads(raw) if path.suffix == ".pkl" else json.loads(raw)
 
 
+def ghi_duoc(x) -> bool:
+    try:
+        json.dumps(x)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def du_lieu(data: Path, hong: list) -> dict:
     """{tên: bytes} của mọi dữ liệu chữ. File lẻ của một sản phẩm không đọc được thì bỏ qua và ghi tên vào hong."""
-    out = {"stories.json": doc(data / "stories.json", {})}
+    out = {"stories.json": doc(data / "stories.json", {})}  # quan trọng nhất: không đọc được thì báo lỗi chứ không bỏ qua
     for name, keys in CAI_DAT.items():
-        out[name] = {k: v for k, v in doc(data / name, {}).items() if k in keys}
+        try:
+            out[name] = {k: v for k, v in doc(data / name, {}).items() if k in keys}
+        except Exception as e:
+            hong.append(f"{name} ({type(e).__name__})")
     for k in SO:
-        out[f"assets/_{k}.json"] = dict(doc(data / "assets" / f"_{k}.pkl", {}))
+        try:
+            out[f"assets/_{k}.json"] = {i: m for i, m in doc(data / "assets" / f"_{k}.pkl", {}).items() if isinstance(m, dict) and ghi_duoc(m)}
+        except Exception as e:  # file rỗng hoặc cụt sau khi ổ đĩa lỗi: vẫn sao lưu phần còn lại
+            hong.append(f"_{k}.pkl ({type(e).__name__})")
     for name, f in cac_file(data):
         if f.suffix == ".json":
             try:
@@ -92,7 +106,7 @@ def cac_file(data: Path):
 
 def dem(chu: dict, files) -> dict:
     return {"truyen": len(json.loads(chu["stories.json"])), "sp": sum(bool(re.fullmatch(r"ban_hang/[^/]+/tin\.json", n)) for n in chu),
-            "nv": sum(m.get("status") == "ready" for m in json.loads(chu["assets/_chars.json"]).values()), "hinh": len(files)}
+            "nv": sum(m.get("status") == "ready" for m in json.loads(chu.get("assets/_chars.json", "{}")).values()), "hinh": len(files)}
 
 
 def ke(d: dict) -> str:
@@ -304,7 +318,11 @@ class SaoLuu:
 
     @staticmethod
     def vi_sao(e: Exception) -> str:
-        return f" ({e})" if isinstance(e, (LoiSaoLuu, ConnectionError)) else " (không đọc được dữ liệu trên ổ đĩa)" if isinstance(e, (OSError, ValueError, pickle.UnpicklingError)) else ""
+        if isinstance(e, (LoiSaoLuu, ConnectionError)):
+            return f" ({e})"
+        if isinstance(e, (OSError, ValueError, EOFError, pickle.UnpicklingError)):
+            return " (không đọc được dữ liệu trên ổ đĩa)"
+        return f" (lỗi {type(e).__name__})"
 
     # --- trong chat ------------------------------------------------------
 
