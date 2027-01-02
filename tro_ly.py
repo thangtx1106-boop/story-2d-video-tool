@@ -10,6 +10,7 @@ import re
 import statistics
 import threading
 import time
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from tim_hang import NGANH, TimHang, con_tet, tang, ten_gon
 from tiktok_post import VN, TikTokError
 
 THU = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
+HAN_DAP = 200                # giây cho một câu trả lời, quá thì dừng và nói thật
+HAN_AI = 100                 # giây chờ AI bằng đường cũ khi hỏi nhanh không được
 BUOC = 7                     # số vòng AI được làm việc rồi xem kết quả cho một tin nhắn
 GIU_TIN, GIU_SO = 80, 60
 NHO_TIN, NHO_CHU = 40, 9000   # cuộc trò chuyện đưa cho AI: số tin và số chữ nhiều nhất
@@ -86,6 +89,23 @@ def _hoi(he: str, nguoi: str, nhiet: float = .6) -> dict:
     return ban_hang_viet._ask(he, nguoi, nhiet)
 
 
+def doc_json(chu: str) -> dict:
+    """Câu trả lời của AI. AI quên mẫu JSON mà viết thẳng lời nói thì trả về {"chu": lời đó}, đừng bỏ phí."""
+    gon = re.sub(r"^```(?:json)?\s*|\s*```$", "", chu.strip())
+    try:
+        got = json.loads(gon)
+        return got if isinstance(got, dict) else {}
+    except ValueError:
+        pass
+    if (a := gon.find("{")) >= 0:
+        try:
+            got = json.JSONDecoder().raw_decode(gon[a:])[0]
+            return got if isinstance(got, dict) else {}
+        except ValueError:
+            return {}
+    return {"chu": gon} if len(gon) > 1 else {}
+
+
 def hoi_nhanh(he: str, nguoi: str, khoa: dict, nhiet: float = .6) -> dict:
     """Hỏi AI ngay trong bot, khỏi mất mấy giây mở tiến trình riêng. Có gì trục trặc thì trả về {} để nơi gọi đi đường cũ, đường đó biết thử lại và đổi model."""
     if got := gemini.hoi(he, nguoi, khoa, han=20, lan=1, muc="minimal"):
@@ -98,7 +118,12 @@ def hoi_nhanh(he: str, nguoi: str, khoa: dict, nhiet: float = .6) -> dict:
         with requests.post(f"{url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=(8, 40), json={
                 "model": khoa["LLM_MODEL"], "temperature": nhiet, "response_format": {"type": "json_object"}, "thinking": {"type": "disabled"},
                 "messages": [{"role": "system", "content": he}, {"role": "user", "content": nguoi}]}) as r:
-            got = json.loads(r.json()["choices"][0]["message"]["content"]) if r.ok else None
+            lua = r.json()["choices"][0] if r.ok else {}
+            chu = str((lua.get("message") or {}).get("content") or "").strip()
+            got = doc_json(chu) if chu else None
+            if r.ok and not chu:
+                print(f"AI trả lời rỗng sau {time.time() - t0:.1f}s, kết thúc: {lua.get('finish_reason')}", flush=True)
+                return {}
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
         print("Trợ lý hỏi nhanh chưa được:", type(e).__name__, flush=True)
         return {}
@@ -175,6 +200,9 @@ class TroLy:
 
     def noi(self, text: str, nho: str = "", **kw):
         r = self.b.say(text, **kw) or {}
+        if r.get("ok") is False:            # Telegram chưa nhận: thử lại một lần, bỏ nút
+            time.sleep(2)
+            r = self.b.say(text) or {}
         with self.khoa:
             self.d["tin"].append({"ai": "bạn", "noi": (nho or text)[:1500], "luc": time.time()})
             if m := (r.get("result") or {}).get("message_id"):
@@ -185,8 +213,12 @@ class TroLy:
 
     def dang_nghi(self, xong: threading.Event):
         tc = getattr(self.b, "dang_go", None)
+        t0, bao = time.time(), False
         while tc and not xong.is_set():
             tc()
+            if time.time() - t0 > 60 and not bao:
+                bao = True
+                self.b.say("Mình vẫn đang làm, bạn chờ chút nhé.", disable_notification=True)
             xong.wait(4.5)                  # Telegram chỉ hiện "đang nhập" chừng 5 giây
 
     def lam(self):
@@ -199,6 +231,9 @@ class TroLy:
             threading.Thread(target=self.dang_nghi, args=(xong,), daemon=True).start()
             try:
                 self.dap(tin)
+            except Exception as e:          # im lặng là tệ nhất: lỗi gì cũng phải nói
+                print("Trợ lý gặp lỗi:", "".join(traceback.format_exception(type(e), e, e.__traceback__))[-1500:], flush=True)
+                self.noi(f"Mình vừa gặp lỗi nên chưa làm được ({type(e).__name__}). Bạn nhắn lại giúp mình nhé.")
             finally:
                 xong.set()
 
@@ -207,10 +242,23 @@ class TroLy:
         self.anh, self.anh_nut = [], False     # sản phẩm cần gửi ảnh sau câu trả lời
         self.goc = "\n".join(t for t, _, _ in tin)
         kem, ket, noi, lenh = [], [], "", f"l{int(time.time() * 1000)}"
+        t0 = time.time()
         for _ in range(BUOC):
+            if time.time() - t0 > HAN_DAP:
+                noi = "Việc này lâu quá nên mình dừng ở đây. Bạn nhắn lại để mình làm tiếp nhé."
+                break
             bc = self.boi_canh(text, ket)
-            r = hoi_nhanh(TRA_LOI, bc, self.khoa_ai())
-            r = sua_mau(r) if r.get("noi") or r.get("viec") else self.b.run_task({"task": "tro_ly", "boi_canh": bc})
+            r = {}
+            for lan in range(2):            # rỗng hoặc sai mẫu thì hỏi lại ngay, nhanh hơn nhiều so với đường cũ
+                r = hoi_nhanh(TRA_LOI, bc + ("\n\nLần trước bạn quên mẫu. Chỉ viết object JSON, bắt đầu bằng {." if lan else ""), self.khoa_ai()) or r
+                if r.get("noi") or r.get("viec") or r.get("chu") and ket:
+                    break
+            if r.get("chu") and not r.get("noi") and not r.get("viec"):
+                r = {"noi": r["chu"]}
+            r = sua_mau(r) if r.get("noi") or r.get("viec") else self.hoi_cham(bc, HAN_AI * (.3 if ket else 1))
+            if not r.get("ok") and (self.anh or kem):      # việc đã làm xong thì báo luôn, chỉ thiếu lời bình của AI
+                noi = "Mình tìm được mấy món này, bạn xem ảnh bên dưới nhé." if self.anh_nut else ""
+                break
             if not r.get("ok"):
                 if not ket and all(k for _, _, k in tin):
                     for _, _, k in tin:
@@ -240,6 +288,14 @@ class TroLy:
         ghep = lambda noi: "\n\n".join(x for x in (noi or ("" if kem else "Mình chưa hiểu ý này, bạn nói lại giúp mình nhé."), "\n".join(dict.fromkeys(kem))) if x)  # noqa: E731
         self.noi(ghep(self.goi_ten(noi)), nho=ghep(self.goi_ten(noi, True)), **nut)
         self.hang.gui_anh(list(dict.fromkeys(self.anh)), self.anh_nut)
+
+    def hoi_cham(self, bc: str, han: float) -> dict:
+        """Hỏi AI bằng đường cũ, có hạn giờ: tiến trình đó tự thử lại nhiều lần nên có khi mất cả chục phút."""
+        ra = []
+        x = threading.Thread(target=lambda: ra.append(self.b.run_task({"task": "tro_ly", "boi_canh": bc})), daemon=True)
+        x.start()
+        x.join(han)
+        return ra[0] if ra else {"ok": False, "error": "AI trả lời quá lâu"}
 
     def nut_lam(self, pid: str):
         """Nút "Làm video này" dưới ảnh: thêm vào trang trưng bày, làm video rồi chờ chủ kênh xem, không tự đăng."""
@@ -310,7 +366,8 @@ class TroLy:
             "Máy đang làm: " + self.may(),
             "Cuộc trò chuyện tới giờ (\"chủ\" là chủ kênh, \"bạn\" là bạn; [sp 18], [h2] là số ghi riêng cho bạn nhớ, đừng nói ra):\n" + self.tro_chuyen(),
             f"Tin mới của chủ kênh: {text}",
-            *(["Các việc bạn vừa làm cho tin này, đừng làm lại việc đã xong:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in ket)] if ket else [])])
+            *(["Các việc bạn vừa làm cho tin này, đừng làm lại việc đã xong:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in ket)] if ket else []),
+            "Chỉ trả về object JSON {\"viec\": [...], \"noi\": \"...\"}, không viết gì ngoài nó."])
 
     def tro_chuyen(self) -> str:
         ra, n = [], 0
@@ -345,6 +402,8 @@ class TroLy:
     def v_tim(self, v: dict, lenh: str):
         nganh, chu_de = v.get("nganh") or [], " ".join(str(v.get("chu_de") or "").split())[:80]
         nganh = list(dict.fromkeys(NGANH[x] for x in map(lambda x: str(x).strip().lower(), nganh if isinstance(nganh, list) else [nganh]) if x in NGANH))[:3]
+        if not self.hang.con_moi(v.get("moi") is True, nganh, chu_de):
+            self.b.say(f"Mình đang tìm {chu_de or 'hàng nhiều người mua'}, chừng 1 phút nhé.", disable_notification=True)
         ds = self.hang.tim(v.get("moi") is True, nganh, chu_de, (lambda ds: self.loc(ds, chu_de)) if chu_de else None)
         self.anh, self.anh_nut = list(ds[:5]), True
         if chu_de and not ds:
@@ -384,7 +443,8 @@ class TroLy:
     def v_anh(self, v: dict, lenh: str):
         lay = lambda k: x if isinstance(x := v.get(k) or [], list) else [x]  # noqa: E731
         self.gom_anh([*(self.sp(n)["id"] for n in lay("sp")), *(self.hang.lay(h) for h in lay("h"))])
-        return "đã gửi ảnh", ""
+        self.anh_nut = True
+        return "đã gửi ảnh kèm nút Làm video này", ""
 
     def gom_anh(self, ds: list):
         if self.anh_nut:                     # đã chọn được món rồi thì chỉ gửi món đó, không gửi cả danh sách vừa tìm
