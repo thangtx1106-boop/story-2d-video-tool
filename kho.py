@@ -81,3 +81,8 @@ class FileDict(dict):
     def keys(self):
         with self.lock:
             return list(super().keys())
+
+
+def khong_anh(d: dict) -> dict:
+    """Kho để gửi bằng JSON giữa hai máy: bỏ ảnh xem trước (bytes) nằm trong thông tin nhân vật, hình thật thì đã chép riêng từng file."""
+    return {k: {a: b for a, b in m.items() if not isinstance(b, bytes)} if isinstance(m, dict) else m for k, m in d.items()}

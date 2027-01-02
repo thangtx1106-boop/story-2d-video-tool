@@ -30,7 +30,7 @@ import ban_hang
 import doi_thu
 import giong_saydi
 import tien_do
-from kho import FileDict
+from kho import FileDict, khong_anh
 
 HERE = Path(__file__).resolve().parent
 NTFY = os.environ.get("NTFY") or "https://ntfy.sh"
@@ -438,14 +438,14 @@ class Helper:
     def store(self) -> dict:
         with self.cache_lock:
             files = listing(self.assets, self.cache)
-        return {"files": files, **{k: dict(FileDict(self.assets / f"_{k}.pkl")) for k in ("chars", "shots")}}
+        return {"files": files, **{k: khong_anh(FileDict(self.assets / f"_{k}.pkl")) for k in ("chars", "shots")}}
 
     def merge(self, q: dict) -> dict:
         for k in ("chars", "shots"):
             new = q.get(k)
             if isinstance(new, dict) and new:
                 with FileDict(self.assets / f"_{k}.pkl").edit() as data:
-                    data.update({str(a): v for a, v in new.items() if isinstance(v, dict)})
+                    data.update({str(a): {**{x: y for x, y in (data.get(a) or {}).items() if isinstance(y, bytes)}, **v} for a, v in new.items() if isinstance(v, dict)})
         return {}
 
     def upload(self, q: dict, body, size: int) -> dict:
