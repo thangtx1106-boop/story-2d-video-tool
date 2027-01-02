@@ -572,10 +572,11 @@ class CreatOK:
         """Trạng thái bài trong CreatOK -> trạng thái ở đây."""
         st, gio = str(j.get("state") or "").lower(), time.time()
         ma = {"job": j["job_id"]} if j.get("job_id") is not None else {}
-        if st == "posted":
-            url = next((u for u in j.get("platform_content_urls") or [] if isinstance(u, str) and u.startswith("https://")), "")
+        url = next((u for u in j.get("platform_content_urls") or [] if isinstance(u, str) and u.startswith("https://")), "")
+        # lần đăng thật đầu tiên: TikTok trả link trong khi CreatOK vẫn ghi "running", nên có link một lúc mà không báo lỗi là đã lên
+        if st in ("posted", "succeeded", "completed") or url and n >= 4 and "fail" not in st and st != "canceled":
             return {**ma, "state": "done", "url": url}
-        if st in ("post_failed", "precheck_failed", "canceled"):
+        if st in ("post_failed", "precheck_failed", "failed", "canceled"):
             vi = "; ".join(str(i.get("message") if isinstance(i, dict) else i) for i in (j.get("issues") or [])[:2])
             return {**ma, "state": "error", "error": "bài đã bị huỷ trong CreatOK" if st == "canceled" else "TikTok từ chối: " + (str(j.get("fail_reason") or j.get("reason") or vi or "không nêu lý do")[:220].rstrip("."))}
         if p["at"] > gio + 60 and st in ("scheduled", "draft", "precheck_pending", "precheck_processing", ""):
