@@ -22,7 +22,7 @@ BAO_CAO = "22:45"
 GIU_THE = 100                # thẻ máy tự tạo đã xong còn giữ
 GIU_KHE = 14 * 86400
 XONG = ("xong", "xem", "loi")
-LAM = ("lam", "viet", "video")
+LAM = ("sua", "lam", "viet", "video")
 TOI_DA = 5                   # số video nhiều nhất một ngày
 LENH_CACH, LENH_SOM = 3600, 45 * 60   # video theo lệnh: cách nhau, và sớm nhất sau lúc ra lệnh
 LENH_TRE = 6 * 3600
@@ -39,6 +39,9 @@ class Lich:
         self.b, self.file, self.write = bot, data / "ban_hang_lich.json", write
         self.d = {"lam": False, "dang": False, "gio": list(GIO[2]), "sp": {}, "khe": {}, "nhac": "", "bao": "", "cu": {}, "lenh": {}, **read(self.file, {})}
         self.cv = threading.Condition(threading.RLock())
+        for k in self.d["khe"].values():     # bot tắt giữa lúc đang nhận lệnh sửa
+            if k["buoc"] == "sua":
+                k.update(buoc="xem", loi="chưa sửa được")
 
     def luu(self):
         with self.cv:
@@ -95,6 +98,81 @@ class Lich:
             self.luu()
             self.cv.notify_all()
         return {"khe": sorted(ra, key=lambda k: k["at"]), "bo": len(ds) - len(ra)}
+
+    def rut(self, k: dict):
+        """Lấy một video đã xong về để sửa hoặc đổi giờ: bỏ hẹn đăng nếu đang hẹn."""
+        with self.cv:
+            cu = k["buoc"]
+            if cu == "xong":
+                raise creatok.CreatOKLoi("video này đã đăng lên TikTok rồi nên không đổi được nữa")
+            if cu in LAM or not k.get("vid") or not k.get("the"):
+                raise creatok.CreatOKLoi("video này chưa dựng xong, chờ xong rồi sửa nhé" if cu in LAM else "video này bị dừng trước khi dựng xong, làm video mới thì hơn")
+            k["buoc"] = "sua"
+        try:
+            if self.b.creatok.status(k["vid"]).get("state") in creatok.CHO_DANG:
+                self.b.creatok.cancel(k["vid"])
+        except TikTokError:
+            k["buoc"] = cu
+            raise
+
+    def sua(self, k: dict, yc: str, hinh: bool, lenh: str):
+        """Sửa lời hoặc hình của video chưa đăng rồi dựng lại, giữ giờ đăng cũ nếu còn kịp."""
+        bh = self.b.ban_hang
+        if not yc:
+            raise creatok.CreatOKLoi("bạn nói rõ muốn sửa gì nhé")
+        hen = k["buoc"] == "gui"
+        self.rut(k)
+        try:
+            with bh.khoa:
+                bh.ranh(k["the"])
+                (bh.hinh if hinh else bh.sua)({"id": k["the"], "yeu_cau": yc})
+        except ban_hang.LoiBanHang:
+            k.update(buoc="xem", loi="chưa sửa được" + (", đã bỏ hẹn đăng" if hen else ""))
+            self.luu()
+            raise
+        with self.cv:
+            k.pop("bo", None)
+            k.update(vid_cu=k["vid"], dich=True, thu=0, cho=0, loi="", lenh=lenh, dang=k["dang"] if "dang" in k else self.d["dang"], buoc="video" if hinh else "viet")
+            k["sua"] = not hinh
+            self.d["lenh"][lenh] = time.time()
+            self.luu()
+            self.cv.notify_all()
+
+    def dang(self, k: dict, gio: str, mai: bool) -> str:
+        """Chủ kênh bảo đăng ngay hoặc đổi giờ đăng một video."""
+        nay, ck = time.time(), self.b.creatok
+        at = 0
+        if gio != "ngay":
+            try:
+                at = luc(datetime.fromtimestamp(nay, VN) + timedelta(days=mai), datetime.strptime(gio, "%H:%M").strftime("%H:%M"))
+            except ValueError:
+                raise creatok.CreatOKLoi("giờ đăng chưa rõ") from None
+            if at < nay + 20 * 60:
+                raise creatok.CreatOKLoi("giờ đó đã qua hoặc sát quá, cần sau lúc này ít nhất 20 phút")
+            with self.cv:
+                if any(q is not k and not q.get("bo") and q["buoc"] != "loi" and abs(q["at"] - at) < LENH_CACH for q in self.d["khe"].values()):
+                    raise creatok.CreatOKLoi("giờ đó sát video khác quá, cần cách nhau ít nhất 1 tiếng")
+        if not ck.connected:
+            raise creatok.CreatOKLoi("CreatOK đang mất kết nối")
+        luc_nao = f"lúc {when(at)}" if at else "ngay"
+        if k["buoc"] in LAM:
+            k.update(dang=True, **({"at": at, "ngay": False} if at else {"ngay": True}))
+            self.luu()
+            return f"Video làm xong sẽ đăng {luc_nao}: {k.get('ten', 'Video')[:45]}"
+        info = self.b.doc_video(k.get("vid"))
+        if not info:
+            raise creatok.CreatOKLoi("video này không còn trong máy")
+        self.rut(k)
+        try:
+            ck.add(k["vid"], info, k["pid"], at=at)
+        except TikTokError:
+            k["buoc"] = "xem"
+            self.luu()
+            raise
+        k.pop("bo", None)
+        k.update(at=at or int(nay), loi="", buoc="gui")
+        self.luu()
+        return f"Đăng {luc_nao}: {k.get('ten', 'Video')[:45]}"
 
     def dung(self, la) -> int:
         """Dừng các video đang làm, bỏ hẹn các video chờ đăng. la(khe): có phải cái cần dừng không."""
@@ -199,7 +277,7 @@ class Lich:
                 viet = True
             cu = json.dumps(k, sort_keys=True)
             try:
-                buoc = {"lam": self.b_lam, "viet": self.b_viet, "video": self.b_video, "gui": self.b_gui}[k["buoc"]]
+                buoc = {"sua": lambda *_: None, "lam": self.b_lam, "viet": self.b_viet, "video": self.b_video, "gui": self.b_gui}[k["buoc"]]
                 buoc(k, gio)
             except (ban_hang.LoiBanHang, TikTokError) as e:
                 self.hong(k, str(e))
@@ -305,6 +383,8 @@ class Lich:
         x = bh.lay(k["the"])
         if x.get("ban"):
             return
+        if k.pop("sua", False) and x.get("note"):
+            return self.hong(k, f"{x['note']} Bản cũ vẫn ở mục Video")
         if not x["dong"]:
             if k["thu"] >= 1:
                 return self.hong(k, x.get("note") or "AI chưa viết được lời")
@@ -324,6 +404,9 @@ class Lich:
         x = bh.lay(k["the"])
         if bh.dang_lam(k["the"]):
             return
+        if k.get("vid_cu") and x.get("vid") == k["vid_cu"]:       # dựng lại mà chưa có bản mới
+            k["cho"] = k.get("cho", 0) + 1
+            return self.hong(k, f"{x.get('note') or 'chưa dựng lại được'} Bản cũ vẫn ở mục Video") if x.get("note") or k["cho"] > 5 else None
         if not x.get("vid"):
             if k["thu"] >= 1:
                 return self.hong(k, x.get("note") or "video chưa làm được")
@@ -335,6 +418,7 @@ class Lich:
             k["cho"] = k.get("cho", 0) + 1
             return self.hong(k, "video làm xong nhưng không còn trong máy") if k["cho"] > 45 else None
         k["vid"] = x["vid"]
+        k.pop("vid_cu", None)
         dang, tre = k["dang"] if "dang" in k else self.d["dang"], LENH_TRE if k.get("lenh") else creatok.TRE
         if not dang or gio > k["at"] + tre or not ck.connected or ck.conf.get("chan"):
             k["buoc"] = "xem"
@@ -413,7 +497,7 @@ class Lich:
             dong.append(f"Xem nhiều nhất 7 ngày: {max(xem)[1]} ({max(xem)[0]} lượt)")
         if self.d["lam"] and con < 2 * len(self.d["gio"]):
             dong.append(f"Danh sách mỗi ngày chỉ còn {con} sản phẩm, bạn nên tích thêm.")
-        self.b.say("\n".join(dong))
+        self.b.tro_ly.noi("\n".join(dong))
 
     def don(self):
         """Xoá bớt thẻ cũ máy tự tạo, video và thẻ của người dùng giữ nguyên."""

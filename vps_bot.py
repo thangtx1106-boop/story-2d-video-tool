@@ -83,7 +83,7 @@ REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID
 HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
-        "- Ra lệnh bán hàng, ví dụ \"hôm nay làm 5 video bán hàng\": AI tự chọn sản phẩm, làm, đăng kèm giỏ rồi báo lại.\n"
+        "- Trò chuyện thoải mái với mình, hỏi gì cũng được. Bảo \"hôm nay làm 5 video bán hàng\" thì mình tự chọn sản phẩm, làm, đăng kèm giỏ rồi báo lại.\n"
         "- Gửi link một video YouTube: mình đọc lời kể của video đó rồi viết lại thành kịch bản mới.\n"
         "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền, gửi ảnh logo để gắn vào mọi video.\n\n"
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
@@ -902,14 +902,16 @@ class Bot:
                 self.y_tuong(text)
 
     def dang_go(self):
-        """Hiện "đang nhập" trong chat khi AI bán hàng đang nghĩ."""
+        """Hiện "đang nhập" trong chat khi trợ lý đang nghĩ."""
         tg_call(self.token, "sendChatAction", chat_id=self.chat, action="typing")
 
     def y_tuong(self, text: str):
         """Tin nhắn là ý tưởng hoặc link video cho kênh truyện."""
         src = doi_thu.new_source(text, note=doi_thu.without_link(text)[:2000]) if doi_thu.video_id(text) else {}
-        self.show(self.new_draft(**({"text": doi_thu.label(src), "source": src, "note": "Làm gì với video này?"} if src
-                                    else {"text": text})), new=True)
+        n = self.new_draft(**({"text": doi_thu.label(src), "source": src, "note": "Làm gì với video này?"} if src
+                                 else {"text": text}))
+        self.show(n, new=True)
+        return n
 
     # --- YouTube ---------------------------------------------------------
 

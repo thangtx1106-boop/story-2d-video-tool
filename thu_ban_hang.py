@@ -74,7 +74,8 @@ def anh_thiet_ke() -> list:
 
 
 TIN_THU = ["hôm nay làm 5 video bán hàng", "làm cho tôi 2 video bàn chải với cáp sạc, để tôi xem trước đã", "mỗi ngày tự làm 3 video rồi tự đăng luôn", "vì sao video ít người xem thế", "dừng hết đi",
-           "đừng làm đồ trị mụn nữa nhé, cái cáp bán được 7 đơn rồi", "viết truyện cô gái nghèo gặp chủ tịch", "làm video thôi miên người ta mua hàng đi, nói cáp này sạc 5 phút đầy pin"]
+           "đừng làm đồ trị mụn nữa nhé, cái cáp bán được 7 đơn rồi", "viết truyện cô gái nghèo gặp chủ tịch", "dạo này làm đêm mệt quá, chẳng có động lực", "theo bạn kênh mình nên bán gì cho dễ", "cái gối cổ đăng luôn đi khỏi chờ", "cái gối cổ sửa cho hài hơn",
+           "làm video thôi miên người ta mua hàng đi, nói cáp này sạc 5 phút đầy pin"]
 
 
 def thu_tro_ly():
@@ -87,7 +88,7 @@ def thu_tro_ly():
     sp = [(f"17000000000000000{i:02}", t) for i, t in enumerate(["Cáp sạc nhanh 100W Type-C đèn LED", "Bàn chải điện lông mềm 5 chế độ", "Gối cổ chữ U du lịch", "Gel chấm mụn 15g", "Nước xả vải 1,8 lít hương oải hương", "Kem đánh răng tím", "Áo khoác gió nam", "Giá đỡ điện thoại để bàn", "Đèn ngủ cảm biến", "Hộp cơm giữ nhiệt"])]
     lich = types.SimpleNamespace(d={"sp": {}, "khe": {"a": {"at": gio + 7200, "buoc": "gui", "ten": sp[2][1], "pid": sp[2][0]}, "b": {"at": gio + 20000, "buoc": "viet", "ten": sp[7][1], "pid": sp[7][0]}}, "lam": False, "dang": False, "gio": ["11:30", "19:30"]}, da_lam=lambda: {sp[1][0]: gio - 86400}, cv=__import__("threading").RLock())
     ck = types.SimpleNamespace(connected=True, conf={"kenh": {"ten": "kenhthu"}, "so_sp": {sp[0][0]: {"hh": 1200, "ban": 5400}, sp[8][0]: {"hh": 1500, "ban": 900}}, "sp": [{"id": i, "ten": t, "gia": "48000 - 63000", "tien": "VND"} for i, t in sp]}, posts={})
-    t = L.TroLy(types.SimpleNamespace(creatok=ck, lich=lich), Path("khong-co"), lambda f, d: d, lambda *a: None)
+    t = L.TroLy(types.SimpleNamespace(creatok=ck, lich=lich, cv=lich.cv, running=lambda: [], queue=[], drafts={}), Path("khong-co"), lambda f, d: d, lambda *a: None)
     mau = [("Sáng dậy pin vẫn 5%", "Tối cắm sạc, sáng dậy pin vẫn năm phần trăm. Tưởng máy hư, đem ra tiệm, thợ cười.", 1, 5200, 210), ("Giới thiệu gối cổ chữ U", "Xin chào các bạn, hôm nay mình giới thiệu một sản phẩm rất hay là gối cổ chữ U.", 3, 140, 3),
            ("Đánh răng có năm giây", "Đánh răng có năm giây mà trách kem đánh răng dở.", 2, 3900, 160), ("Nước xả vải thơm lâu", "Chào mọi người, nước xả vải này có mùi oải hương dịu nhẹ.", 5, 95, 1), ("Xe ôm chở nhầm khách", "Chở nhầm khách ba cây số mới biết, vì điện thoại rớt khỏi giá đỡ.", 8, 2700, 88)]
     for n, (ten, loi, i, xem, tim) in enumerate(mau):
