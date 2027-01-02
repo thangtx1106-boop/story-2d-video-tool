@@ -42,8 +42,9 @@ Trả về {"viec": [...], "noi": "..."}. Có "viec" thì máy làm xong sẽ đ
 "noi": tiếng Việt thường ngày, xưng "mình", gọi "bạn", chữ trơn không ký hiệu định dạng. Thường 1 đến 3 câu ngắn vì họ không đọc được dài, chỉ dài hơn khi họ xin chi tiết hoặc xin viết gì đó. Danh sách video và giờ đăng thì máy tự ghi kèm, bạn đừng lặp lại. Việc báo lỗi thì nói thật là chưa được.
 Các việc:
 {"ten":"lam_video","ngay":"hom_nay"|"mai","dang":true|false,"video":[{"sp":số,"y":"ý chuyện","gio":"HH:MM"|"ngay"|"","chi_dinh":true nếu chính chủ kênh nêu sản phẩm này}]}: làm và đăng kèm giỏ. "gio" để trống thì máy chọn giờ đông người xem. "dang" là false khi chủ kênh muốn xem trước. Đủ đúng số video được yêu cầu, mỗi video một sản phẩm khác nhau.
-{"ten":"tim_hang","moi":true|false}: tìm hàng đang NHIỀU NGƯỜI MUA ở Việt Nam, trả về danh sách h1, h2... "moi" là true khi chủ kênh bảo tìm lại. Máy tự ghi danh sách cho chủ kênh xem.
+{"ten":"tim_hang","moi":true|false}: tìm hàng đang NHIỀU NGƯỜI MUA ở Việt Nam, trả về danh sách h1, h2... "moi" là true khi chủ kênh bảo tìm lại. Máy tự gửi ảnh, giá, số đã bán, hoa hồng từng món kèm nút "Làm video này", nên "noi" chỉ nêu ý kiến.
 {"ten":"them_hang","h":["h1"],"link":"link sản phẩm TikTok Shop chủ kênh gửi, nếu có"}: thêm vào trang trưng bày của kênh. Xong mới có số sản phẩm để lam_video, nên gọi lam_video ở vòng sau.
+{"ten":"xem_anh","sp":[số],"h":["h1"]}: gửi ảnh, giá, số đã bán, hoa hồng của sản phẩm cho chủ kênh xem. tim_hang, them_hang và lam_video đã tự gửi ảnh rồi.
 {"ten":"dung","ma":[số]|"het"}: dừng hoặc bỏ hẹn video trong mục "Đang có".
 {"ten":"xem_loi","ma":số}: đọc toàn bộ lời của một video trong mục "Đang có", để trả lời hoặc góp ý.
 {"ten":"sua","ma":số,"phan":"loi"|"hinh","yeu_cau":"điều cần sửa, ghi rõ"}: sửa lời rồi dựng lại, hoặc chỉ sửa hình và giữ giọng. Chỉ làm được với video đã dựng xong mà chưa đăng.
@@ -145,7 +146,7 @@ class TroLy:
         self.cho = []                       # tin chưa trả lời; nhắn liền mấy tin thì trả lời chung một lần
         self.luc = 0.0
         self.hang = TimHang(self)
-        self.VIEC = {"tim_hang": self.v_tim, "them_hang": self.v_them, "lam_video": self.v_lam, "dung": self.v_dung, "lich": self.v_lich, "danh_sach": self.v_ds, "mo_ta": self.v_mo_ta, "nho": self.v_nho, "xem_loi": self.v_xem_loi, "sua": self.v_sua, "dang": self.v_dang, "lam_truyen": self.v_truyen, "theo_doi": self.v_theo, "phan_tich": self.v_pt}
+        self.VIEC = {"xem_anh": self.v_anh, "tim_hang": self.v_tim, "them_hang": self.v_them, "lam_video": self.v_lam, "dung": self.v_dung, "lich": self.v_lich, "danh_sach": self.v_ds, "mo_ta": self.v_mo_ta, "nho": self.v_nho, "xem_loi": self.v_xem_loi, "sua": self.v_sua, "dang": self.v_dang, "lam_truyen": self.v_truyen, "theo_doi": self.v_theo, "phan_tich": self.v_pt}
 
     def luu(self):
         with self.khoa:
@@ -195,8 +196,9 @@ class TroLy:
 
     def dap(self, tin: list):
         text = "\n".join((f"(trả lời tin: \"{dap}\") " if dap else "") + t for t, dap, _ in tin)
+        self.anh, self.anh_nut = [], False     # sản phẩm cần gửi ảnh sau câu trả lời
         self.goc = "\n".join(t for t, _, _ in tin)
-        kem, ket, noi, bang, lenh = [], [], "", "", f"l{int(time.time() * 1000)}"
+        kem, ket, noi, lenh = [], [], "", f"l{int(time.time() * 1000)}"
         for _ in range(BUOC):
             bc = self.boi_canh(text, ket)
             r = hoi_nhanh(TRA_LOI, bc, {**os.environ, **{k: v for k, v in self.b.keys.items() if v}})
@@ -220,19 +222,32 @@ class TroLy:
                     print("AI bán hàng đưa việc sai:", v.get("ten"), type(e).__name__, flush=True)
                     ra = ("CHƯA ĐƯỢC: việc ghi sai mẫu", "")
                 ket.append({"viec": v, "ket_qua": ra[0]})
-                if v["ten"] == "them_hang":
-                    bang = ""               # đã chọn xong, không cần kể cả danh sách
-                if v["ten"] == "tim_hang":
-                    bang = ra[1]
-                elif ra[1]:
+                if ra[1]:
                     kem.append(ra[1].rstrip("."))
-        kem += [bang] if bang and not any(k["viec"]["ten"] == "lam_video" for k in ket) else []
         self.luc = time.time()
         co = any(k.get("lenh") == lenh and k["buoc"] not in ("xong", "xem", "loi") for k in list(self.b.lich.d["khe"].values()))
         nut = {"reply_markup": {"inline_keyboard": [[{"text": "Dừng lệnh này", "callback_data": f"tl:{lenh}"}]]}} if co else {}
         with self.khoa:
             self.d["tin"].append({"ai": "chủ", "noi": text[:1500], "luc": time.time()})
         self.noi("\n\n".join(x for x in (noi or ("" if kem else "Mình chưa hiểu ý này, bạn nói lại giúp mình nhé."), "\n".join(dict.fromkeys(kem))) if x), **nut)
+        self.hang.gui_anh(list(dict.fromkeys(self.anh)), self.anh_nut)
+
+    def nut_lam(self, pid: str):
+        """Nút "Làm video này" dưới ảnh: thêm vào trang trưng bày, làm video rồi chờ chủ kênh xem, không tự đăng."""
+        with self.mot:
+            lenh, dong = f"l{int(time.time() * 1000)}", ""
+            try:
+                co, _ = self.hang.them([pid])
+                if not co:
+                    raise TikTokError("TikTok chưa nhận sản phẩm này vào trang trưng bày, bạn thử lại sau ít phút nhé")
+                ds = [(pid, "", "ngay", True)]
+                if not (self.b.lich.them(lenh, ds, dang=False)["khe"] or self.b.lich.them(lenh, [(pid, "", "", True)], dang=False, mai=True)["khe"]):
+                    raise TikTokError("hôm nay và ngày mai đều đã đủ 5 video")
+                dong = f"Đang làm video: {self.b.creatok.san_pham(pid)['ten'][:60]}. Xong mình gửi bạn xem, ưng mới đăng."
+            except (TikTokError, LoiBanHang) as e:
+                self.noi(f"Chưa làm được: {e}")
+                return
+            self.noi(dong, reply_markup={"inline_keyboard": [[{"text": "Dừng lệnh này", "callback_data": f"tl:{lenh}"}]]})
 
     def nut_dung(self, lenh: str):
         n = self.b.lich.dung(lambda k: k.get("lenh") == lenh)
@@ -320,7 +335,18 @@ class TroLy:
     # - việc AI được làm. Trả về (kết quả cho AI, dòng ghi kèm cho người dùng)
     def v_tim(self, v: dict, lenh: str):
         ds = self.hang.tim(v.get("moi") is True)
-        return self.hang.bang(), "\n".join(f"{n}. {self.hang.dong(p, True)}" for n, p in enumerate(ds[:5], 1)) or "Chưa thấy hàng nào đủ nhiều lượt mua, lát nữa mình tìm lại nhé"
+        self.anh, self.anh_nut = list(ds[:5]), True
+        return self.hang.bang(), "" if ds else "Chưa thấy hàng nào đủ nhiều lượt mua, lát nữa mình tìm lại nhé"
+
+    def v_anh(self, v: dict, lenh: str):
+        lay = lambda k: x if isinstance(x := v.get(k) or [], list) else [x]  # noqa: E731
+        self.gom_anh([*(self.sp(n)["id"] for n in lay("sp")), *(self.hang.lay(h) for h in lay("h"))])
+        return "đã gửi ảnh", ""
+
+    def gom_anh(self, ds: list):
+        if self.anh_nut:                     # đã chọn được món rồi thì chỉ gửi món đó, không gửi cả danh sách vừa tìm
+            self.anh, self.anh_nut = [], False
+        self.anh += ds
 
     def v_them(self, v: dict, lenh: str):
         h = v.get("h") or []
@@ -338,6 +364,7 @@ class TroLy:
             raise ValueError
         ten = lambda p: self.d["hot"].get(p, {}).get("ten", "sản phẩm")[:45]  # noqa: E731
         co, chua = self.hang.them(ds)
+        self.gom_anh(co)
         so = {x["id"]: n for n, x in enumerate(self.b.creatok.conf["sp"], 1)}
         return (json.dumps({"da_co": [{"sp": so[p], "ten": ten(p)} for p in co], "tiktok_chua_nhan": [ten(p) for p in chua]}, ensure_ascii=False),
                 "\n".join([*(f"Đã thêm vào trang trưng bày: {self.hang.dong(p, True) if p in self.d['hot'] else ten(p)}" for p in co), *(f"TikTok chưa nhận: {ten(p)}" for p in chua)]))
@@ -350,6 +377,7 @@ class TroLy:
                               dang=v.get("dang") is not False, mai=v.get("ngay") == "mai")
         nay = f"{datetime.now(VN):%d/%m}"
         dong = []
+        self.gom_anh([k["pid"] for k in ra["khe"]])
         for k in ra["khe"]:
             t = datetime.fromtimestamp(k["at"], VN)
             dong.append(f"{t:%H:%M}" + ("" if f"{t:%d/%m}" == nay else f" {t:%d/%m}") + f"  {k['ten'][:45]}")

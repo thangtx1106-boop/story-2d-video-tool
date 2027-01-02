@@ -689,6 +689,11 @@ class Bot:
             except youtube_post.YouTubeError as e:
                 self.say(str(e))
             return
+        if act == "lh":
+            if mid:
+                self.strip(mid)
+            threading.Thread(target=self.tro_ly.nut_lam, args=(n,), daemon=True).start()
+            return
         if act == "tl":
             if mid:
                 self.strip(mid)
@@ -966,6 +971,16 @@ class Bot:
                             + "Muốn hình khác thì mở app, mục Video, bấm Vẽ lại ảnh bìa.")
         else:
             self.say(f"Chưa làm được ảnh bìa cho \"{info['title']}\": {why}. Mở app, mục Video để thử lại.")
+
+    def gui_anh(self, anh: bytes, chu: str, reply_markup: dict | None = None) -> bool:
+        """Ảnh sản phẩm kèm chữ và nút, không kêu chuông vì đi sau một tin đã kêu."""
+        try:
+            r = requests.post(f"{TG_API}/bot{self.token}/sendPhoto", files={"photo": ("san-pham.jpg", anh, "image/jpeg")}, timeout=60,
+                              data={"chat_id": self.chat, "caption": chu[:1000], "disable_notification": "true", **({"reply_markup": json.dumps(reply_markup)} if reply_markup else {})}).json()
+        except (requests.RequestException, ValueError) as e:  # không in nội dung lỗi: địa chỉ có chứa token
+            print("Không gửi được ảnh sản phẩm:", type(e).__name__, flush=True)
+            return False
+        return bool(r.get("ok"))
 
     def send_photo(self, path: Path, caption: str):
         try:
