@@ -77,6 +77,16 @@ def ma_tiktok(urls: list) -> str:
     return ""
 
 
+def ma_san_pham(t: dict) -> dict:
+    """Mã sản phẩm TikTok Shop trong link chia sẻ."""
+    try:
+        with tai_link.session() as s:
+            ma = ma_tiktok([lay(s, tim_link(t["link"]), TRANG_MAX)[0]])
+    except (tai_link.LinkError, requests.RequestException) as e:
+        return {"ok": False, "error": str(e) if isinstance(e, tai_link.LinkError) else "không mở được link này"}
+    return {"ok": True, "ma": ma} if ma else {"ok": False, "error": "đây không phải link sản phẩm TikTok Shop"}
+
+
 def the_chia_se(urls: list) -> dict:
     """Tên và ảnh TikTok để sẵn trong link chia sẻ."""
     for u in urls:

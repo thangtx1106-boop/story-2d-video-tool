@@ -13,14 +13,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ban_hang import LoiBanHang
+from tim_hang import TimHang, tang
 from tiktok_post import VN, TikTokError
 
-BUOC = 5                     # số vòng AI được làm việc rồi xem kết quả cho một tin nhắn
+BUOC = 7                     # số vòng AI được làm việc rồi xem kết quả cho một tin nhắn
 GIU_TIN, GIU_SO = 80, 60
 NHO_TIN, NHO_CHU = 40, 9000   # cuộc trò chuyện đưa cho AI: số tin và số chữ nhiều nhất
 DAI = 1500                   # tin dài hơn là kịch bản dán vào, đi thẳng qua mục làm truyện
 DOC = (20, 72)               # đọc số sau khi đăng chừng này giờ
 LUOT = 9                     # gói miễn phí của CreatOK cho 10 lượt đọc một ngày, chừa 1 lượt cho người dùng
+CHUA = 2                     # mỗi ngày chừa lại cho việc tìm hàng
 DU = 4                       # ít video hơn thì chưa kết luận được gì
 LENH = re.compile(r"bán hàng|giỏ|sản phẩm|tiktok|lượt xem|\bview|ai xem|báo cáo|tự đăng|tự làm|đơn hàng|hoa hồng|\b(làm|đăng|quay|tạo|dựng|thêm)\b.{0,25}\b(video|clip|vid)\b|\b(dừng|huỷ|hủy|bỏ|ngưng)\b.{0,25}\b(video|lịch|hết|đăng)\b|^(trợ lý|ai|agent)\b", re.I)
 TT = re.compile(r"https://(?:www\.)?tiktok\.com/@[\w.]+/video/(\d{6,25})")
@@ -37,11 +39,13 @@ Trả về {"viec": [...], "noi": "..."}. Có "viec" thì máy làm xong sẽ đ
 "noi": tiếng Việt thường ngày, xưng "mình", gọi "bạn", chữ trơn không ký hiệu định dạng. Thường 1 đến 3 câu ngắn vì họ không đọc được dài, chỉ dài hơn khi họ xin chi tiết hoặc xin viết gì đó. Danh sách video và giờ đăng thì máy tự ghi kèm, bạn đừng lặp lại. Việc báo lỗi thì nói thật là chưa được.
 Các việc:
 {"ten":"lam_video","ngay":"hom_nay"|"mai","dang":true|false,"video":[{"sp":số,"y":"ý chuyện","gio":"HH:MM"|"ngay"|"","chi_dinh":true nếu chính chủ kênh nêu sản phẩm này}]}: làm và đăng kèm giỏ. "gio" để trống thì máy chọn giờ đông người xem. "dang" là false khi chủ kênh muốn xem trước. Đủ đúng số video được yêu cầu, mỗi video một sản phẩm khác nhau.
+{"ten":"tim_hang","moi":true|false}: tìm hàng đang NHIỀU NGƯỜI MUA ở Việt Nam, trả về danh sách h1, h2... "moi" là true khi chủ kênh bảo tìm lại. Máy tự ghi danh sách cho chủ kênh xem.
+{"ten":"them_hang","h":["h1"],"link":"link sản phẩm TikTok Shop chủ kênh gửi, nếu có"}: thêm vào trang trưng bày của kênh. Xong mới có số sản phẩm để lam_video, nên gọi lam_video ở vòng sau.
 {"ten":"dung","ma":[số]|"het"}: dừng hoặc bỏ hẹn video trong mục "Đang có".
 {"ten":"xem_loi","ma":số}: đọc toàn bộ lời của một video trong mục "Đang có", để trả lời hoặc góp ý.
 {"ten":"sua","ma":số,"phan":"loi"|"hinh","yeu_cau":"điều cần sửa, ghi rõ"}: sửa lời rồi dựng lại, hoặc chỉ sửa hình và giữ giọng. Chỉ làm được với video đã dựng xong mà chưa đăng.
 {"ten":"dang","ma":số,"gio":"ngay"|"HH:MM","ngay":"hom_nay"|"mai"}: đăng kèm giỏ ngay, hoặc đổi giờ đăng. Chỉ dùng khi chủ kênh bảo đăng hoặc đổi giờ.
-{"ten":"lich","so":1-5,"gio":["HH:MM"],"tu_lam":true|false,"tu_dang":true|false}: chế độ tự chạy MỖI NGÀY, chỉ dùng khi chủ kênh nói mỗi ngày, hằng ngày, tự động luôn. Chỉ ghi phần cần đổi.
+{"ten":"lich","so":1-5,"gio":["HH:MM"],"tu_lam":true|false,"tu_dang":true|false,"tu_tim":true|false}: chế độ tự chạy MỖI NGÀY, chỉ dùng khi chủ kênh nói mỗi ngày, hằng ngày, tự động luôn. Chỉ ghi phần cần đổi. "tu_tim": mỗi sáng tự tìm và thêm hàng nhiều người mua, mặc định bật.
 {"ten":"danh_sach","them":[số],"bo":[số],"tat_ca":true|false}: sản phẩm dùng cho chế độ mỗi ngày.
 {"ten":"mo_ta","sp":số,"tin":"..."}: lưu mô tả sản phẩm chủ kênh vừa đưa.
 {"ten":"nho","them":"điều cần nhớ lâu dài, một câu","quen":[số]}: khi chủ kênh nói sở thích, điều cấm, cái nào bán được, hoặc điều về họ và kênh mà sau này cần biết. Tự nhớ, không cần họ bảo.
@@ -49,7 +53,8 @@ Các việc:
 {"ten":"phan_tich"}: xem ngay vì sao video ít người xem và rút kinh nghiệm.
 {"ten":"lam_truyen","y":"ý tưởng hoặc chủ đề","viet":true|false}: làm video KỂ CHUYỆN, không bán hàng. Máy hiện thẻ để chủ kênh chọn kiểu hình, giọng rồi bấm. "viet" là true khi họ bảo viết kịch bản luôn. Tin chỉ gồm một chủ đề hoặc một ý chuyện (ví dụ "công sở", "anh shipper giao nhầm nhà người yêu cũ") thì dùng việc này.
 Việc ngoài danh sách (đổi giọng, nhạc, logo, nối tài khoản, sao lưu) thì bạn chưa tự làm được: chỉ họ mở app bằng lệnh /app, hoặc các lệnh /logo, /youtube, /tiktok, /facebook, /saoluu. /huy dừng mọi video đang làm.
-Cách chọn sản phẩm khi chủ kênh không nói rõ: dựa vào điều đã nhớ và kinh nghiệm rút ra, hợp để kể chuyện đời thường hài, khác loại nhau, lâu chưa làm, hoa hồng khá, còn hàng. Tránh hàng tuyên bố chữa bệnh.
+Chủ kênh muốn bán hàng có NHIỀU LƯỢT MUA. Khi họ bảo làm video mà không nêu sản phẩm, và trong ngày chưa tìm hàng: tim_hang, rồi them_hang cái vừa nhiều người mua vừa dễ kể chuyện, rồi lam_video. Nói số đã bán thật khi giới thiệu, không có số mức tăng thì đừng đoán. Họ chỉ hỏi "hàng nào đang hot" thì tim_hang rồi nói ý kiến, chưa thêm.
+Cách chọn sản phẩm khi chủ kênh không nói rõ: ưu tiên nhiều lượt mua, rồi dựa vào điều đã nhớ và kinh nghiệm rút ra, hợp để kể chuyện đời thường hài, khác loại nhau, lâu chưa làm, hoa hồng khá, còn hàng. Tránh hàng tuyên bố chữa bệnh.
 "y" là tình huống hài đời thường một câu, dưới 200 ký tự, không nêu công dụng mà shop chưa nói.
 Ví dụ, chủ kênh nhắn "tối nay làm 2 video":
 Vòng 1, trả về {"viec":[{"ten":"lam_video","ngay":"hom_nay","dang":true,"video":[{"sp":4,"y":"Anh chồng lén cắm nhờ sạc của vợ, sáng ra cả hai máy đều tắt nguồn","gio":""},{"sp":11,"y":"Chàng trai ngủ gục trên xe buýt, tựa nhầm vai bác tài","gio":""}]}],"noi":""}
@@ -57,6 +62,8 @@ Vòng 2, đã có kết quả nên trả về {"viec":[],"noi":"Mình chọn hai
 Ví dụ, chủ kênh nhắn "làm mãi chả ai xem, chán": {"viec":[],"noi":"Kênh mới ai cũng qua đoạn này, chán là phải. Mấy bài mở bằng chuyện đời thường của bạn vẫn hơn hẳn bài giới thiệu hàng đấy. Muốn mình xem kỹ số để tìm lý do không?"} (chỉ nói vậy khi số liệu đúng là thế)"""
 CHON = CHUNG + """
 Chọn MỘT sản phẩm cho video sắp làm và nghĩ một tình huống hài đời thường cho nó. Dựa vào điều đã nhớ, kinh nghiệm rút ra, khác loại với mấy video gần nhất, hoa hồng khá. Trả về {"sp": số, "y": "một câu dưới 200 ký tự, không nêu công dụng mà shop chưa nói"}."""
+HANG = CHUNG + """
+Chọn sản phẩm để thêm vào trang trưng bày rồi làm video. Ưu tiên nhiều lượt mua và đang tăng, rồi mới tới hoa hồng; phải dễ kể thành chuyện đời thường hài, khác loại nhau, không trái điều đã nhớ. Bỏ: thuốc, thực phẩm chức năng, hàng tuyên bố chữa bệnh hoặc làm đẹp thần kỳ, đồ người lớn, rượu, thuốc lá, hàng có dấu hiệu nhái. Không có cái nào hợp thì để rỗng. Trả về {"h": ["h1"]}."""
 PHAN_TICH = CHUNG + """
 Bạn nhận số liệu từng video đã đăng (lượt xem, tim, bình luận, chia sẻ, lưu), câu mở đầu, lời, giờ đăng, và kinh nghiệm cũ. Tìm vì sao có cái ít người xem, và đổi gì ở các video sau.
 Chỉ có những con số này, KHÔNG có thời gian xem hay tỉ lệ giữ chân, nên mọi lý do là phỏng đoán: so video cao với video thấp, nói dựa vào điểm khác nhau cụ thể. Video mới đăng dưới 3 ngày có thể còn tăng. Ít hơn 4 video thì nói rõ là chưa đủ để kết luận.
@@ -79,6 +86,11 @@ def tra_loi(t: dict) -> dict:
 def chon(t: dict) -> dict:
     r = _hoi(CHON, t["boi_canh"], .9)
     return {"ok": True, "sp": r.get("sp"), "y": " ".join(str(r.get("y") or "").split())[:200]}
+
+
+def chon_hang(t: dict) -> dict:
+    r = _hoi(HANG + f" Nhiều nhất {int(t['n'])} cái.", t["boi_canh"], .4)
+    return {"ok": True, "h": [str(h) for h in r.get("h") or []][:int(t["n"])]}
 
 
 def phan_tich(t: dict) -> dict:
@@ -108,7 +120,8 @@ class TroLy:
         self.toi = {}                       # mã tin nhắn của AI: nội dung, để biết người dùng đang trả lời tin nào
         self.cho = []                       # tin chưa trả lời; nhắn liền mấy tin thì trả lời chung một lần
         self.luc = 0.0
-        self.VIEC = {"lam_video": self.v_lam, "dung": self.v_dung, "lich": self.v_lich, "danh_sach": self.v_ds, "mo_ta": self.v_mo_ta, "nho": self.v_nho, "xem_loi": self.v_xem_loi, "sua": self.v_sua, "dang": self.v_dang, "lam_truyen": self.v_truyen, "theo_doi": self.v_theo, "phan_tich": self.v_pt}
+        self.hang = TimHang(self)
+        self.VIEC = {"tim_hang": self.v_tim, "them_hang": self.v_them, "lam_video": self.v_lam, "dung": self.v_dung, "lich": self.v_lich, "danh_sach": self.v_ds, "mo_ta": self.v_mo_ta, "nho": self.v_nho, "xem_loi": self.v_xem_loi, "sua": self.v_sua, "dang": self.v_dang, "lam_truyen": self.v_truyen, "theo_doi": self.v_theo, "phan_tich": self.v_pt}
 
     def luu(self):
         with self.khoa:
@@ -159,7 +172,7 @@ class TroLy:
     def dap(self, tin: list):
         text = "\n".join((f"(trả lời tin: \"{dap}\") " if dap else "") + t for t, dap, _ in tin)
         self.goc = "\n".join(t for t, _, _ in tin)
-        kem, ket, noi, lenh = [], [], "", f"l{int(time.time() * 1000)}"
+        kem, ket, noi, bang, lenh = [], [], "", "", f"l{int(time.time() * 1000)}"
         for _ in range(BUOC):
             r = self.b.run_task({"task": "tro_ly", "boi_canh": self.boi_canh(text, ket)})
             if not r.get("ok"):
@@ -181,8 +194,13 @@ class TroLy:
                     print("AI bán hàng đưa việc sai:", v.get("ten"), type(e).__name__, flush=True)
                     ra = ("CHƯA ĐƯỢC: việc ghi sai mẫu", "")
                 ket.append({"viec": v, "ket_qua": ra[0]})
-                if ra[1]:
+                if v["ten"] == "them_hang":
+                    bang = ""               # đã chọn xong, không cần kể cả danh sách
+                if v["ten"] == "tim_hang":
+                    bang = ra[1]
+                elif ra[1]:
                     kem.append(ra[1].rstrip("."))
+        kem += [bang] if bang and not any(k["viec"]["ten"] == "lam_video" for k in ket) else []
         self.luc = time.time()
         co = any(k.get("lenh") == lenh and k["buoc"] not in ("xong", "xem", "loi") for k in list(self.b.lich.d["khe"].values()))
         nut = {"reply_markup": {"inline_keyboard": [[{"text": "Dừng lệnh này", "callback_data": f"tl:{lenh}"}]]}} if co else {}
@@ -208,9 +226,9 @@ class TroLy:
             if chi is not None and x["id"] not in chi:
                 continue
             s = ck.conf.get("so_sp", {}).get(x["id"]) or {}
-            lam = cu.get(x["id"], 0)
+            lam, tg = cu.get(x["id"], 0), tang(s.get("moc") or [], s.get("ban", 0), gio)
             ra.append(f"{n}. {x['ten'][:90]}" + "".join(f" | {v}" for v in (
-                x["gia"] and f"giá {x['gia']} {x['tien']}", s.get("hh") and f"hoa hồng {s['hh'] / 100:g}%", s.get("ban") and f"đã bán {s['ban']}", "HẾT HÀNG" if s.get("con") is False else "",
+                x["gia"] and f"giá {x['gia']} {x['tien']}", s.get("hh") and f"hoa hồng {s['hh'] / 100:g}%", s.get("ban") and f"đã bán {s['ban']}", tg and f"mỗi ngày {tg} đơn", "HẾT HÀNG" if s.get("con") is False else "",
                 f"đã làm {int((gio - lam) / 86400)} ngày trước" if lam else "chưa làm", "có mô tả" if ll.get(x["id"], {}).get("tin") else "", "trong danh sách mỗi ngày" if x["id"] in ll else "") if v))
         return "\n".join(ra) or "(trống)"
 
@@ -237,6 +255,7 @@ class TroLy:
             f"Chế độ mỗi ngày: tự làm {'BẬT' if l.d['lam'] else 'TẮT'}, tự đăng {'BẬT' if l.d['dang'] else 'TẮT'}, giờ {', '.join(l.d['gio'])}.",
             "Đang có (lam, viet, video: đang làm; gui: đã hẹn đăng; xem: chờ chủ kênh xem):\n" + ("\n".join(khe) or "(không có)"),
             self.kinh_nghiem(), "Video đã đăng:\n" + self.dong_so(), "Sản phẩm trong gian hàng:\n" + self.dong_sp(),
+            *([f"Hàng nhiều người mua, tìm lúc {datetime.fromtimestamp(self.d['hot_luc'], VN):%H:%M %d/%m}:\n" + self.hang.bang()] if self.d["hot_ds"] and time.time() - self.d["hot_luc"] < 2 * 86400 else ["Hôm nay chưa tìm hàng nhiều người mua."]),
             "Máy đang làm: " + self.may(),
             "Cuộc trò chuyện tới giờ (\"chủ\" là chủ kênh, \"bạn\" là bạn):\n" + self.tro_chuyen(),
             f"Tin mới của chủ kênh: {text}",
@@ -272,6 +291,30 @@ class TroLy:
         return list(enumerate([k for k in khe if not k.get("bo") and (k["buoc"] not in ("xong", "loi") or k["at"] > gan)], 1))
 
     # - việc AI được làm. Trả về (kết quả cho AI, dòng ghi kèm cho người dùng)
+    def v_tim(self, v: dict, lenh: str):
+        ds = self.hang.tim(v.get("moi") is True)
+        return self.hang.bang(), "\n".join(f"{n}. {self.hang.dong(p, True)}" for n, p in enumerate(ds[:5], 1)) or "Chưa thấy hàng nào đủ nhiều lượt mua, lát nữa mình tìm lại nhé"
+
+    def v_them(self, v: dict, lenh: str):
+        h = v.get("h") or []
+        ds = [self.hang.lay(x) for x in (h if isinstance(h, list) else [h])]
+        if link := str(v.get("link") or "").strip():
+            r = self.b.run_task({"task": "ma_sp", "link": link[:2000]})
+            if not r.get("ok"):
+                raise TikTokError(str(r.get("error") or "link này chưa đọc được")[:200])
+            x = self.b.creatok.xem_hang(r["ma"])
+            if not x:
+                raise TikTokError("sản phẩm này không nhận tiếp thị liên kết")
+            self.hang.ghi(r["ma"], x)
+            ds.append(r["ma"])
+        if not ds:
+            raise ValueError
+        ten = lambda p: self.d["hot"].get(p, {}).get("ten", "sản phẩm")[:45]  # noqa: E731
+        co, chua = self.hang.them(ds)
+        so = {x["id"]: n for n, x in enumerate(self.b.creatok.conf["sp"], 1)}
+        return (json.dumps({"da_co": [{"sp": so[p], "ten": ten(p)} for p in co], "tiktok_chua_nhan": [ten(p) for p in chua]}, ensure_ascii=False),
+                "\n".join([*(f"Đã thêm vào trang trưng bày: {self.hang.dong(p, True) if p in self.d['hot'] else ten(p)}" for p in co), *(f"TikTok chưa nhận: {ten(p)}" for p in chua)]))
+
     def v_lam(self, v: dict, lenh: str):
         ds = [x for x in v.get("video") or [] if isinstance(x, dict)][:5]
         if not ds:
@@ -326,10 +369,13 @@ class TroLy:
             l.lam({"action": "gio", "gio": gio})
         if v.get("tu_lam") is True and not l.d["sp"]:       # chưa chọn gì thì dùng cả gian hàng
             l.lam({"action": "chon", "ds": [x["id"] for x in self.b.creatok.conf["sp"]]})
+        if isinstance(v.get("tu_tim"), bool):
+            self.d["tu_tim"] = v["tu_tim"]
+            self.luu()
         for ten, k in (("tu_lam", "lam"), ("tu_dang", "dang")):
             if isinstance(v.get(ten), bool):
                 l.lam({"action": "bat", "k": k, "bat": v[ten]})
-        d = f"Mỗi ngày {len(l.d['gio'])} video lúc {', '.join(l.d['gio'])}. Tự làm: {'bật' if l.d['lam'] else 'tắt'}. Tự đăng: {'bật' if l.d['dang'] else 'tắt'}"
+        d = f"Mỗi ngày {len(l.d['gio'])} video lúc {', '.join(l.d['gio'])}. Tự làm: {'bật' if l.d['lam'] else 'tắt'}. Tự đăng: {'bật' if l.d['dang'] else 'tắt'}. Tự tìm hàng: {'bật' if self.d['tu_tim'] else 'tắt'}"
         return d, d
 
     def v_ds(self, v: dict, lenh: str):
@@ -404,6 +450,7 @@ class TroLy:
     def nhip(self):
         self.ghi_bai()
         moi = self.doc_so()
+        self.hang.nhip()
         nay = datetime.now(VN)
         # mỗi ngày phân tích một lần, buổi sáng, khi có số mới
         if moi:
@@ -424,31 +471,49 @@ class TroLy:
                                      "loi": " ".join(x.get("text", "") for x in s.get("shots") or [])[:700], "thu": self.d["thu"], "do": []}
                 self.luu()
 
+    def xin_luot(self, chua: int = 0) -> bool:
+        """Xin một lượt tra cứu trong hạn mức miễn phí mỗi ngày. chua: số lượt phải còn lại cho việc khác."""
+        hom = datetime.now(timezone.utc).strftime("%Y-%m-%d")      # CreatOK tính lượt theo ngày UTC
+        with self.khoa:
+            if self.d["luot"][0] != hom:
+                self.d["luot"] = [hom, 0]
+            if self.d["luot"][1] >= LUOT - chua:
+                return False
+            self.d["luot"][1] += 1
+            return True
+
+    def dong_bo_luot(self, r):
+        """CreatOK trả kèm số lượt đã dùng, tính cả lượt dùng ở nơi khác."""
+        dung = (r.get("allowance") or {}).get("used") if isinstance(r, dict) else None
+        if isinstance(dung, int):
+            self.d["luot"][1] = max(self.d["luot"][1], dung)
+
+    def het_luot(self, e):
+        if getattr(e, "loai", "") in ("goi", "auth", "rate_limit"):
+            self.d["luot"][1] = LUOT
+
     def doc_so(self, ngay: bool = False) -> int:
         """Đọc lượt xem các video tới hạn. ngay: người dùng hỏi, đọc cả video chưa tới hạn. Trả về số video đọc được."""
         ck, gio, moi = self.b.creatok, time.time(), 0
         if not ck.connected:
             return 0
-        hom = datetime.fromtimestamp(gio, timezone.utc).strftime("%Y-%m-%d")      # CreatOK tính lượt theo ngày UTC
         for x in sorted(self.d["so"].values(), key=lambda x: -x["luc"]):
             tuoi, da = (gio - x["luc"]) / 3600, len([s for s in x["do"] if not s.get("hoi")])
             han = da < len(DOC) and tuoi >= DOC[da] and tuoi < 24 * 14
             if not (han or ngay and tuoi < 24 * 14 and (not x["do"] or gio - x["do"][-1]["luc"] > 3 * 3600)) or gio - x.get("hong", 0) < 6 * 3600:
                 continue
-            if self.d["luot"][0] != hom:
-                self.d["luot"] = [hom, 0]
-            if self.d["luot"][1] >= LUOT:
+            if not self.xin_luot(0 if ngay or self.d["hot_luc"] > gio - 20 * 3600 else CHUA):
                 break
-            self.d["luot"][1] += 1
             try:
                 r = ck.goi("research", "video", "get", x["url"], timeout=60)
             except TikTokError as e:
                 x["hong"] = gio
                 print("Chưa đọc được lượt xem:", str(e)[:150], flush=True)
                 if getattr(e, "loai", "") in ("goi", "auth", "rate_limit"):
-                    self.d["luot"][1] = LUOT
+                    self.het_luot(e)
                     break
                 continue
+            self.dong_bo_luot(r)
             xem = tim_so(r, "play_count")
             if xem is None:
                 x["hong"] = gio
