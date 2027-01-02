@@ -10,7 +10,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from creatok import CreatOKLoi
+from creatok import CreatOKLoi, do_uong_bo
 
 MUA_IT = 1000                # bán ít hơn thì không coi là hàng nhiều người mua
 MOI = 12 * 3600              # danh sách vừa tìm còn dùng lại chừng này
@@ -63,6 +63,7 @@ class TimHang:
         self.d = tl.d
         for k, v in (("hot", {}), ("hot_ds", []), ("hot_luc", 0), ("them_ngay", ["", 0]), ("tu_tim", True), ("tu_tim_ngay", "")):
             self.d.setdefault(k, v)
+        self.d["hot_ds"] = [p for p in self.d["hot_ds"] if p in self.d["hot"] and self.dung_duoc(self.d["hot"][p])]
 
     def diem(self, x: dict) -> float:
         """Nhiều lượt mua đứng đầu: đơn gần đây rồi tới tổng đã bán. Hoa hồng chỉ cộng thêm chút ít."""
@@ -70,7 +71,7 @@ class TimHang:
         return 1.5 * math.log10(gan + 1) + math.log10(x["ban"] + 1) + .3 * math.log10(x["tien_hh"] + 1)
 
     def dung_duoc(self, x: dict) -> bool:
-        return x["ban"] >= MUA_IT and x["hh"] > 0 and x.get("con") is not False
+        return x["ban"] >= MUA_IT and x["hh"] > 0 and x.get("con") is not False and not do_uong_bo(x["ten"])
 
     def ghi(self, pid: str, x: dict, **them):
         cu = self.d["hot"].get(pid, {})

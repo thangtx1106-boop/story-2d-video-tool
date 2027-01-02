@@ -17,6 +17,7 @@ import requests
 
 import gemini
 from ban_hang import LoiBanHang
+from creatok import do_uong_bo
 from tim_hang import TimHang, tang
 from tiktok_post import VN, TikTokError
 
@@ -273,7 +274,7 @@ class TroLy:
             s = ck.conf.get("so_sp", {}).get(x["id"]) or {}
             lam, tg = cu.get(x["id"], 0), tang(s.get("moc") or [], s.get("ban", 0), gio)
             ra.append(f"{n}. {x['ten'][:90]}" + "".join(f" | {v}" for v in (
-                x["gia"] and f"giá {x['gia']} {x['tien']}", s.get("hh") and f"hoa hồng {s['hh'] / 100:g}%", s.get("ban") and f"đã bán {s['ban']}", tg and f"mỗi ngày {tg} đơn", "HẾT HÀNG" if s.get("con") is False else "",
+                x["gia"] and f"giá {x['gia']} {x['tien']}", s.get("hh") and f"hoa hồng {s['hh'] / 100:g}%", s.get("ban") and f"đã bán {s['ban']}", tg and f"mỗi ngày {tg} đơn", "THỰC PHẨM CHỨC NĂNG HOẶC THUỐC, chỉ làm khi chủ kênh nêu đích danh" if do_uong_bo(x["ten"]) else "", "HẾT HÀNG" if s.get("con") is False else "",
                 f"đã làm {int((gio - lam) / 86400)} ngày trước" if lam else "chưa làm", "có mô tả" if ll.get(x["id"], {}).get("tin") else "", "trong danh sách mỗi ngày" if x["id"] in ll else "") if v))
         return "\n".join(ra) or "(trống)"
 
@@ -377,6 +378,8 @@ class TroLy:
         ds = [x for x in v.get("video") or [] if isinstance(x, dict)][:5]
         if not ds:
             raise ValueError
+        if bo := [x for x in ds if x.get("chi_dinh") is not True and do_uong_bo(self.sp(x.get("sp"))["ten"])]:
+            raise TikTokError(f"{self.sp(bo[0]['sp'])['ten'][:45]} là thực phẩm chức năng hoặc thuốc, chỉ làm khi chủ kênh nêu đích danh. Chọn món khác")
         ra = self.b.lich.them(lenh, [(self.sp(x.get("sp"))["id"], " ".join(str(x.get("y") or "").split())[:200], str(x.get("gio") or ""), x.get("chi_dinh") is True) for x in ds],
                               dang=v.get("dang") is not False, mai=v.get("ngay") == "mai")
         nay = f"{datetime.now(VN):%d/%m}"
