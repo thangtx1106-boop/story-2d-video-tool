@@ -20,7 +20,7 @@ Ba dòng, tiếng Việt đời thường, đúng chính tả, không emoji:
 - "nho": 3 đến 5 chữ, tối đa 22 ký tự, việc ai cũng làm hoặc hoàn cảnh của người trong chuyện, thường kết bằng "mà".
 - "lon": 2 đến 4 chữ, tối đa 15 ký tự, cú ngược đời xảy ra ngay sau dòng nhỏ. Đọc liền hai dòng phải thành MỘT câu trọn nghĩa. Kết bằng ? hoặc !
 - "nhan": 5 đến 9 chữ, tối đa 36 ký tự, câu úp mở về nguyên nhân hoặc câu nói vui trong chuyện. KHÔNG nói ra đáp án, KHÔNG nhắc tên sản phẩm.
-Chỉ dùng chuyện có trong lời đọc. Không hứa công dụng, không thêm con số, không doạ bệnh, không chê cơ thể người xem.
+Chỉ dùng chuyện có trong lời đọc. Không hứa công dụng, không thêm con số, không doạ bệnh, không chê cơ thể người xem. Tránh chữ thô hoặc hiểu được sang nghĩa tục ("nhét", "lỗ", "sướng"...).
 Ví dụ về nhịp, đừng chép lại: "Mới lau nhà xong mà" / "CHÂN VẪN DÍNH?" / "thủ phạm nằm ngay trong xô nước".
 Trả về JSON: {"nho": "...", "lon": "...", "nhan": "..."}"""
 
@@ -48,6 +48,8 @@ def viet(hoi, t: dict, dong: list, hien) -> dict | None:
         so = set(re.findall(r"\d+", " ".join(str(q.get(k) or "") for k in DO_DAI))) - set(re.findall(r"\d+", loi))
         if so:
             che.append("có con số không nằm trong lời: " + ", ".join(sorted(so)))
+        if any(D.tho(q.get(k)) for k in DO_DAI):
+            che.append("có chữ thô hoặc hiểu được sang nghĩa tục")
         if not che:
             return sach(q)
         nhac = f"\nBản trước: {json.dumps(q, ensure_ascii=False)}\nBị chê: {'; '.join(che)}. Viết lại."

@@ -588,6 +588,28 @@ def tach_hong(al) -> bool:
     return b.sum() < .6 * bao and st[1:, 4].max() < .75 * b.sum()
 
 
+def nhieu_mon(al) -> bool:
+    """Ảnh chụp một đống món giống nhau: mô hình chỉ giữ được vài món dính nhau thành chuỗi lồi lõm, lên hình không ai nhận ra là gì."""
+    import cv2
+    import numpy as np
+
+    b = (al > 128).astype(np.uint8)
+    x, y, w, h = cv2.boundingRect(b)
+    if min(w, h) < 20:
+        return False
+    k = 500 / max(w, h)
+    b = cv2.copyMakeBorder(cv2.resize(b[y:y + h, x:x + w], None, fx=k, fy=k, interpolation=cv2.INTER_NEAREST), 20, 20, 20, 20, cv2.BORDER_CONSTANT)
+    bao = cv2.convexHull(cv2.findNonZero(b))
+    dac = b.sum() / max(1, cv2.contourArea(bao))
+    bung = np.pi * cv2.distanceTransform(b, cv2.DIST_L2, 5).max() ** 2 / b.sum()   # phần thân lớn nhất: một món thì to, một chuỗi món thì nhỏ
+    gai = sum(cv2.arcLength(c, True) for c in cv2.findContours(b, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]) / cv2.arcLength(bao, True)
+    kin = cv2.morphologyEx(b, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    c = max(cv2.findContours(kin, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2], key=cv2.contourArea)
+    lom = cv2.convexityDefects(c, cv2.convexHull(c, returnPoints=False))
+    sau = int((lom.reshape(-1, 4)[:, 3] > 30 * 256).sum()) if lom is not None else 0
+    return .52 < dac < .8 and bung < .32 and (gai > 1.85 and sau >= 4 or gai > 1.7 and sau >= 5 or gai > 2.4)
+
+
 def tach_trang(im):
     """Hàng trắng trên nền trắng: tô loang nền từ mép ảnh vào, dừng ở viền và bóng mờ của sản phẩm. None nếu viền không kín."""
     import cv2
@@ -710,6 +732,9 @@ def tach_nen(vao: str, ra: str) -> bool:
         a, b = st[k, 1], st[k, 1] + st[k, 3]
         return min(b, y1) - max(a, y0) > .6 * min(b - a, y1 - y0) and abs(b - y1) < .25 * (y1 - y0)
     giu = np.isin(lab, [k for k in range(1, n) if k == chinh or st[k, 4] > .5 * to and canh_nhau(k)])
+    if sum(st[k, 4] > .35 * to and not giu[lab == k].any() for k in range(1, n)) >= 3:   # ba món cùng cỡ trở lên bị bỏ lại: ảnh bày nhiều món, chọn một món cụt thì sai
+        print("Ảnh có nhiều món, dùng nguyên tấm ảnh", flush=True)
+        return False
     giu &= ~hinh_tron_dinh((lab == chinh).astype(np.uint8))
     al = np.where(giu, al, 0).astype(np.uint8)
     vien, _ = cv2.findContours((al > 60).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2:]
@@ -729,6 +754,9 @@ def tach_nen(vao: str, ra: str) -> bool:
     cut = cut_day(a[..., :3], al)
     if cut:
         al[cut + 1:] = 0
+    if nhieu_mon(al):
+        print("Ảnh có nhiều món dính nhau, dùng nguyên tấm ảnh", flush=True)
+        return False
     phan = (al > 128).mean()
     ys, xs = np.where(al > 20)
     if not .02 < phan < .97 or xs.max() - xs.min() < 60 or ys.max() - ys.min() < 60:
@@ -1049,6 +1077,7 @@ def lam(viec: dict, goi: str = "") -> dict:
             else:
                 moi_noi = not (viec.get("giu_canh") and hop)
                 kich = K.len_canh({**viec, "noi_cu": noi_cu}, doan, words, _ask) if moi_noi else cu["kich"]
+            K.bo_chu_tho(kich["canh"])
             kich["net"] = K.net_ve(viec, None if moi_noi else cu["kich"].get("net", ""))
             moi = DV.phan_vai(kich["vai"], K.vai_chinh(kich["vai"]), gan)
             canh, ve = kich["canh"], ve_them({k: v["mo_ta"] for k, v in kich["vai"].items() if v["loai"] == "ve"}, Path(local_run.ASSETS, "ban_hang_vat"))
