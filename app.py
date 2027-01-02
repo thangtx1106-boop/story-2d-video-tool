@@ -247,6 +247,10 @@ def llm_json(system: str, user: str, api_key: str, base_url: str, model: str, te
     Tắt chế độ suy nghĩ của DeepSeek (mặc định bật, chậm hơn nhiều). Lỗi hoặc rỗng thì nghỉ rồi thử lại, lần lượt đổi
     sang model cùng loại. Bị đứt giữa chừng thì giữ phần đã viết và bảo AI viết tiếp. Nơi bán key không nhận tuỳ chọn riêng (lỗi 4xx) thì bỏ các tuỳ chọn đó.
     """
+    import gemini
+
+    if (got := gemini.hoi(system, user, nghi_ky=think)) is not None:   # Gemini là AI chính; hết lượt hoặc lỗi thì đi tiếp bằng DeepSeek
+        return got
     import openai
 
     client = openai.OpenAI(api_key=api_key, base_url=base_url or None, timeout=90, max_retries=0)

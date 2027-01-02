@@ -179,6 +179,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:12px 0}
     <div id="sales"></div>
     <details class="card" id="sales-cat" hidden><summary style="padding:14px;margin:-14px;color:var(--txt);font-size:16px;font-weight:600"></summary>
       <p class="hint">Các sản phẩm đã có video. Muốn sửa hình hoặc làm video khác thì bấm Lấy lại.</p><div id="sales-xong"></div></details>
+    <div id="gemini"></div>
     <div id="saydi"></div>
     <div id="ttb"></div>
   </section>
@@ -564,6 +565,21 @@ function manyUI(x,t,go,more,done){   // một sản phẩm, nhiều chuyện
   draw();return box;
 }
 // khoá SaydiVoice: giọng Adam Hot Tiktok có biểu cảm cho video bán hàng
+let GKEY="";
+function geminiCard(r){
+  const p=x=>h("p",{class:"hint"},x),gio=t=>new Date(t*1000).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"});
+  if(r.on)return h("div",{class:"card"},h("div",{class:"top"},h("h2",{},"AI viết chính"),
+      h("button",{type:"button",class:"link",onclick:async()=>{if(await ask("Bỏ khoá Gemini? Sau đó DeepSeek viết mọi thứ như trước."))act("api/gemini",{action:"disconnect"},()=>toast("Đã bỏ khoá."))}},"Bỏ khoá")),
+    seg([["gemini","Gemini"],["deepseek","DeepSeek"]],r.chinh,v=>act("api/gemini",{action:"chon",ai:v},()=>toast(v==="gemini"?"Từ giờ Gemini viết.":"Từ giờ DeepSeek viết.")),"g2"),
+    r.chinh==="gemini"?p(`Hôm nay Gemini viết ${r.duoc} lượt, DeepSeek viết thay ${r.thay} lượt.`):p("DeepSeek viết mọi thứ. Muốn so sánh thì viết cùng một sản phẩm bằng từng AI."),
+    r.chinh==="gemini"&&r.loi&&p(r.loi+(r.nghi?`, DeepSeek viết thay tới ${gio(r.nghi)}.`:", DeepSeek đã viết thay.")));
+  const key=h("input",{type:"password","aria-label":"Khoá Gemini",placeholder:"Dán khoá vào đây",autocomplete:"off",oninput:e=>GKEY=e.target.value});key.value=GKEY;
+  return h("div",{class:"card"},fold("gemini","Cho Gemini viết thay DeepSeek",h("div",{},
+    p("Dán khoá Gemini vào ô dưới. Khoá chỉ lưu trên máy chủ của bạn. Gemini hết lượt thì DeepSeek tự viết thay."),
+    h("div",{class:"g act",style:"grid-template-columns:1fr auto"},h("button",{type:"button",class:"sec",onclick:()=>outside(r.keys)},"Mở trang lấy khoá"),h("button",{type:"button",onclick:()=>copy(r.keys)},"Chép link")),
+    h("span",{class:"lb"},"Khoá Gemini"),key,
+    h("button",{type:"button",class:"pri act",style:"margin-top:10px",onclick:()=>GKEY.trim()?act("api/gemini",{action:"connect",key:GKEY},()=>{GKEY="";toast("Đã lưu khoá, từ giờ Gemini viết.")}):toast("Bạn dán khoá vào ô trước nhé.")},"Lưu khoá"))));
+}
 let SKEY="";
 function saydiCard(r){
   const p=x=>h("p",{class:"hint"},x);
@@ -1037,7 +1053,7 @@ function draw(){
 const TABS={sale(){
   if(!saleSeen){saleSeen=true;$("h-new").open=!S.ban.some(x=>!x.cat)}
   const {sp:_,...ck}=S.creatok;list($("ck"),[["ck",{...ck,so:S.creatok.sp.length}]],ckCard);list($("lich"),[["lich",{c:ck.on,l:S.lich,n:S.creatok.sp.length}]],lichCard);
-  const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);list($("saydi"),[["saydi",S.saydi]],saydiCard);
+  const tb={...S.tiktok_ban,ban:true};list($("ttb"),[["ttb",tb]],ttCard);list($("gemini"),[["gemini",S.gemini]],geminiCard);list($("saydi"),[["saydi",S.saydi]],saydiCard);
   const xong=S.ban.filter(x=>x.cat);$("sales-cat").hidden=!xong.length;$("sales-cat").firstElementChild.textContent=`Đã làm xong (${xong.length})`;
   list($("sales-xong"),xong.map(x=>[x.id,{id:x.id,ten:x.ten,anh:x.anh}]),saleDone);
   list($("sales"),S.ban.filter(x=>!x.cat).map(x=>[x.id,{...x,mu:S.musics.length,v:S.videos.some(v=>v.id===x.vid),sd:S.saydi.on,tk:(S.videos.find(v=>v.id===x.vid)||{}).tk,gio:(S.videos.find(v=>v.id===x.vid)||{}).gio,ck:[S.creatok.on,S.creatok.sp_luc],tb:[tb.on,tb.channel]}]),saleCard);

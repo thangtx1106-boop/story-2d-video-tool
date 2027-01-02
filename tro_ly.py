@@ -15,6 +15,7 @@ from pathlib import Path
 
 import requests
 
+import gemini
 from ban_hang import LoiBanHang
 from tim_hang import TimHang, tang
 from tiktok_post import VN, TikTokError
@@ -82,6 +83,8 @@ def _hoi(he: str, nguoi: str, nhiet: float = .6) -> dict:
 
 def hoi_nhanh(he: str, nguoi: str, khoa: dict, nhiet: float = .6) -> dict:
     """Hỏi AI ngay trong bot, khỏi mất mấy giây mở tiến trình riêng. Có gì trục trặc thì trả về {} để nơi gọi đi đường cũ, đường đó biết thử lại và đổi model."""
+    if got := gemini.hoi(he, nguoi, khoa, han=20, lan=1, muc="minimal"):
+        return got
     key, url = khoa.get("LLM_API_KEY"), str(khoa.get("LLM_BASE_URL") or "").rstrip("/")
     if not key or not url.startswith("http") or not khoa.get("LLM_MODEL"):
         return {}
@@ -201,7 +204,7 @@ class TroLy:
         kem, ket, noi, lenh = [], [], "", f"l{int(time.time() * 1000)}"
         for _ in range(BUOC):
             bc = self.boi_canh(text, ket)
-            r = hoi_nhanh(TRA_LOI, bc, {**os.environ, **{k: v for k, v in self.b.keys.items() if v}})
+            r = hoi_nhanh(TRA_LOI, bc, {**os.environ, **{k: v for k, v in self.b.keys.items() if v}, **self.b.gemini.env()})
             r = sua_mau(r) if r.get("noi") or r.get("viec") else self.b.run_task({"task": "tro_ly", "boi_canh": bc})
             if not r.get("ok"):
                 if not ket and all(k for _, _, k in tin):
