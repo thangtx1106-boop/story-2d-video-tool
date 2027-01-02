@@ -879,7 +879,7 @@ function lichCard(x){
   const dem=ids.filter(i=>!l.sp[i].luc||Date.now()/1000-l.sp[i].luc>3*86400).length,tich=CK.tich||new Set(ids),doi=CK.tich&&(CK.tich.size!==ids.length||ids.some(i=>!CK.tich.has(i)));
   const luu=h("button",{class:"pri act",style:"width:100%",hidden:!doi,onclick:()=>{const ds=[...CK.tich];LGO("chon",{ds},()=>{CK.tich=null;toast(`Danh sách chờ có ${ds.length} sản phẩm.`)})}},`Lưu ${tich.size} sản phẩm`);
   const all=h("button",{class:"link",style:"padding-left:0",onclick:()=>{CK.tich=new Set(tich.size===S.creatok.sp.length?[]:S.creatok.sp.map(p=>p.id));$("lich")._k=null;draw()}},tich.size===x.n?"Bỏ tích hết":`Tích cả ${x.n} sản phẩm`);
-  return h("div",{class:"card"},h("h2",{},"Máy tự làm mỗi ngày"),
+  return h("div",{class:"card"},h("h2",{},"AI bán hàng"),h("p",{class:"hint"},"Nhắn bot bằng lời thường: \"hôm nay làm 5 video bán hàng\", \"vì sao ít người xem\", \"dừng hết\". AI tự chọn sản phẩm, tự làm, tự đăng kèm giỏ rồi báo lại."),h("b",{},"Chế độ tự chạy mỗi ngày"),
     sw("lam","Tự làm video",`Mỗi ngày ${n} video, mỗi video một sản phẩm trong danh sách chờ.`,`Bật tự làm ${n} video mỗi ngày? Tốn khoảng ${vn(kt)} ký tự Saydi một ngày, khoảng ${vn(kt*30)} một tháng.`),
     sw("dang","Tự đăng kèm giỏ",l.dang?"Video xong là hẹn đăng luôn. Trước giờ đăng bạn vẫn bỏ hẹn được.":"Đang tắt: video xong thì chờ bạn xem rồi tự bấm đăng.","Bật tự đăng? Video sẽ lên kênh công khai đúng giờ mà không chờ bạn xem trước. AI viết lời nên có thể có câu chưa ưng, bạn vẫn bỏ hẹn được trước giờ đăng."),
     h("span",{class:"lb"},"Số video mỗi ngày"),seg([1,2,3,4,5].map(v=>[v,String(v)]),n,v=>LGO("gio",{gio:l.mac_dinh[v]}),"g5"),

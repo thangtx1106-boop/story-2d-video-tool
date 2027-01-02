@@ -30,7 +30,7 @@ on:
         required: false
         default: ""
       thu_ban_hang:
-        description: "Thử mục Bán hàng với AI thật: so (chỉ in lời của vài sản phẩm mẫu) day_du (thêm giọng và chọn hình) link (đọc link sản phẩm và ảnh chụp mô tả) anh (đọc ảnh mô tả thiết kế) hoc|lời của một video (viết theo cách làm của nó) hoặc nghe|link TikTok. Không gửi Telegram"
+        description: "Thử mục Bán hàng với AI thật: so (chỉ in lời của vài sản phẩm mẫu) day_du (thêm giọng và chọn hình) link (đọc link sản phẩm và ảnh chụp mô tả) anh (đọc ảnh mô tả thiết kế) hoc|lời của một video (viết theo cách làm của nó) hoặc nghe|link TikTok, hoặc tro_ly (nhắn thử vài lệnh cho AI bán hàng). Không gửi Telegram"
         required: false
         default: ""
 

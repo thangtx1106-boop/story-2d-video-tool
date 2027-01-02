@@ -22,6 +22,10 @@ BAO_CAO = "22:45"
 GIU_THE = 100                # thẻ máy tự tạo đã xong còn giữ
 GIU_KHE = 14 * 86400
 XONG = ("xong", "xem", "loi")
+LAM = ("lam", "viet", "video")
+TOI_DA = 5                   # số video nhiều nhất một ngày
+LENH_CACH, LENH_SOM = 3600, 45 * 60   # video theo lệnh: cách nhau, và sớm nhất sau lúc ra lệnh
+LENH_TRE = 6 * 3600
 SAYDI = {k: v for k, v in ban_hang.KY_TU.items()}
 
 
@@ -33,7 +37,7 @@ def luc(ngay: datetime, gio: str) -> int:
 class Lich:
     def __init__(self, bot, data: Path, read, write):
         self.b, self.file, self.write = bot, data / "ban_hang_lich.json", write
-        self.d = {"lam": False, "dang": False, "gio": list(GIO[2]), "sp": {}, "khe": {}, "nhac": "", "bao": "", **read(self.file, {})}
+        self.d = {"lam": False, "dang": False, "gio": list(GIO[2]), "sp": {}, "khe": {}, "nhac": "", "bao": "", "cu": {}, "lenh": {}, **read(self.file, {})}
         self.cv = threading.Condition(threading.RLock())
 
     def luu(self):
@@ -49,6 +53,63 @@ class Lich:
                for k in sorted(tat, key=lambda k: -k["at"]) if k["at"] > gio - 2 * 86400][:16]
         return {"lam": d["lam"], "dang": d["dang"], "gio": d["gio"], "so": len(d["gio"]), "sp": {i: {"luc": int(x.get("luc", 0)), "tin": x.get("tin", "")} for i, x in d["sp"].items()},
                 "khe": khe, "saydi": SAYDI["40"], "mac_dinh": {str(k): v for k, v in GIO.items()}}
+
+    def da_lam(self) -> dict:
+        """{mã sản phẩm: lần làm gần nhất}."""
+        return {**{i: x["luc"] for i, x in self.d["sp"].items() if x.get("luc")}, **self.d["cu"]}
+
+    def ghi_mo_ta(self, pid: str, tin: str):
+        with self.cv:
+            self.d["sp"].setdefault(pid, {"luc": 0, "tin": ""})["tin"] = tin.strip()[:ban_hang.TIN_MAX]
+            self.luu()
+
+    def them(self, lenh: str, ds: list, dang: bool = True, mai: bool = False) -> dict:
+        """Xếp video theo lệnh trong chat. ds: [(mã sản phẩm, ý chuyện, giờ xin, chủ kênh chỉ đích danh)]. Giờ trống thì chọn khung đông người xem."""
+        ck, gio, ra = self.b.creatok, time.time(), []
+        if not ck.connected:
+            raise creatok.CreatOKLoi("chưa nối CreatOK. Bạn mở app, mục Bán hàng, bấm Kết nối CreatOK nhé")
+        nay = datetime.fromtimestamp(gio, VN) + timedelta(days=bool(mai))
+        dau = luc(nay, "00:00")
+        with self.cv:
+            co = [k["at"] for k in self.d["khe"].values() if not k.get("bo") and k["buoc"] != "loi"]
+            con = TOI_DA - sum(dau <= t < dau + 86400 for t in co)
+            hop = lambda t: gio + LENH_SOM <= t < dau + 86400 and all(abs(t - c) >= LENH_CACH for c in co)  # noqa: E731
+            dep = [luc(nay, g) for g in [*self.b.tro_ly.d["gio_tot"], *GIO[min(len(ds), 5)], *GIO[5]]]
+            sat = [t for t in range(int(max(gio + LENH_SOM, dau + (6 * 3600 if mai else 0))) // 300 * 300 + 300, dau + 23 * 3600 + 1800, 900)]
+            for pid, y, xin, dich in ds:
+                if len(ra) >= con:
+                    break
+                try:
+                    ung = [luc(nay, datetime.strptime(xin, "%H:%M").strftime("%H:%M"))]
+                except ValueError:
+                    ung = []
+                at = next((t for t in ([*sat] if xin == "ngay" else [*ung, *dep, *sat]) if hop(t)), None)
+                if at is None:
+                    break
+                co.append(at)
+                k = {"at": at, "buoc": "lam", "thu": 0, "lenh": lenh, "dang": dang, "pid": pid, "ten": ck.san_pham(pid)["ten"][:80], "y": y, **({"ngay": True} if xin == "ngay" else {}), **({"dich": True} if dich else {})}
+                self.d["khe"][f"{lenh}-{len(ra)}"] = k
+                ra.append(k)
+            if ra:
+                self.d["lenh"][lenh] = gio
+            self.luu()
+            self.cv.notify_all()
+        return {"khe": sorted(ra, key=lambda k: k["at"]), "bo": len(ds) - len(ra)}
+
+    def dung(self, la) -> int:
+        """Dừng các video đang làm, bỏ hẹn các video chờ đăng. la(khe): có phải cái cần dừng không."""
+        with self.cv:
+            ds, n = [k for k in self.d["khe"].values() if la(k) and k["buoc"] in (*LAM, "gui")], 0
+        for k in ds:
+            if k["buoc"] == "gui":
+                try:
+                    self.b.creatok.cancel(k["vid"])
+                except TikTokError:
+                    continue                      # đang đăng hoặc đã đăng
+            k.update(buoc="loi", loi="bạn đã dừng", bo=True)
+            n += 1
+        self.luu()
+        return n
 
     def lam(self, q: dict):
         """Thao tác từ trang."""
@@ -130,7 +191,12 @@ class Lich:
                             self.d["khe"][ma] = {"at": at, "buoc": "lam", "thu": 0}
                             self.luu()
             dang = [(m, k) for m, k in sorted(self.d["khe"].items()) if k["buoc"] not in XONG]
-        for _, k in dang:
+        viet = any(k["buoc"] == "viet" or k["buoc"] == "lam" and k.get("the") for _, k in dang)
+        for _, k in sorted(dang, key=lambda q: q[1]["at"]):
+            if k["buoc"] == "lam" and not k.get("the"):       # viết lời từng cái một cho máy khỏi hết RAM
+                if viet:
+                    continue
+                viet = True
             cu = json.dumps(k, sort_keys=True)
             try:
                 buoc = {"lam": self.b_lam, "viet": self.b_viet, "video": self.b_video, "gui": self.b_gui}[k["buoc"]]
@@ -142,20 +208,38 @@ class Lich:
                 self.hong(k, f"máy gặp lỗi {type(e).__name__}")
             if json.dumps(k, sort_keys=True) != cu:
                 self.luu()
+        self.tong_ket()
+        if not any(k["buoc"] in LAM for _, k in dang):
+            self.b.creatok.doc_so_sp()
         self.bao_cao(nay)
         self.don()
 
     def hong(self, k: dict, vi: str):
-        """Dừng khe này và nói cho người dùng biết."""
+        """Khe này không làm được: thử sản phẩm khác một lần, vẫn không được thì dừng và nói cho người dùng biết."""
+        if k.get("bo"):
+            return                               # người dùng vừa dừng nó
         vi = vi.strip().replace(" Bạn bấm lại nhé.", "").replace("Chưa làm được: ", "").rstrip(".")
+        if k["buoc"] in LAM and not k.get("dich") and not k.get("doi"):
+            print("Đổi sản phẩm cho một video tự động:", vi[:200], flush=True)
+            k.update(buoc="lam", thu=0, doi=True, tranh=k.get("pid", ""), vi=vi[:200])
+            for q in ("the", "pid", "ten", "y", "vid", "cho"):
+                k.pop(q, None)
+            return
         k.update(buoc="loi", loi=vi[:300])
+        if k.get("lenh"):
+            return                               # lệnh trong chat thì báo chung một lần, xem tong_ket
         self.b.say(f"Video tự động cho giờ {when(k['at'])}" + (f" (\"{k['ten']}\")" if k.get("ten") else "") + f" bị dừng: {vi}.")
 
-    def chon_sp(self, gio: float) -> str:
-        """Sản phẩm lâu chưa làm nhất, ngang nhau thì cái bán chạy hơn. Rỗng nếu cái nào cũng vừa làm."""
-        ck, dang = self.b.creatok, {k.get("pid") for k in self.d["khe"].values() if k["buoc"] not in XONG}
-        ds = [(x.get("luc", 0), -ck.san_pham(i)["ban"], i) for i, x in self.d["sp"].items() if i not in dang and ck.san_pham(i) and gio - x.get("luc", 0) > NGHI]
-        return min(ds)[2] if ds else ""
+    def chon_sp(self, k: dict, gio: float) -> tuple:
+        """(mã, ý chuyện). AI chọn trong các sản phẩm đã nghỉ đủ ngày và còn hàng; AI bận thì lấy cái lâu chưa làm nhất."""
+        ck, cu = self.b.creatok, self.da_lam()
+        so, dang = ck.conf.get("so_sp", {}), {q.get("pid") for q in self.d["khe"].values() if q["buoc"] not in XONG} | {k.get("tranh")}
+        kho = [x["id"] for x in ck.conf["sp"]] if k.get("lenh") else list(self.d["sp"])
+        ds = [(cu.get(i, 0), -(so.get(i, {}).get("ban") or 0), i) for i in kho if i not in dang and ck.san_pham(i) and gio - cu.get(i, 0) > NGHI and so.get(i, {}).get("con") is not False]
+        if not ds:
+            return "", ""
+        pid, y = self.b.tro_ly.chon_sp([i for _, _, i in ds])
+        return (pid, y) if pid else (min(ds)[2], "")
 
     def b_lam(self, k: dict, gio: float):
         bh, ck = self.b.ban_hang, self.b.creatok
@@ -168,7 +252,7 @@ class Lich:
                 bh.viet({"id": k["the"]})
             k["buoc"] = "viet"
             return
-        pid = k.get("pid") or self.chon_sp(gio)
+        pid, y = (k["pid"], k.get("y", "")) if k.get("pid") else self.chon_sp(k, gio)
         if not pid:
             ngay = f"{datetime.fromtimestamp(gio, VN):%Y-%m-%d}"
             k.update(buoc="loi", loi="hết sản phẩm mới để làm", bo=True)
@@ -176,8 +260,14 @@ class Lich:
                 self.d["nhac"] = ngay
                 self.b.say("Danh sách chờ hết sản phẩm để làm video mới, vì cái nào cũng vừa làm trong 3 ngày qua. Bạn mở app, mục Bán hàng, tích thêm sản phẩm nhé.")
             return
-        k.update(pid=pid, ten=ck.san_pham(pid)["ten"][:80])
-        k["the"] = self.the(pid)
+        if not ck.san_pham(pid):
+            raise creatok.CreatOKLoi("sản phẩm không còn trong gian hàng")
+        k.update(pid=pid, y=y, ten=ck.san_pham(pid)["ten"][:80])
+        the = self.the(pid)
+        with bh.khoa:
+            bh.lay(the)["dan"] = self.b.tro_ly.dan(y)
+            bh.luu(the)
+        k["the"] = the
 
     def the(self, pid: str) -> str:
         """Thẻ mới cho lần này. Người dùng đã có thẻ gắn sản phẩm đó thì lấy ảnh và thông tin của thẻ ấy."""
@@ -225,6 +315,7 @@ class Lich:
             bh.video({"id": k["the"]})
         k.update(buoc="video", thu=0)
         with self.cv:                                    # chỉ tính là đã dùng khi lời đã viết xong
+            self.d["cu"][k["pid"]] = gio
             if k["pid"] in self.d["sp"]:
                 self.d["sp"][k["pid"]]["luc"] = gio
 
@@ -244,12 +335,21 @@ class Lich:
             k["cho"] = k.get("cho", 0) + 1
             return self.hong(k, "video làm xong nhưng không còn trong máy") if k["cho"] > 45 else None
         k["vid"] = x["vid"]
-        if not self.d["dang"] or gio > k["at"] + creatok.TRE or not ck.connected:
+        dang, tre = k["dang"] if "dang" in k else self.d["dang"], LENH_TRE if k.get("lenh") else creatok.TRE
+        if not dang or gio > k["at"] + tre or not ck.connected or ck.conf.get("chan"):
             k["buoc"] = "xem"
-            vi = "" if not self.d["dang"] else " Video xong trễ quá giờ nên máy không tự đăng." if ck.connected else " CreatOK đang mất kết nối nên máy không tự đăng."
+            if k.get("lenh"):
+                k["loi"] = "" if not dang else ck.conf.get("chan") or ("xong trễ quá" if ck.connected else "CreatOK mất kết nối")
+                return
+            vi = "" if not dang else " " + ck.conf["chan"] + "." if ck.conf.get("chan") else " Video xong trễ quá giờ nên máy không tự đăng." if ck.connected else " CreatOK đang mất kết nối nên máy không tự đăng."
             self.b.say(f"Video \"{info.get('title') or x['ten']}\" đã xong, chờ bạn xem.{vi} Ưng thì mở app, mục Video, bấm đăng kèm giỏ.")
             return
-        ck.add(x["vid"], info, k["pid"], at=k["at"])
+        at = k["at"]
+        if k.get("ngay") or at < gio + 120:              # đăng ngay khi xong, nhưng không dồn sát bài trước
+            truoc = max((p.get("at") or p.get("luc", 0) for p in ck.posts.values() if p["state"] != "error" and (p.get("at") or 0) < gio + 1800), default=0)
+            at = int(truoc + 1800) if truoc + 1800 > gio + 120 else 0
+        ck.add(x["vid"], info, k["pid"], at=at, im=bool(k.get("lenh")))
+        k["at"] = at or int(gio)
         k["buoc"] = "gui"
 
     def b_gui(self, k: dict, gio: float):
@@ -260,6 +360,27 @@ class Lich:
             k["buoc"] = "xong"
         elif p["state"] == "error":                      # creatok.py đã nhắn lý do rồi
             k.update(buoc="loi", loi=p.get("error", ""))
+
+    def tong_ket(self):
+        """Mọi video của một lệnh đã làm xong: nhắn một tin gọn."""
+        for m in list(self.d["lenh"]):
+            ds = sorted((k for k in self.d["khe"].values() if k.get("lenh") == m), key=lambda k: k["at"])
+            if any(k["buoc"] in LAM for k in ds):
+                continue
+            with self.cv:
+                del self.d["lenh"][m]
+                self.luu()
+            ds = [k for k in ds if not k.get("bo")]
+            if not ds:
+                continue
+            ten, duoc = lambda k: k.get("ten", "Video")[:45], [k for k in ds if k.get("vid")]  # noqa: E731
+            dong = [f"Làm xong {len(duoc)}/{len(ds)} video."]
+            dong += [f"{when(k['at']).split()[0]}  {ten(k)}" for k in duoc if k["buoc"] in ("gui", "xong")]
+            if xem := [k for k in duoc if k["buoc"] == "xem"]:
+                vi = next((k["loi"] for k in xem if k.get("loi")), "")
+                dong.append(f"Chưa đăng {len(xem)} video" + (f" vì {vi}" if vi else "") + ". Bạn xem trong app, mục Video.")
+            dong += [f"Hỏng: {ten(k)} ({k.get('loi')})" for k in ds if k["buoc"] == "loi"]
+            self.b.tro_ly.noi("\n".join(dong))
 
     # - báo cáo, dọn
     def bao_cao(self, nay: datetime):
@@ -286,8 +407,12 @@ class Lich:
         loi += [f"  {p['title']}: {p.get('error')}" for p in bai if p["state"] == "error" and not any(k.get("vid") and ck.posts.get(k["vid"]) is p for k in hong)]
         if loi:
             dong += [f"Bị lỗi: {len(loi)}", *loi]
-        con = sum(1 for i, x in self.d["sp"].items() if nay.timestamp() - x.get("luc", 0) > NGHI)
-        dong.append(f"Danh sách chờ còn {con} sản phẩm làm được ngay." + (f" Với {len(self.d['gio'])} video một ngày, bạn nên tích thêm." if self.d["lam"] and con < 2 * len(self.d["gio"]) else ""))
+        cu = self.da_lam()
+        con = sum(1 for i in self.d["sp"] if nay.timestamp() - cu.get(i, 0) > NGHI)
+        if xem := [(x["do"][-1]["xem"], x["ten"][:40]) for x in self.b.tro_ly.d["so"].values() if x["do"] and nay.timestamp() - x["luc"] < 7 * 86400]:
+            dong.append(f"Xem nhiều nhất 7 ngày: {max(xem)[1]} ({max(xem)[0]} lượt)")
+        if self.d["lam"] and con < 2 * len(self.d["gio"]):
+            dong.append(f"Danh sách mỗi ngày chỉ còn {con} sản phẩm, bạn nên tích thêm.")
         self.b.say("\n".join(dong))
 
     def don(self):

@@ -38,6 +38,7 @@ import video_nen
 import stories
 import tien_do
 import tiktok_post
+import tro_ly
 import tim_video
 import ban_hang
 import ban_hang_lich
@@ -82,6 +83,7 @@ REQUIRED = ("LLM_API_KEY", "TOPAPI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID
 HELP = ("Nhắn cho mình một chủ đề (ví dụ: công sở) hoặc ý tưởng video, rồi bấm nút:\n"
         "- Gợi ý 5 ý tưởng: mình nghĩ giúp, bạn chọn một.\n"
         "- Viết kịch bản: bạn đọc và sửa trước, ưng rồi mới làm video.\n"
+        "- Ra lệnh bán hàng, ví dụ \"hôm nay làm 5 video bán hàng\": AI tự chọn sản phẩm, làm, đăng kèm giỏ rồi báo lại.\n"
         "- Gửi link một video YouTube: mình đọc lời kể của video đó rồi viết lại thành kịch bản mới.\n"
         "Phong cách hình, giọng, độ dài, nhạc, nhân vật, một video hay truyện nhiều tập đều chọn ngay trên nút. Gửi file nhạc vào đây để dùng làm nhạc nền, gửi ảnh logo để gắn vào mọi video.\n\n"
         "/app: gửi nút mở giao diện web ngay trong Telegram\n"
@@ -331,6 +333,7 @@ class Bot:
         self.ban_hang = ban_hang.BanHang(self, DATA, ASSETS, read_json, write_json)
         self.creatok = creatok.CreatOK(self, DATA, VIDEOS, read_json, write_json)   # đăng video bán hàng kèm giỏ
         self.lich = ban_hang_lich.Lich(self, DATA, read_json, write_json)
+        self.tro_ly = tro_ly.TroLy(self, DATA, read_json, write_json)   # AI bán hàng, nghe lệnh trong chat
         giong_toi.nap(ASSETS)
         voices_changed()
         self.sao_luu = sao_luu.SaoLuu(self, DATA, read_json, write_json, TG_API)
@@ -686,6 +689,11 @@ class Bot:
             except youtube_post.YouTubeError as e:
                 self.say(str(e))
             return
+        if act == "tl":
+            if mid:
+                self.strip(mid)
+            self.tro_ly.nut_dung(n)
+            return
         if act == "tk":
             try:
                 self.post_tiktok(n, "now")
@@ -865,6 +873,12 @@ class Bot:
                 self.send_youtube()
             except youtube_post.YouTubeError as e:
                 self.say(str(e))
+        elif cmd in ("/ai", "/banhang"):
+            lenh = " ".join(text.split()[1:])
+            if lenh:
+                self.tro_ly.nhan(lenh, chac=True)
+            else:
+                self.say("Bạn nhắn thẳng cho mình, ví dụ:\nHôm nay làm 5 video bán hàng\nVì sao video ít người xem?\nDừng hết")
         elif cmd == "/ytuong":
             topic = " ".join(text.split()[1:])[:1000] or ANY_TOPIC
             with self.cv:
@@ -884,10 +898,18 @@ class Bot:
                 self.start_task(n, "write", new=True)
             elif ready:
                 self.start_task(n, "edit", new=True, request=text[:2000])
-            else:
-                src = doi_thu.new_source(text, note=doi_thu.without_link(text)[:2000]) if doi_thu.video_id(text) else {}
-                self.show(self.new_draft(**({"text": doi_thu.label(src), "source": src, "note": "Làm gì với video này?"} if src
-                                            else {"text": text})), new=True)
+            elif doi_thu.video_id(text) or not self.tro_ly.nhan(text, reply_to, lambda: self.y_tuong(text)):
+                self.y_tuong(text)
+
+    def dang_go(self):
+        """Hiện "đang nhập" trong chat khi AI bán hàng đang nghĩ."""
+        tg_call(self.token, "sendChatAction", chat_id=self.chat, action="typing")
+
+    def y_tuong(self, text: str):
+        """Tin nhắn là ý tưởng hoặc link video cho kênh truyện."""
+        src = doi_thu.new_source(text, note=doi_thu.without_link(text)[:2000]) if doi_thu.video_id(text) else {}
+        self.show(self.new_draft(**({"text": doi_thu.label(src), "source": src, "note": "Làm gì với video này?"} if src
+                                    else {"text": text})), new=True)
 
     # --- YouTube ---------------------------------------------------------
 
@@ -1763,6 +1785,7 @@ class Bot:
         self.ban_hang.tach_lai()
         self.creatok.start()
         self.lich.start()
+        self.tro_ly.start()
         self.facebook.start()
         self.kitchen.start()
         self.own.start()

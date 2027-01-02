@@ -284,7 +284,7 @@ class CreatOK:
             raise CreatOKLoi("tài khoản CreatOK này chưa nối kênh TikTok nào. Bạn nối kênh trong CreatOK trước, rồi bấm Kết nối lại")
         with self.cv:
             cu = (self.conf["kenh"] or {}).get("uid")
-            self.conf.update(on=True, ds=ds, kenh=next((c for c in ds if c["uid"] == cu), None) or (ds[0] if len(ds) == 1 else None))
+            self.conf.update(on=True, chan="", ds=ds, kenh=next((c for c in ds if c["uid"] == cu), None) or (ds[0] if len(ds) == 1 else None))
             self.luu()
 
     def chon(self, uid: str):
@@ -344,6 +344,25 @@ class CreatOK:
         if not sp:
             raise CreatOKLoi("CreatOK chưa thấy sản phẩm nào trong gian hàng của kênh")
 
+    def doc_so_sp(self):
+        """Hoa hồng, số đã bán, còn hàng của một sản phẩm chưa có số hoặc số đã cũ. Mỗi lần gọi chỉ hỏi một cái cho nhẹ."""
+        so, gio = self.conf.setdefault("so_sp", {}), time.time()
+        pid = next((x["id"] for x in self.conf["sp"] if gio - so.get(x["id"], {}).get("luc", 0) > 3 * 86400), None)
+        if not pid or not self.connected or self.ban or gio < getattr(self, "nghi", 0):
+            return
+        try:
+            x = self.goi("publish", "product", "affiliate", "get", pid, "--connection", self.conf["kenh"]["uid"]).get("product") or {}
+        except CreatOKLoi as e:
+            if not re.search("not.?found|404", f"{e.loai} {e.ma} {e}", re.I):
+                self.nghi = gio + 3600
+                return
+            x = {}
+        hh = x.get("commission")
+        hh = next((v for k, v in hh.items() if "rate" in k and isinstance(v, int)), None) if isinstance(hh, dict) else hh
+        with self.cv:
+            so[pid] = {"luc": gio, "hh": hh if isinstance(hh, int) and 0 < hh <= 9000 else 0, "ban": x["units_sold"] if isinstance(x.get("units_sold"), int) else 0, "con": x.get("has_inventory")}
+            self.luu()
+
     def link_sp(self, pid: str) -> str:
         """Link trang sản phẩm, để đọc thêm mô tả. Rỗng nếu không có."""
         try:
@@ -401,8 +420,8 @@ class CreatOK:
     def file_gui(self, vid: str) -> Path:
         return self.nha / "gui" / f"{vid}.mp4"
 
-    def add(self, vid: str, info: dict, pid: str, pick: str = "now", at: int = 0):
-        """Xếp video vào hàng chờ đăng kèm giỏ. pick: "now" hoặc giờ người dùng chọn. at: giờ do lịch tự động đặt."""
+    def add(self, vid: str, info: dict, pid: str, pick: str = "now", at: int = 0, im: bool = False):
+        """Xếp video vào hàng chờ đăng kèm giỏ. pick: "now" hoặc giờ người dùng chọn. at: giờ do lịch tự động đặt. im: không nhắn lúc hẹn xong, vì nơi gọi tự tổng kết."""
         with self.cv:
             if not self.connected:
                 raise CreatOKLoi("Chưa kết nối CreatOK. Bạn mở app, vào mục Bán hàng để kết nối.")
@@ -424,7 +443,7 @@ class CreatOK:
             os.link(src, g)
             title = info.get("title") or "Video"
             self.posts[vid] = {"state": "wait", "title": title, "at": at, "pid": str(pid), "sp": sp["ten"][:120], "gio": ten_gio(sp["ten"]), "kenh": self.conf["kenh"]["uid"],
-                               "text": caption_of(title, info.get("post") or {}), "luc": time.time(), "key": cu["key"] if cu.get("giu_ma") else f"xom-{vid}-{uuid.uuid4().hex[:12]}"}
+                               "text": caption_of(title, info.get("post") or {}), "im": im, "luc": time.time(), "key": cu["key"] if cu.get("giu_ma") else f"xom-{vid}-{uuid.uuid4().hex[:12]}"}
             self.luu_bai()
             self.cv.notify_all()
 
@@ -473,6 +492,9 @@ class CreatOK:
             try:
                 moi = self.gui(vid, p) if cu == "wait" else self.hoi(p)
             except CreatOKLoi as e:
+                if e.loai == "goi":               # gói không cho đăng: lịch ngừng gửi thêm cho tới khi có bài lên được
+                    self.conf["chan"] = str(e)
+                    self.luu()
                 moi = {"state": "check", "check": time.time() + 30, "checks": 0} if p.get("nop") and not e.ro else {"state": "error", "error": str(e)}
             except Exception as e:
                 print("Lỗi đăng qua CreatOK:", type(e).__name__, flush=True)
@@ -486,8 +508,8 @@ class CreatOK:
                 if p["state"] in XONG:
                     for k in ("text", "obj", "fid"):
                         p.pop(k, None)
-                if p["state"] == "done" and not p.get("unsure") and not self.conf["thu"]:
-                    self.conf["thu"] = True   # đã có ít nhất một bài kèm giỏ lên thật
+                if p["state"] == "done" and not p.get("unsure") and (not self.conf["thu"] or self.conf.get("chan")):
+                    self.conf.update(thu=True, chan="")   # đã có ít nhất một bài kèm giỏ lên thật
                     self.luu()
                 self.luu_bai()
             if p["state"] != cu and p["state"] in ("sched", *XONG):
@@ -498,6 +520,8 @@ class CreatOK:
 
     def bao(self, p: dict, cu: str):
         t = f"\"{p['title']}\" kèm giỏ \"{p['gio']}\""
+        if p["state"] == "sched" and p.get("im"):
+            return
         if p["state"] == "sched":
             self.b.say(f"Đã hẹn đăng TikTok lúc {when(p['at'])}: {t}. Xem thấy chưa ưng thì mở app, mục Video, bấm Bỏ hẹn.")
         elif p["state"] == "done" and p.get("unsure"):
